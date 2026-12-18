@@ -1,0 +1,30 @@
+tone	start_ms	seconds	file
+felt60	0	2.8	Keys/Upright Nr1/UR1_C4_pp_RR1.wav
+felt67	0	2.8	Keys/Upright Nr1/UR1_G4_pp_RR1.wav
+felt72	2	2.8	Keys/Upright Nr1/UR1_C5_pp_RR1.wav
+felt79	0	2.8	Keys/Upright Nr1/UR1_G5_pp_RR1.wav
+bell79	0	1.7	Percussion/Glock/glock_medium_G4.wav
+bell84	0	1.7	Percussion/Glock/glock_medium_C5.wav
+cello40	18	3.85	Strings/Cello Section/susvib/susvib_E1_v1_1.wav
+cello43	110	3.85	Strings/Cello Section/susvib/susvib_G1_v1_1.wav
+cello47	160	3.85	Strings/Cello Section/susvib/susvib_B1_v1_1.wav
+cello50	100	3.85	Strings/Cello Section/susvib/susvib_D2_v1_1.wav
+cello53	146	3.85	Strings/Cello Section/susvib/susvib_F2_v1_1.wav
+harp59	17	2.45	Strings/Harp/KSHarp_B3_mf.wav
+harp62	8	2.45	Strings/Harp/KSHarp_D4_mf.wav
+harp65	2	2.45	Strings/Harp/KSHarp_F4_mf.wav
+harp69	10	2.45	Strings/Harp/KSHarp_A4_mf.wav
+harp72	8	2.45	Strings/Harp/KSHarp_C5_mf.wav
+harp76	5	2.45	Strings/Harp/KSHarp_E5_mf.wav
+harp79	8	2.45	Strings/Harp/KSHarp_G5_mf.wav
+harp83	9	2.45	Strings/Harp/KSHarp_B5_mf.wav
+viola52	83	4.45	Strings/Viola Section/susvib/ViolaEns_susvib_E2_v1_1.wav
+viola55	149	4.45	Strings/Viola Section/susvib/ViolaEns_susvib_G2_v1_1.wav
+viola59	43	4.45	Strings/Viola Section/susvib/ViolaEns_susvib_B2_v1_1.wav
+viola62	280	4.45	Strings/Viola Section/susvib/ViolaEns_susvib_D3_v1_1.wav
+viola65	166	4.45	Strings/Viola Section/susvib/ViolaEns_susvib_F3_v1_1.wav
+viola69	112	4.45	Strings/Viola Section/susvib/ViolaEns_susvib_A3_v1_1.wav
+violin62	260	4.5	Strings/Violin Section/susVib/VlnEns_susVib_D3_v1.wav
+violin69	168	4.5	Strings/Violin Section/susVib/VlnEns_susVib_A3_v1.wav
+violin72	200	4.5	Strings/Violin Section/susVib/VlnEns_susVib_C4_v1.wav
+violin76	280	4.5	Strings/Violin Section/susVib/VlnEns_susVib_E4_v1.wav

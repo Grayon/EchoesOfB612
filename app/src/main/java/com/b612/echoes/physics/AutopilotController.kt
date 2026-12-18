@@ -1,0 +1,280 @@
+package com.b612.echoes.physics
+
+import com.b612.echoes.input.FlightInputState
+import com.b612.echoes.model.FlightSubMode
+import com.b612.echoes.model.GameState
+import com.b612.echoes.model.OrbitState
+import com.b612.echoes.model.Ship
+import com.b612.echoes.model.ShipSystems
+import com.b612.echoes.model.SolarSystemConfig as Solar
+import com.b612.echoes.physics.ShipFlightPhysics.ACCELERATION
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sqrt
+
+/** The instrument and guidance computer always use the same instantaneous orbital frame. */
+data class TargetLock(val orbit: OrbitState, val ship: Ship) {
+    private val offset = orbit.center - ship.position
+    val distance = offset.length
+    val direction = if (distance < 1e-10) Vec.ZERO else offset * (1.0 / distance)
+    val surfaceDistance = distance - orbit.body.radius
+    val relativeVelocity = ship.velocity - orbit.velocity
+    val radialSpeed = relativeVelocity dot direction
+    val tangent = relativeVelocity - direction * radialSpeed
+    val drift: Vec
+        get() = if (tangent.length <= 0.8) Vec.ZERO
+            else ship.orientation.inverse().rotate(tangent).copy(z = 0.0)
+}
+
+object AutopilotController {
+    const val STANDOFF = 22.0
+    private val cone = cos(18.0 * PI / 180.0)
+    private val aligned = cos(3.0 * PI / 180.0)
+    private val precisionCone = cos(4.0 * PI / 180.0)
+    // Extended gear, hull, and a margin for steering and discrete braking.
+    private val solarLimit = Solar.sun.radius + 16.0
+    private val solarMu = Solar.sun.gravity * Solar.sun.radius * Solar.sun.radius
+    private const val BRAKE_ACCELERATION = .75 * ACCELERATION
+    private const val SOLAR_WARNING = "航线靠近太阳，请先拉高绕行"
+
+    fun brakeDistance(radius: Double, radialSpeed: Double): Double =
+        radius + STANDOFF + radialSpeed * radialSpeed / (2.0 * 0.75 * ACCELERATION)
+
+    /** Closest point of a finite segment p + v*t, with the Sun at the origin.
+     * A ray extended past the destination would veto safe inward transfers. */
+    private fun crossesSun(p: Vec, v: Vec, end: Double): Boolean {
+        val vv = v dot v
+        val t = if (vv > 0.0) (-(p dot v) / vv).coerceIn(0.0, end) else 0.0
+        val x = p.x + v.x * t
+        val y = p.y + v.y * t
+        val z = p.z + v.z * t
+        return x * x + y * y + z * z <= solarLimit * solarLimit
+    }
+
+    private fun brakingPath(p: Vec, v: Vec) =
+        crossesSun(p, v, v.length / (2.0 * BRAKE_ACCELERATION) + FlightSimulation.STEP)
+
+    /** Account for the inward bend during braking. With radial thrust, angular
+     * momentum is conserved. Subtract the tangential speed squared at the limit
+     * and compare the remaining energy with the available braking work. The
+     * unfaded inverse-square field bounds the actual force inside the SOI. */
+    private fun solarIntercept(ship: Ship, deceleration: Double): Boolean {
+        val p = ship.position
+        val v = ship.velocity
+        val r = p.length
+        val radial = p dot v
+        val speed2 = v dot v
+        val momentum = p cross v
+        val h2 = momentum dot momentum
+        val soi = Solar.sun.soi
+        if (r >= soi && (radial >= 0.0 || h2 >= speed2 * soi * soi)) return false
+        if (r <= solarLimit) return true
+        if (radial >= 0.0 && radial * radial >= 2.0 * solarMu * r * (1.0 - r / soi)) return false
+        val gravityGain = 2.0 * solarMu * (1.0 / solarLimit - 1.0 / minOf(r, soi))
+        return speed2 + gravityGain - h2 / (solarLimit * solarLimit) >=
+            2.0 * deceleration * (r - solarLimit)
+    }
+
+    private fun protectSun(systems: ShipSystems, target: TargetLock, time: Double): ShipSystems {
+        val ship = target.ship
+        val p = ship.position
+        if (!crossesSun(p, target.direction, target.distance) &&
+            !brakingPath(p, target.relativeVelocity) && !brakingPath(p, ship.velocity) &&
+            !solarIntercept(ship, BRAKE_ACCELERATION)
+        ) return systems
+        // A refused route need not brake an already safe coast. If the current
+        // momentum itself is unsafe, brake radially until free drift is safe.
+        return systems.copy(
+            mode = FlightSubMode.MANUAL, braking = solarIntercept(ship, 0.0),
+            velocityMatched = false, thrust = Vec.ZERO,
+        ).announce(SOLAR_WARNING, time)
+    }
+
+    /** A passing body is only a candidate. It must never steal a confirmed lock. */
+    fun candidate(state: GameState, aim: Vec = Vec.FORWARD, manual: Boolean = false): TargetLock? {
+        val ship = state.ship
+        val bow = ship.orientation.rotate(aim.unit())
+        var best: OrbitState? = null
+        var nearest = Double.MAX_VALUE
+        for (i in state.bodies.indices) {
+            val orbit = state.bodies[i]
+            val body = orbit.body
+            if (body == Solar.sun || body.id == state.landedBodyId) continue
+            val offset = orbit.center - ship.position
+            val distance = offset.length
+            if (distance <= body.radius || distance >= nearest) continue
+            val sightline = offset * (1.0 / distance)
+            val alignment = bow dot sightline
+            if (alignment <= cone) continue
+            if (!body.lockable) {
+                // Hidden bodies never enter the ordinary search. A deliberate close
+                // sighting permits manual relative-velocity matching, not auto flight.
+                if (!manual || alignment < precisionCone ||
+                    !ShipFlightPhysics.isEasterEggVisible(body, distance, state.systems.headlightsOn)
+                ) continue
+            }
+            if (state.bodies.any { other ->
+                    val delta = other.center - ship.position
+                    val along = delta dot sightline
+                    other != orbit && along > 0 && along < distance &&
+                        (delta - sightline * along).length < other.body.radius
+                }) continue
+            best = orbit
+            nearest = distance
+        }
+        return best?.let { TargetLock(it, ship) }
+    }
+
+    fun locked(state: GameState, id: String? = state.systems.lockedBodyId): TargetLock? {
+        if (id == null) return null
+        for (i in state.bodies.indices) {
+            val orbit = state.bodies[i]
+            if (orbit.body.id != id) continue
+            if (orbit.body == Solar.sun || (!orbit.body.lockable && !ShipFlightPhysics.isEasterEggVisible(
+                    orbit.body, orbit.center.distanceTo(state.ship.position), state.systems.headlightsOn
+                ))) return null
+            return TargetLock(orbit, state.ship)
+        }
+        return null
+    }
+
+    internal fun resolveTarget(state: GameState, input: FlightInputState, current: ShipSystems): TargetLock? =
+        locked(state, current.lockedBodyId) ?: if (input.toggleLock) candidate(state, input.aim, manual = true) else null
+
+    fun select(state: GameState, input: FlightInputState, current: ShipSystems): ShipSystems =
+        select(state, input, current, resolveTarget(state, input, current))
+
+    internal fun select(
+        state: GameState, input: FlightInputState, current: ShipSystems, target: TargetLock?,
+    ): ShipSystems {
+        val t = state.time
+        var systems = if (current.notice != null && t >= current.noticeUntil) current.copy(notice = null) else current
+        if (systems.lockedBodyId != null && target?.orbit?.body?.id != systems.lockedBodyId) {
+            systems = systems.idle().announce("信号已丢失", t)
+        }
+        if (input.toggleLock) {
+            if (systems.lockedBodyId != null) return systems.idle().announce("已取消锁定", t)
+            if (target == null) return systems.announce("请将星球移入视野中央", t)
+            systems = systems.copy(lockedBodyId = target.orbit.body.id, notice = null)
+        }
+        if (systems.mode.automatic && (input.toggleAutopilot || input.steering || input.brake)) {
+            return systems.copy(mode = FlightSubMode.MANUAL, braking = false, velocityMatched = false)
+                .announce("自动驾驶已中止", t)
+        }
+        if (input.toggleAutopilot && !input.steering && !input.brake) {
+            if (target == null) return systems.announce("请先锁定目标", t)
+            if (target.orbit.body == Solar.station) return systems.announce("强太阳磁场干扰 · 自动驾驶不可用", t)
+            if (!target.orbit.body.lockable) return systems.announce("信号微弱 · 请手动靠近", t)
+            if (input.requireTargetGaze && (state.ship.orientation.rotate(input.aim.unit()) dot target.direction) <= cone) {
+                return systems.announce("请注视已锁定的目标", t)
+            }
+            systems = systems.copy(mode = FlightSubMode.AUTOPILOT_ALIGN, modeSince = t, notice = null)
+        }
+        if (target != null && systems.mode.automatic && systems.mode != FlightSubMode.AUTOPILOT_COMPLETE)
+            return protectSun(systems, target, t)
+        return systems
+    }
+
+    data class Motion(val ship: Ship, val systems: ShipSystems)
+
+    /** MANUAL + braking keeps an unsafe coast under radial braking until the
+     * pilot takes over or the ship can safely coast out of the solar SOI. */
+    internal fun solarBrake(state: GameState, systems: ShipSystems, gravity: Vec, dt: Double): Motion {
+        val ship = state.ship
+        val outward = ship.position.unit() * ACCELERATION
+        val nav = if (systems.noticeUntil <= state.time + dt) systems.announce(SOLAR_WARNING, state.time) else systems
+        val motion = propel(ship, nav, ship.orientation, gravity, gravity + outward, dt)
+        return if (solarIntercept(motion.ship, 0.0)) motion
+            else Motion(motion.ship, motion.systems.copy(braking = false))
+    }
+
+    /** All automatic translations, including the last centimetres, use bounded
+     * thruster acceleration and the same semi-implicit integration as manual flight. */
+    fun propel(
+        ship: Ship, systems: ShipSystems, pose: Attitude, gravity: Vec,
+        requestedAcceleration: Vec, dt: Double, spin: Vec = Vec.ZERO,
+    ): Motion {
+        val thrust = (requestedAcceleration - gravity).limited(ACCELERATION)
+        val velocity = (ship.velocity + (gravity + thrust) * dt).limited(ShipFlightPhysics.MAX_SPEED)
+        val moved = Ship(ship.position + velocity * dt, velocity, pose, spin)
+        return Motion(moved, systems.copy(thrust = pose.inverse().rotate(thrust) * (1.0 / ACCELERATION)))
+    }
+
+    fun match(
+        state: GameState, input: FlightInputState, systems: ShipSystems, primary: OrbitState?,
+        gravity: Vec, dt: Double,
+    ): Motion {
+        val reference = locked(state, systems.lockedBodyId)?.orbit ?: primary
+        val targetVelocity = reference?.body?.at(state.time + dt)?.velocity ?: Vec.ZERO
+        return match(state, input, systems, gravity, dt, targetVelocity)
+    }
+
+    internal fun match(
+        state: GameState, input: FlightInputState, systems: ShipSystems,
+        gravity: Vec, dt: Double, targetVelocity: Vec,
+    ): Motion {
+        val desired = (targetVelocity - state.ship.velocity) * (1.0 / dt)
+        val turn = ShipFlightPhysics.integrate(state.ship, input, Vec.ZERO, dt)
+        val matched = (desired - gravity).length <= ACCELERATION + 1e-8
+        val active = systems.copy(
+            mode = FlightSubMode.MATCHING_VELOCITY, velocityMatched = matched, braking = !matched, notice = null,
+        )
+        return propel(state.ship, active, turn.orientation, gravity, desired, dt, turn.angularVelocity)
+    }
+
+    fun guide(state: GameState, systems: ShipSystems, target: TargetLock, gravity: Vec, dt: Double): Motion {
+        val nav = protectSun(systems, target, state.time)
+        if (nav !== systems) {
+            if (nav.braking) return solarBrake(state, nav, gravity, dt)
+            return Motion(ShipFlightPhysics.integrate(state.ship, FlightInputState(), gravity, dt), nav)
+        }
+        return guide(state, nav, target, gravity, dt, target.orbit.body.at(state.time + dt).velocity)
+    }
+
+    internal fun guide(
+        state: GameState, systems: ShipSystems, target: TargetLock, gravity: Vec, dt: Double, nextVelocity: Vec,
+    ): Motion {
+        val ship = state.ship
+        val body = target.orbit.body
+        val forward = ship.orientation.rotate(Vec.FORWARD)
+        val line = target.direction
+        val turn = Attitude.between(forward, line, 1.1 * dt)
+        val pose = turn * ship.orientation
+        val remaining = target.surfaceDistance - STANDOFF
+        val closing = target.radialSpeed
+        val brakeNow = remaining <= 0.0 || (closing > 0.0 && target.distance <= brakeDistance(body.radius, closing))
+        val age = state.time - systems.modeSince
+        val mode = when (systems.mode) {
+            FlightSubMode.AUTOPILOT_ALIGN -> when {
+                (forward dot line) < aligned || target.tangent.length >= 1.0 || age < 0.25 -> systems.mode
+                brakeNow -> FlightSubMode.AUTOPILOT_BRAKE
+                else -> FlightSubMode.AUTOPILOT_ACCEL
+            }
+            FlightSubMode.AUTOPILOT_ACCEL -> if (brakeNow) FlightSubMode.AUTOPILOT_BRAKE else systems.mode
+            FlightSubMode.AUTOPILOT_BRAKE -> if (abs(remaining) <= 3.0 && target.relativeVelocity.length < 0.8)
+                FlightSubMode.AUTOPILOT_COMPLETE else systems.mode
+            else -> systems.mode
+        }
+        // Follow a stopping envelope in the last stage. A permanent full reverse
+        // would stop early because d_brake reserves 25% of thrust. If we overshoot
+        // or engage inside the safe altitude, back out under power.
+        val radialGoal = when (mode) {
+            FlightSubMode.AUTOPILOT_ALIGN -> if (brakeNow) 0.0 else closing
+            FlightSubMode.AUTOPILOT_ACCEL -> minOf(closing + ACCELERATION * dt, 148.0)
+            FlightSubMode.AUTOPILOT_BRAKE -> {
+                val limit = sqrt(2.0 * 0.72 * ACCELERATION * abs(remaining))
+                (remaining * 2.0).coerceIn(-limit, limit)
+            }
+            else -> 0.0
+        }
+        val desired = (nextVelocity + line * radialGoal - ship.velocity) * (1.0 / dt)
+        val complete = mode == FlightSubMode.AUTOPILOT_COMPLETE
+        val active = systems.copy(
+            mode = mode, modeSince = if (mode != systems.mode) state.time else systems.modeSince,
+            braking = mode == FlightSubMode.AUTOPILOT_BRAKE && closing > radialGoal,
+            velocityMatched = complete && (desired - gravity).length <= ACCELERATION,
+        )
+        return propel(ship, active, pose, gravity, desired, dt)
+    }
+}

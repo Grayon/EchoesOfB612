@@ -1,0 +1,732 @@
+package com.b612.echoes.scene
+
+import android.content.Context
+import android.util.Log
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import com.b612.echoes.BuildConfig
+import com.b612.echoes.audio.CockpitAudio
+import com.b612.echoes.audio.SpatialSymphonyEngine
+import com.b612.echoes.model.Journal
+import com.b612.echoes.model.Signals
+import com.b612.echoes.model.StoryPhase
+import com.b612.echoes.platform.ProgressStore
+import com.b612.echoes.platform.SavedProgress
+import com.b612.echoes.input.FlightInputState
+import com.b612.echoes.input.FlightDemonstration
+import com.b612.echoes.input.HandGestureOutput
+import com.b612.echoes.input.HandPoseSample
+import com.b612.echoes.input.HandTrackingFrame
+import com.b612.echoes.input.UnifiedFlightInput
+import com.b612.echoes.model.GamePhase
+import com.b612.echoes.model.FlightSubMode
+import com.b612.echoes.physics.AutopilotController
+import com.b612.echoes.model.GameState
+import com.b612.echoes.model.SolarSystemConfig as Solar
+import com.b612.echoes.model.ExplorationSettings
+import com.b612.echoes.physics.Attitude
+import com.b612.echoes.physics.FlightSimulation
+import com.b612.echoes.physics.LandingController
+import com.b612.echoes.physics.PlayerSurfaceLocomotion
+import com.b612.echoes.physics.SurfaceAtlas
+import com.b612.echoes.physics.ShipFlightPhysics
+import com.b612.echoes.physics.TargetLock
+import com.b612.echoes.physics.Vec
+import com.pico.spatial.core.container.SpatialViewContent
+import com.pico.spatial.core.ecs.AccessibilityComponent
+import com.pico.spatial.core.ecs.AnchorComponent
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.anchor.AnchorTarget
+import com.pico.spatial.core.ecs.event.SceneEvents
+import com.pico.spatial.core.lifecycle.Cancellable
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.hand.HandAim
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPinch
+import com.pico.spatial.tracking.hand.HandPose
+import com.pico.spatial.tracking.hand.HandTrackingData
+import com.pico.spatial.tracking.hmd.HMDTrackingData
+import com.pico.spatial.ui.foundation.content.clearAccessibilityActions
+import com.pico.spatial.ui.foundation.content.setAccessibilityActions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private const val HAND_TIMEOUT_NS = 200_000_000L
+private val IDENTITY = Attitude()
+private val COMPASS = arrayOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
+
+internal enum class StartupStage(val label: String) {
+    TERRAIN("正在读取地表与航行进度"),
+    WORLDS("正在载入星系"),
+    SHIP("正在准备沙漠号"),
+    AUDIO("正在准备空间音频"),
+    FAILED("载入失败 · 点击重试"),
+}
+
+/** Manual targeting uses the same precision and visibility rules as Tab. Keep secrets unnamed. */
+internal fun GameState.pilotCandidate(panelVisible: Boolean): TargetLock? =
+    if (phase == GamePhase.COCKPIT_FLIGHT) AutopilotController.candidate(this, manual = panelVisible) else null
+
+internal val TargetLock.previewName: String? get() = orbit.body.takeIf { it.lockable }?.displayName
+
+/** Lightweight UI telemetry pushed at ~8 Hz to the slim angled OLED binnacle & contextual prompts. */
+data class HudTelemetry(
+    val phase: GamePhase = GamePhase.ON_FOOT_SURFACE,
+    val speedMetersPerSec: Int = 0,
+    val altitudeMeters: Int = 0,
+    val rollMode: Boolean = false,
+    val headlightsOn: Boolean = false,
+    val braking: Boolean = false,
+    val velocityMatched: Boolean = false,
+    val handsTracked: Boolean = false,
+    val lockedName: String? = null,
+    val lockedDistanceMeters: Int = 0,
+    val lockedRadialSpeed: Double = 0.0,
+    val drift: Vec = Vec.ZERO,
+    val mode: FlightSubMode = FlightSubMode.MANUAL,
+    val notice: String? = null,
+    val candidateName: String? = null,
+    val canAutopilot: Boolean = false,
+    val alignment: Double = 0.0,
+    val brakeMeters: Int = 0,
+    val relativeSpeed: Double = 0.0,
+    val manualLockAvailable: Boolean = false,
+    val settings: ExplorationSettings = ExplorationSettings(),
+    val landingAvailable: Boolean = false,
+    val surfaceName: String? = null,
+    val shipMeters: Int = 0,
+    val shipDirection: String = "",
+    val canBoard: Boolean = false,
+    val descentRate: Double = 0.0,
+    val journal: Journal = Journal(),
+    val recentTitle: String? = null,
+    val signalId: String? = null,
+    val signalMeters: Int? = null,
+    val signalHeading: String = "",
+    val canReceive: Boolean = false,
+    val demo: Boolean = false,
+    val concertSeconds: Int = 0,
+) {
+    val canToggleLock get() = phase == GamePhase.COCKPIT_FLIGHT &&
+        (lockedName != null || candidateName != null || manualLockAvailable)
+    val canToggleAutopilot get() = phase == GamePhase.COCKPIT_FLIGHT && (canAutopilot || mode.automatic)
+    /** The same command is exposed by the palm and the left instrument window. */
+    val primaryAvailable get() = when (phase) {
+        GamePhase.ON_FOOT_SURFACE -> canBoard
+        GamePhase.LANDED_IDLE -> true
+        GamePhase.COCKPIT_FLIGHT -> landingAvailable || mode == FlightSubMode.LANDING_ASSIST
+        GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING -> false
+    }
+}
+
+/**
+ * Owns the SeatedOrigin ECS hierarchy, rebuilt Sahara.glb ship + detached Harbor, all 8 PBR worlds,
+ * PICO hand-tracking frame conversion, audio cues, and accessibility actions.
+ */
+internal class FlightScene(
+    private val input: UnifiedFlightInput,
+    private val demoMode: String? = null,
+    private val radarVisible: () -> Boolean,
+    private val onTelemetry: (HudTelemetry) -> Unit = {},
+) {
+    private var holdBoardingPreview = demoMode == "boarding"
+    private val demonstration = when (demoMode) {
+        "journey", "reel" -> FlightDemonstration(waitForPilot = demoMode == "reel")
+        else -> null
+    }
+    private var simulation = FlightSimulation()
+    private fun createSimulation(atlas: SurfaceAtlas, progress: SavedProgress): FlightSimulation {
+        val saved = progress.restore(ShipFlightPhysics.onPier().copy(terrain = atlas))
+        val initial = when (demoMode) {
+            "journey", "reel" -> ShipFlightPhysics.onPier()
+            "landing" -> LandingController.approach(Solar.rose, atlas)
+            "berth", "sun_station" -> LandingController.approach(Solar.station, atlas)
+            "boarding" -> ShipFlightPhysics.boardingMidway()
+            "cockpit", "tour" -> ShipFlightPhysics.onPad()
+            "autopilot" -> ShipFlightPhysics.autopilotDemo()
+            "rose" -> ShipFlightPhysics.approachingRose()
+            "twilight" -> ShipFlightPhysics.approachingBody(Solar.twilight, 38.0)
+            "ring" -> ShipFlightPhysics.approachingBody(Solar.ring, 88.0)
+            "well" -> ShipFlightPhysics.approachingBody(Solar.well, 92.0)
+            "ridge" -> ShipFlightPhysics.approachingBody(Solar.ridge, 112.0)
+            "station" -> ShipFlightPhysics.approachingBody(Solar.station, 28.0)
+            "shadow" -> ShipFlightPhysics.approachingBody(Solar.shadow, 36.0)
+            "finale" -> ShipFlightPhysics.approachingBody(Solar.sun, 56.0).copy(
+                journal = Journal(Signals.primary.map { it.id }.toSet()))
+            else -> null
+        }
+        input.demoShortcuts = initial != null
+        return if (initial == null) FlightSimulation(saved)
+            else FlightSimulation(initial.copy(terrain = atlas, demo = true), resumeState = saved)
+    }
+
+    private val verbose = BuildConfig.ENABLE_DEMO_EXTRAS || demoMode != null
+    private class LiveScene(
+        val ship: CockpitBuilder, val audio: CockpitAudio, val music: SpatialSymphonyEngine,
+        val cleanup: SceneCleanup,
+    )
+    private data class Hands(val data: HandTrackingData, val receivedNanos: Long)
+
+    private var generation = 0L
+    private var opening: Job? = null
+    private var live: LiveScene? = null
+    private var loading: SceneCleanup? = null
+    private lateinit var progressStore: ProgressStore
+    @Volatile private var latestRawHands: Hands? = null
+    @Volatile private var latestRawHmd: HMDTrackingData? = null
+    private var lastTelemetry = HudTelemetry(phase = simulation.state.phase)
+    private var lastControl = FlightInputState()
+    private var running = false
+
+    val beamTrigger: Entity? get() = live?.ship?.beamTrigger
+
+    fun onHandData(data: HandTrackingData) {
+        latestRawHands = Hands(data, System.nanoTime())
+    }
+
+    fun onHmdData(data: HMDTrackingData) { latestRawHmd = data }
+
+    fun pause() {
+        running = false
+        latestRawHands = null
+        latestRawHmd = null
+        input.reset()
+        live?.audio?.pause()
+        live?.music?.pause()
+    }
+
+    fun resume() {
+        running = true
+        live?.audio?.resume()
+        live?.music?.resume()
+    }
+
+    /** Force a fresh sample on window restore and tab changes, even when the simulation is paused. */
+    fun refreshPanel() {
+        if (live == null || !input.panelVisible) return
+        val state = simulation.state
+        publishTelemetry(state, lastControl, input.lastHandOutput, AutopilotController.locked(state),
+            Signals.reading(state))
+    }
+
+    private suspend fun ensureCurrent(token: Long) {
+        currentCoroutineContext().ensureActive()
+        if (token != generation) throw CancellationException("Superseded flight scene")
+    }
+
+    suspend fun open(
+        context: Context,
+        content: SpatialViewContent,
+        loadingPanel: Entity?,
+        oledPanel: Entity?,
+        promptPanel: Entity?,
+        palmPanel: Entity?,
+        targetLabel: Entity?,
+        closingLine: Entity?,
+        progress: (StartupStage) -> Unit,
+    ): Boolean = withContext(Dispatchers.Main.immediate) {
+        val token = ++generation
+        val previous = opening
+        val job = currentCoroutineContext().job
+        opening = job
+        previous?.cancel()
+        val cleanup = SceneCleanup()
+        val indicator = SceneCleanup()
+        var committed = false
+        var failed = false
+        val start = System.nanoTime()
+        val appContext = context.applicationContext
+        try {
+            previous?.join()
+            ensureCurrent(token)
+            releaseLive()
+            loading?.close()
+            loading = indicator
+            progress(StartupStage.TERRAIN)
+            if (loadingPanel != null) {
+                // This small camera-relative prompt stays outside the disabled world, including on failure.
+                val anchor = Entity()
+                indicator.onClose { anchor.destroy(true) }
+                anchor.components.set(AnchorComponent(AnchorTarget.createCameraTarget(), AnchorComponent.TrackingMode.ONCE))
+                anchor.attachPanel(loadingPanel, indicator)
+                loadingPanel.pose.position = Vector3(0f, -.09f, -1.35f)
+                content.addEntity(anchor)
+                indicator.onClose { content.removeEntity(anchor) }
+            }
+            if (simulation.state.terrain === SurfaceAtlas.SPHERES) {
+                val (atlas, store, saved) = withContext(Dispatchers.IO) {
+                    val atlas = SurfaceAtlas.read(appContext.assets.open("worlds/surfaces.bin"))
+                    val store = ProgressStore(appContext)
+                    Triple(atlas, store, store.load())
+                }
+                ensureCurrent(token)
+                progressStore = store
+                simulation = createSimulation(atlas, saved)
+            }
+            val terrainReady = System.nanoTime()
+            val audio = CockpitAudio(appContext)
+            cleanup.onClose(audio::close)
+            val root = Entity()
+            cleanup.onClose { root.destroy(true) }
+            var attached = false
+            cleanup.onClose { if (attached) content.removeEntity(root) }
+            root.enabled = false
+            root.setName("SeatedOrigin")
+            root.components.set(AnchorComponent(AnchorTarget.createCameraTarget(), AnchorComponent.TrackingMode.ONCE))
+
+            progress(StartupStage.WORLDS)
+            val symphony = SpatialSymphonyEngine()
+            cleanup.onClose(symphony::close)
+            val exterior = SolarSystemScene(root, targetLabel, closingLine)
+            cleanup.onClose(exterior::close)
+            val ship = CockpitBuilder(root)
+            cleanup.onClose(ship::close)
+            val shipStatus = root.node("ShipConsole")
+            val (worldsReady, shipReady, preloadNanos) = coroutineScope {
+                // The child owns the IO until this scope has joined it, including on rollback.
+                val audioPreload = async {
+                    val began = System.nanoTime()
+                    symphony.preload(appContext)
+                    System.nanoTime() - began
+                }
+                try {
+                    exterior.build(verbose)
+                    ensureCurrent(token)
+                    val worldsReady = System.nanoTime()
+                    progress(StartupStage.SHIP)
+                    ship.build(oledPanel, promptPanel, palmPanel, exterior.homePadAnchor, verbose)
+                    ensureCurrent(token)
+                    val shipReady = System.nanoTime()
+                    progress(StartupStage.AUDIO)
+                    content.addEntity(root)
+                    attached = true
+                    Triple(worldsReady, shipReady, audioPreload.await())
+                } finally {
+                    audioPreload.cancel()
+                }
+            }
+            ensureCurrent(token)
+            val resourcesReady = System.nanoTime()
+            symphony.open(appContext, root)
+            ensureCurrent(token)
+            val prepared = System.nanoTime()
+            cleanup.onClose { content.clearAccessibilityActions(ship.beamTrigger) }
+            cleanup.onClose { content.clearAccessibilityActions(shipStatus) }
+            configureAccessibility(content, ship, shipStatus)
+            val state = simulation.state
+            val initialLock = AutopilotController.locked(state)
+            val reading = Signals.reading(state)
+            val emptyHands = HandGestureOutput()
+            lastControl = FlightInputState()
+            exterior.draw(state, initialLock, reading)
+            ship.draw(state, lastControl, emptyHands)
+            publishTelemetry(state, lastControl, emptyHands, initialLock, reading, force = true)
+            if (verbose && holdBoardingPreview) {
+                Log.i("B612", "BOARDING_BEAM preview held at ${state.player.localPosition}")
+            }
+            val session = LiveScene(ship, audio, symphony, cleanup)
+            val updates = startUpdates(token, session, content, root, exterior, shipStatus)
+            cleanup.onClose { updates.cancel() }
+            ensureCurrent(token)
+            if (!running) {
+                audio.pause()
+                symphony.pause()
+            }
+            root.enabled = true
+            indicator.close()
+            loading = null
+            live = session
+            committed = true
+            val ready = System.nanoTime()
+            fun ms(nanos: Long) = nanos / 1_000_000L
+            Log.i("B612", "Flight ready (ms) terrain+save=${ms(terrainReady - start)} " +
+                "worlds=${ms(worldsReady - terrainReady)} ship=${ms(shipReady - worldsReady)} " +
+                "preload(overlap)=${ms(preloadNanos)} await=${ms(resourcesReady - shipReady)} " +
+                "prepare=${ms(prepared - resourcesReady)} firstDraw=${ms(ready - prepared)} total=${ms(ready - start)}")
+            if (verbose) Log.i("B612", "Sahara flight scene attached (demoMode=$demoMode)")
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            ensureCurrent(token)
+            Log.e("B612", "Flight scene initialization failed", failure)
+            failed = true
+            progress(StartupStage.FAILED)
+            false
+        } finally {
+            if (opening === job) opening = null
+            if (!committed) {
+                try {
+                    cleanup.close()
+                } finally {
+                    // A failed attempt keeps only the retry prompt until retry or disposal.
+                    if (!failed || token != generation) {
+                        indicator.close()
+                        if (loading === indicator) loading = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startUpdates(
+        token: Long, session: LiveScene, content: SpatialViewContent, root: Entity,
+        exterior: SolarSystemScene, shipStatus: Entity,
+    ): Cancellable {
+        val ship = session.ship
+        val audio = session.audio
+        val music = session.music
+        var lastAccessible: HudTelemetry? = null
+        var reportAt = 0.0
+        var hudAt = 0.0
+        var frames = 0
+        var seconds = 0.0
+        return content.subscribe(SceneEvents.Update::class.java) { event ->
+            if (!running || generation != token || live !== session) return@subscribe
+            val frameTime = event.deltaTime.toDouble()
+            if (!frameTime.isFinite() || frameTime <= 0.0) return@subscribe
+            val dt = frameTime.coerceAtMost(.1)
+            val prev = simulation.state
+            // Provider callbacks run off-main. Read each published sample once for this whole frame.
+            val head = latestRawHmd?.hmdPose
+            val hands = if (input.panelVisible) null else latestRawHands?.takeIf {
+                (it.data.left != null || it.data.right != null) &&
+                    System.nanoTime() - it.receivedNanos <= HAND_TIMEOUT_NS
+            }
+            val handRotation = if (hands != null && head != null) {
+                root.convertRotationFrom(head.rotation, null).attitude()
+            } else null
+            val handForward = handRotation?.rotate(Vec.FORWARD)
+            val handPosition = if (hands != null && head != null) {
+                root.convertPositionFrom(head.position, null).vec()
+            } else null
+            input.handsChanged(hands?.let {
+                convertHands(root, it, handPosition ?: Vec.ZERO, handForward ?: Vec.FORWARD)
+            })
+            val manual = input.sample(dt, prev.phase, prev.player.localPosition, prev.player.localYaw,
+                prev.player.surfaceBasis, prev.settings.smoothMovement)
+            val control = demonstration?.next(prev, manual) ?: manual
+            if (holdBoardingPreview) {
+                if (!control.interact && !control.returnToPad && control.visit == null) return@subscribe
+                holdBoardingPreview = false
+            }
+            lastControl = control
+            val handOut = input.lastHandOutput
+            val state = simulation.advance(dt, control)
+            val lock = AutopilotController.locked(state)
+            val reading = Signals.reading(state)
+            exterior.draw(state, lock, reading)
+            val blinking = state.time - state.player.blinkStart <= PlayerSurfaceLocomotion.BLINK_SECONDS
+            val walking = state.phase == GamePhase.ON_FOOT_SURFACE
+            val headRotation = handRotation ?: if (head != null && (walking || blinking)) {
+                root.convertRotationFrom(head.rotation, null).attitude()
+            } else IDENTITY
+            val blinkPosition = if (head != null && blinking) {
+                handPosition ?: root.convertPositionFrom(head.position, null).vec()
+            } else Vec.ZERO
+            ship.draw(state, control, handOut, blinkPosition, headRotation)
+            if (state.systems.impactTime > prev.systems.impactTime) audio.touchdown(state.systems.impactSpeed)
+            if (prev.journal !== state.journal || prev.settings != state.settings || prev.demo != state.demo) {
+                if (state.journal.discovered.size > prev.journal.discovered.size && prev.demo == state.demo) audio.chime()
+                progressStore.save(state)
+                input.demoShortcuts = state.demo
+                if (verbose) Log.i("B612", "Journal count=${state.journal.count}/6 ids=${state.journal.discovered} " +
+                    "phase=${state.journal.phase} MR=${state.settings.mixedReality} demo=${state.demo} t=${state.time}")
+            }
+            if (state.journal.phase == StoryPhase.FINALE_SYMPHONY) input.auditionId = null
+            val listening = if (walking) handForward ?: headRotation.rotate(Vec.FORWARD) else Vec.FORWARD
+            music.update(state, listening, dt, if (input.panelVisible) input.auditionId else null)
+            audio.gesture(handOut.leftTether.active || handOut.rightTether.active || handOut.palmMenu.visible)
+            audio.update(state.phase, state.player.hatchOpen, state.systems.thrust.length,
+                state.systems.braking, state.systems.velocityMatched)
+
+            val changed = prev.demo != state.demo || state.time < prev.time ||
+                prev.phase != state.phase || prev.systems.mode != state.systems.mode ||
+                prev.systems.lockedBodyId != state.systems.lockedBodyId || prev.settings != state.settings ||
+                state.journal !== prev.journal ||
+                prev.player.blinkStart != state.player.blinkStart || prev.systems.impactTime != state.systems.impactTime
+            if (state.time >= hudAt || changed) {
+                publishTelemetry(state, control, handOut, lock, reading)
+                hudAt = state.time + 0.12
+                val hud = lastTelemetry
+                val last = lastAccessible
+                if (last == null || last.phase != hud.phase || last.mode != hud.mode ||
+                    last.lockedName != hud.lockedName || last.speedMetersPerSec != hud.speedMetersPerSec ||
+                    last.altitudeMeters != hud.altitudeMeters
+                ) {
+                    shipStatus.components.get<AccessibilityComponent>()?.value =
+                        "${phaseLabel(hud.phase)} ${hud.mode.readout} ${hud.lockedName.orEmpty()} " +
+                            "速率 ${hud.speedMetersPerSec} m/s 高度 ${hud.altitudeMeters} m"
+                    lastAccessible = hud
+                }
+            }
+            if (!verbose) return@subscribe
+            frames++
+            seconds += frameTime
+            if ((state.time >= reportAt || changed) && seconds > 0) {
+                val up = state.ship.orientation.rotate(Vec.UP)
+                val forward = state.ship.orientation.rotate(Vec.FORWARD)
+                val speed = state.ship.velocity.length
+                val altitude = state.bodies.minOf { (it.center - state.ship.position).length - it.body.radius }
+                val mode = if (control.rollMode) "滚转" else "偏航"
+                Log.i(
+                    "B612",
+                    String.format(
+                        Locale.ROOT,
+                        "%s t=%.1f speed=%.2f alt=%.2f pos=(%.2f,%.2f,%.2f) hatch=%.2f lift=%.2f fore=%.2f roll=%.2f hands=%b updates/s=%.1f upX=%.2f fwdX=%.2f mode=%s",
+                        state.phase,
+                        state.time,
+                        speed,
+                        altitude,
+                        state.player.localPosition.x,
+                        state.player.localPosition.y,
+                        state.player.localPosition.z,
+                        state.player.hatchOpen,
+                        control.lift,
+                        control.forward,
+                        control.roll,
+                        handOut.trackingActive,
+                        frames / seconds,
+                        up.x,
+                        forward.x,
+                        "$mode ${state.systems.mode} target=${lock?.orbit?.body?.id} " +
+                            "dist=${lock?.surfaceDistance} rel=${lock?.relativeVelocity?.length} " +
+                            "landed=${state.landedBodyId} impact=${state.systems.impactSpeed} " +
+                            "jump=${state.player.jumpHeight} smooth=${state.settings.smoothMovement} " +
+                            "blink=${state.player.blinkStart}",
+                    )
+                )
+                frames = 0
+                seconds = 0.0
+                reportAt = state.time + 1.0
+            }
+        }
+    }
+
+    private fun publishTelemetry(
+        state: GameState,
+        control: FlightInputState,
+        handOut: HandGestureOutput,
+        lock: TargetLock?,
+        signal: Signals.Reading?,
+        force: Boolean = false,
+    ) {
+        val speed = state.ship.velocity.length.roundToInt()
+        val panel = input.panelVisible
+        val walking = state.phase == GamePhase.ON_FOOT_SURFACE
+        val flying = state.phase == GamePhase.COCKPIT_FLIGHT
+        val candidate = if (lock == null) state.pilotCandidate(panel) else null
+        val site = if (flying) LandingController.nearby(state) else null
+        val relative = if (walking) state.player.localOrientation.inverse()
+            .rotate(ShipFlightPhysics.BOARDING_RING - state.player.localPosition) else null
+        val signalDirection = if (walking && signal != null) {
+            state.eyeWorldOrientation.inverse().rotate(signal.toLandmark)
+        } else null
+        val next = HudTelemetry(
+            journal = state.journal,
+            recentTitle = state.journal.recent(state.time)?.title,
+            signalId = signal?.signal?.id,
+            signalMeters = if (walking) signal?.distance?.roundToInt() else null,
+            signalHeading = heading(signalDirection),
+            canReceive = signal?.canReceive == true && signal.signal.id !in state.journal.discovered,
+            demo = state.demo,
+            concertSeconds = if (state.journal.phase == StoryPhase.FINALE_SYMPHONY)
+                (state.time - state.journal.concertStart).toInt() else 0,
+            settings = state.settings,
+            surfaceName = state.landedBody?.displayName,
+            shipMeters = relative?.length?.roundToInt() ?: 0,
+            shipDirection = heading(relative),
+            canBoard = walking && PlayerSurfaceLocomotion.canBoard(state),
+            landingAvailable = site != null,
+            descentRate = if (site != null && state.systems.mode == FlightSubMode.LANDING_ASSIST)
+                (site.groundVelocity - state.ship.velocity) dot site.normal else 0.0,
+            phase = state.phase,
+            speedMetersPerSec = speed,
+            altitudeMeters = when {
+                state.landedBodyId != null -> 0
+                site != null -> site.height.coerceAtLeast(0.0).roundToInt()
+                else -> state.bodies.minOf { (it.center - state.ship.position).length - it.body.radius }
+                    .coerceAtLeast(0.0).roundToInt()
+            },
+            rollMode = control.rollMode,
+            headlightsOn = state.systems.headlightsOn,
+            braking = state.systems.braking,
+            velocityMatched = state.systems.velocityMatched,
+            handsTracked = handOut.trackingActive,
+            lockedName = lock?.orbit?.body?.displayName,
+            lockedDistanceMeters = lock?.surfaceDistance?.roundToInt() ?: 0,
+            lockedRadialSpeed = ((lock?.radialSpeed ?: 0.0) * 10.0).roundToInt() / 10.0,
+            drift = if (panel && lock != null) lock.drift else Vec.ZERO,
+            mode = state.systems.mode,
+            notice = state.systems.notice,
+            candidateName = candidate?.previewName,
+            manualLockAvailable = candidate != null,
+            canAutopilot = lock?.orbit?.body?.lockable == true,
+            alignment = if (panel && radarVisible()) {
+                val target = lock ?: candidate?.takeIf { it.orbit.body.lockable }
+                target?.direction?.let { it dot state.ship.orientation.rotate(Vec.FORWARD) } ?: 0.0
+            } else 0.0,
+            brakeMeters = if (panel && lock != null && lock.orbit.body.lockable)
+                AutopilotController.brakeDistance(0.0, lock.radialSpeed).roundToInt() else 0,
+            relativeSpeed = if (panel && lock != null) lock.relativeVelocity.length else 0.0,
+        )
+        if (force || next != lastTelemetry) {
+            lastTelemetry = next
+            onTelemetry(next)
+        }
+    }
+
+    private fun heading(direction: Vec?): String {
+        if (direction == null) return ""
+        val bearing = kotlin.math.atan2(direction.x, -direction.z)
+        return COMPASS[(8 + (bearing * 4 / Math.PI).roundToInt()) % 8]
+    }
+
+    private fun convertHands(root: Entity, sample: Hands, headPos: Vec, headFwd: Vec): HandTrackingFrame {
+        val data = sample.data
+        return HandTrackingFrame(
+            left = data.left?.let { sampleHand(root, it, data.leftPinch, data.leftAim, isLeft = true) },
+            right = data.right?.let { sampleHand(root, it, data.rightPinch, data.rightAim, isLeft = false) },
+            headPosition = headPos,
+            headForward = headFwd,
+            timestampNanos = sample.receivedNanos,
+        )
+    }
+
+    private fun sampleHand(
+        root: Entity,
+        pose: HandPose,
+        pinch: HandPinch?,
+        aim: HandAim?,
+        isLeft: Boolean,
+    ): HandPoseSample? {
+        val rawWrist = pose[HandJoint.Index.WRIST].position
+        val rawPalm = pose[HandJoint.Index.PALM].position
+        if (rawWrist == Vector3.ZERO && rawPalm == Vector3.ZERO) return null
+
+        fun joint(index: HandJoint.Index): Vec =
+            root.convertPositionFrom(pose[index].position, null).vec()
+
+        val wrist = root.convertPositionFrom(rawWrist, null).vec()
+        val palm = root.convertPositionFrom(rawPalm, null).vec()
+        val thumbTip = joint(HandJoint.Index.THUMB_TIP)
+        val indexTip = joint(HandJoint.Index.INDEX_TIP)
+        val middleTip = joint(HandJoint.Index.MIDDLE_TIP)
+        val ringTip = joint(HandJoint.Index.RING_TIP)
+        val littleTip = joint(HandJoint.Index.LITTLE_TIP)
+        val indexProx = joint(HandJoint.Index.INDEX_PROXIMAL)
+        val littleProx = joint(HandJoint.Index.LITTLE_PROXIMAL)
+
+        val vIndex = indexProx - wrist
+        val vLittle = littleProx - wrist
+        // Anatomical palm normal directly from metacarpal triangle (independent of SDK joint quat axes).
+        val palmNormal = (if (isLeft) vLittle cross vIndex else vIndex cross vLittle).unit()
+        val knuckleAxis = indexProx - littleProx
+
+        val pinchPoint = if (pinch != null && pinch.isReady) {
+            root.convertPositionFrom(pinch.pinchPose.position, null).vec()
+        } else {
+            (thumbTip + indexTip) * 0.5
+        }
+        val pinchDist = (thumbTip - indexTip).length
+        val sdkPinch = if (pinch != null && pinch.isReady) pinch.pinchValue.toDouble() else null
+
+        val threeAvg = ((middleTip - palm).length + (ringTip - palm).length + (littleTip - palm).length) / 3.0
+        val fourAvg = ((indexTip - palm).length + threeAvg * 3.0) / 4.0
+
+        val aimOrigin = if (aim != null && aim.isReady) {
+            root.convertPositionFrom(aim.aimPose.position, null).vec()
+        } else {
+            indexProx
+        }
+        val aimDir = if (aim != null && aim.isReady) {
+            root.convertRotationFrom(aim.aimPose.rotation, null).attitude().rotate(Vec.FORWARD)
+        } else {
+            (indexTip - indexProx).unit()
+        }
+
+        return HandPoseSample(
+            pinchPoint = pinchPoint,
+            pinchDistance = pinchDist,
+            sdkPinchValue = sdkPinch,
+            palmPosition = palm,
+            palmNormal = palmNormal,
+            knuckleAxis = knuckleAxis,
+            middleRingLittleAvgDist = threeAvg,
+            fourFingerAvgDist = fourAvg,
+            aimOrigin = aimOrigin,
+            aimDirection = aimDir,
+        )
+    }
+
+    private fun configureAccessibility(content: SpatialViewContent, ship: CockpitBuilder, shipStatus: Entity) {
+        ship.beamTrigger.components.set(
+            AccessibilityComponent("船底牵引光束", "登船直入驾驶座").apply { isAccessibilityElement = true }
+        )
+        shipStatus.components.set(
+            AccessibilityComponent("沙漠号飞船", phaseLabel(simulation.state.phase)).apply {
+                isAccessibilityElement = true
+            }
+        )
+
+        content.setAccessibilityActions(ship.beamTrigger, "boarding.beam") {
+            onClick { input.triggerBoard(); true }
+        }
+        content.setAccessibilityActions(shipStatus, "flight.ship") {
+            customActions = listOf(
+                CustomAccessibilityAction("牵引光束登船") { input.triggerBoard(); true },
+                CustomAccessibilityAction("上升四秒") { input.actuate(FlightInputState(lift = 1.0), 4.0) },
+                CustomAccessibilityAction("前推两秒") { input.actuate(FlightInputState(forward = 1.0), 2.0) },
+                CustomAccessibilityAction("速度匹配刹车") { input.actuate(FlightInputState(brake = true), 2.5) },
+                CustomAccessibilityAction("锁定或取消目标") { input.triggerLock(); true },
+                CustomAccessibilityAction("切换自动驾驶") { input.triggerAutopilot(); true },
+                CustomAccessibilityAction("系统面板") { input.onPanel(); true },
+                CustomAccessibilityAction("采集星辰信号") { input.collect(); true },
+                CustomAccessibilityAction("星海合鸣") { input.finale(); true },
+                CustomAccessibilityAction("切换透视") { input.toggleMR(); true },
+                CustomAccessibilityAction("切换降落模式") { input.triggerLanding(); true },
+                CustomAccessibilityAction("切换移动方式") { input.toggleMovement(); true },
+                CustomAccessibilityAction("低重力跳跃") { input.triggerJump(); true },
+                CustomAccessibilityAction("直接开舱下船") { input.triggerDisembark(); true },
+                CustomAccessibilityAction("切换大灯") { input.triggerToggleHeadlights(); true },
+                CustomAccessibilityAction("返回木栈桥") { input.triggerReturnToPad(); true },
+            )
+        }
+    }
+
+    private fun phaseLabel(phase: GamePhase) = when (phase) {
+        GamePhase.ON_FOOT_SURFACE -> "地表探索"
+        GamePhase.BOARDING_BEAM -> "光束登船"
+        GamePhase.LANDED_IDLE -> "停泊就绪"
+        GamePhase.COCKPIT_FLIGHT -> "自由飞行"
+        GamePhase.DISEMBARKING -> "开舱下船"
+    }
+
+    private fun releaseLive() {
+        val session = live
+        live = null
+        session?.cleanup?.close()
+    }
+
+    fun close() {
+        ++generation
+        running = false
+        opening?.cancel()
+        try {
+            releaseLive()
+        } finally {
+            loading?.close()
+            loading = null
+            latestRawHands = null
+            latestRawHmd = null
+        }
+    }
+}

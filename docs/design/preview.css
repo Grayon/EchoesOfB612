@@ -1,0 +1,71 @@
+:root {
+  color-scheme: dark;
+  --ink: #091723;
+  --paper: #f4f7f9;
+  --mist: #c1d2d9;
+  --cyan: #8be7e6;
+  --gold: #ffcc83;
+  --ratio: 1;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; font: 17px/1.35 -apple-system, "PingFang SC", sans-serif; color: var(--paper); background: #060b14 }
+button { font: inherit; color: var(--mist); cursor: pointer; border: 0; padding: 12px 16px; border-radius: 16px; background: #c1d2d90f }
+button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px }
+button:hover { background: #c1d2d927 }
+button[aria-pressed=true] { color: var(--cyan); background: #8be7e62e }
+nav, footer { position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto; padding: 15px 24px; flex-wrap: wrap; background: #08101a; color: var(--mist); font-size: 15px }
+nav strong { color: var(--gold); letter-spacing: 1px; margin-right: 18px; font-size: 19px }
+nav strong small { color: var(--mist); font: 14px sans-serif; letter-spacing: 0; margin-left: 12px }
+nav #show { margin-left: 14px; border: 1px solid #8be7e64a; color: var(--cyan) }
+footer { font-size: 14px; text-align: center; line-height: 1.7 }
+sui-preview-stage { display: block; min-height: 0; padding: 0; background: #060b14; color: var(--paper); overflow: auto }
+#stage { position: relative; display: grid; place-items: center; width: 100%; min-width: 746px; height: calc(100vh - 128px); min-height: 494px; overflow: hidden }
+#space { position: absolute; inset: 0; overflow: hidden; background: #030711 }
+#space img { display: block; margin: 0 auto; height: 100%; width: 100%; object-fit: cover; object-position: 50% 30% }
+#stage:not(.clear) #space { filter: brightness(.45) blur(3px); transform: scale(1.02) }
+#instruments, #fixtures { width: 1288px; height: 600px; position: absolute; transform: scale(var(--ratio)); transform-origin: center; color: var(--paper) }
+#SaharaInstruments { width: 520px; height: 600px; margin-left: 384px }
+.pane, .pane section, #destinations { display: flex; flex-direction: column; gap: 14px }
+.pane { width: 100%; height: 100%; flex: auto; min-height: 0; background: #091723df; overflow: auto; padding: 28px; color: var(--paper); scrollbar-width: thin }
+.pane > * { flex: none }
+small, output, #dial b { font-family: "SFMono-Regular", Menlo, monospace }
+small { color: var(--gold); font-size: 15px; letter-spacing: 1px }
+h1,h2,h3,p { margin: 0 }
+h1 { font-size: 28px }
+h2 { font-size: 26px }
+h3 { font-size: 23px }
+strong { font-size: 21px }
+.row { display: flex; align-items: center; justify-content: space-between; color: var(--mist); min-height: 25px }
+output { color: var(--paper); font-size: 19px }
+.cyan { color: var(--cyan) }
+.gold { color: var(--gold) }
+p { color: var(--mist); line-height: 26px }
+#dial { display: grid; place-items: center; height: 175px; position: relative }
+#dial canvas { width: 192px; height: 175px; position: absolute }
+#dial div { display: grid; place-items: center; color: var(--mist); font-size: 16px }
+#dial b { color: var(--paper); font-size: 49px; font-weight: 500; line-height: 1.15 }
+sui-button { display: flex; width: 100%; min-height: 48px; flex: none; color: var(--paper) }
+sui-button::part(root) { width: 100% }
+#tabs, #paging, #palm_micro_menu div { display: flex; align-items: center; gap: 6px }
+#tabs button, #paging button { flex: 1; height: 50px; padding: 0 6px }
+#spectrum { width: 100%; height: 72px }
+#turn { padding: 0; width: 100%; background: #bde2ff0e }
+#ink { display: block; width: 100%; height: 118px }
+#note { line-height: 24px; color: var(--paper) }
+#paging button { background: transparent; color: var(--cyan) }
+#paging button:hover, #turn:hover { background: #8be7e620 }
+#paging button:active, #turn:active { background: #8be7e638 }
+#palm_micro_menu div { padding: 6px 8px; border-radius: 16px; background: #0d1522cc; border: 1px solid #5ee7ee99 }
+#palm_micro_menu button { flex: 1; color: var(--cyan); font-weight: 600 }
+#palm_micro_menu #primary { color: var(--gold) }
+#palm_micro_menu #primary:disabled { color: var(--mist); opacity: .7; cursor: not-allowed; background: #c1d2d90f }
+sui-attachment-panel { position: absolute; left: 50%; transform: translateX(-50%); color: var(--paper) }
+#closing_line { top: 38%; font: 24px/1.5 "Songti SC", serif; text-align: center; color: #ffe3aa }
+#closing_line div { background: #05101acc; padding: 16px 28px; border-radius: 24px }
+#target_label { top: 58% }
+#palm_micro_menu { top: 66% }
+#oled_binnacle, #diegetic_prompt { top: 83% }
+.chip { font: 18px/1.45 Menlo, monospace; color: var(--gold); background: #07151deb; border-radius: 12px; padding: 7px 16px; text-align: center }
+#target_label .chip { color: var(--cyan) }
+@media (max-width: 740px) { nav { padding: 8px } nav button { padding: 9px 12px } #stage { height: calc(100vh - 185px) } }

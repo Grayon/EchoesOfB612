@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070b13">
+<title>B-612 信号 · Echoes of B-612</title>
+<style>@@CSS@@</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
+<defs>
+ <symbol id="spark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 0C10.2 9.9 9.9 10.2 0 12c9.9 1.8 10.2 2.1 12 12 1.8-9.9 2.1-10.2 12-12C14.1 10.2 13.8 9.9 12 0Z"/></symbol>
+ <symbol id="sound" viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-16v12m5-9v6"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="M6.3 3.5 21 12 6.3 20.5Z" fill="currentColor" stroke-width="1.5"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+ <symbol id="reduce" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+ <symbol id="left" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></symbol>
+ <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.3"/></symbol>
+</defs>
+</svg>
+<header>
+<button class="signature" data-jump="prologue" aria-label="返回序章">
+  <svg viewBox="0 0 54 44" class="emblem"><circle cx="27" cy="22" r="15"/><ellipse cx="27" cy="22" rx="26" ry="6.2" transform="rotate(-29 27 22)"/><use href="#spark" x="18" y="13" width="18" height="18"/><circle cx="45" cy="8" r="2.4" fill="currentColor"/></svg>
+  <span>Echoes <em>of</em> B-612</span>
+</button>
+<nav aria-label="章节">
+ <button data-jump="prologue" aria-current="page">序章</button>
+ <button id="peek-ship" aria-haspopup="dialog">沙漠号</button>
+ <button data-jump="journey">航行实录</button>
+ <button data-jump="concert">星球电台</button>
+</nav>
+<div class="utilities">
+ <button class="plain" id="about-button" aria-label="关于作品"><svg><use href="#info"/></svg><span>关于作品</span></button>
+ <button class="plain" id="fullscreen" aria-label="进入全屏" hidden><svg><use href="#expand"/></svg></button>
+</div>
+</header>
+<main>
+<section id="prologue" aria-label="序章">
+  <img class="panorama" alt="沙漠号穿过巨型太阳前的星空，玻璃穹顶朝向玫瑰星" src="@@COVER@@">
+  <div class="starlight" aria-hidden="true"></div>
+  <div class="invitation">
+    <div class="eyebrow"><svg><use href="#spark"/></svg><i></i>PICO OS 6<span class="hair"></span>空间探索游戏</div>
+    <h1><span>B-612</span> 信号</h1>
+    <div class="subtitle" lang="en">ECHOES OF B-612</div>
+    <p>驾驶沙漠号，去听六颗星的声音。<br>把它们带回太阳身边，合奏一首曲子。</p>
+    <div class="actions">
+      <button class="primary" id="cinema"><svg><use href="#play"/></svg>播放短片 <small>01:04</small></button>
+      <button class="secondary" id="listen"><svg><use href="#sound"/></svg>听六星合奏</button>
+    </div>
+  </div>
+  <div class="dial"><div class="dial-label"><span><svg><use href="#spark"/></svg>选择星球听独奏</span><span>ORBITAL RADIO</span></div>
+    <div class="rail" id="channels"></div>
+  </div>
+</section>
+
+<section id="journey" aria-label="航行实录" hidden>
+  <div class="log-visual"><img id="flight-image" alt=""><span id="camera-credit">PICO 模拟器截帧</span></div>
+  <div class="log-copy">
+    <div class="eyebrow"><svg><use href="#spark"/></svg><i></i><span id="log-index"></span></div>
+    <div aria-live="polite">
+      <h2 id="log-title"></h2>
+      <p id="log-note"></p>
+    </div>
+    <div class="keyline" id="keyline"></div>
+    <button class="secondary" id="watch-from"><svg><use href="#play"/></svg>从这里播放<small></small></button>
+  </div>
+  <div class="reel">
+    <button class="round" id="back" aria-label="上一段"><svg><use href="#left"/></svg></button>
+    <div class="shots" id="shots"></div>
+    <button class="round" id="next" aria-label="下一段"><svg><use href="#right"/></svg></button>
+  </div>
+</section>
+
+<section id="concert" aria-label="星球电台" hidden>
+  <div class="artwork">
+    <div id="album">
+      <div class="orbit" aria-hidden="true"><i></i></div>
+      <img id="planet" alt="">
+      <div id="system" hidden></div>
+      <button id="inspect" class="secondary" aria-label="查看地表近景">地表近景<svg><use href="#expand"/></svg></button>
+    </div>
+    <div aria-live="polite" class="tune">
+      <div class="eyebrow" id="frequency"></div><h2 id="tune-name"></h2><p id="tune-desc"></p>
+    </div>
+  </div>
+  <div class="mixdesk">
+    <div class="mix-header"><h2>星球电台</h2><span class="technical">90 BPM  ·  4/4</span></div>
+    <p>选择一个声部听独奏，或让六颗星逐一加入。</p>
+    <div id="stems"></div>
+    <div class="modes">
+      <button class="round" id="transport" aria-label="播放"><svg><use href="#play"/></svg></button>
+      <button id="add" class="secondary" aria-pressed="true">逐轨加入</button>
+      <button id="ensemble" class="secondary" aria-pressed="false">六星合奏</button>
+      <span id="voices"></span>
+    </div>
+    <div class="timeline"><span id="time">00:00</span><input id="scrub" type="range" aria-label="试听进度" min="0" step=".01" max="32" value="0"><span id="duration">00:32</span></div>
+    <div class="listener-note" id="bar-info"><span>小节和弦</span><div id="chords" aria-label="和弦进行"></div></div>
+    <div class="liner">
+      <button class="text-button" id="play-theme"><svg><use href="#play"/></svg>听主题曲《归航》<small>01:22</small></button>
+      <button class="text-button" id="how">音乐是怎么做的？<svg><use href="#right"/></svg></button>
+    </div>
+  </div>
+</section>
+</main>
+<dialog id="hardware" aria-labelledby="rig-title">
+ <button class="round escape" aria-label="关闭沙漠号"><svg><use href="#close"/></svg></button>
+ <div class="rig-layout">
+  <figure class="rig-scene">
+   <img id="rig-frame" width="1120" height="840" alt="沙漠号的四组起落架">
+   <figcaption>游戏模型 · Cycles 渲染</figcaption>
+  </figure>
+  <div class="rig-panel">
+   <div class="eyebrow">SAHARA · LANDING GEAR</div>
+   <h2 id="rig-title">沙漠号</h2>
+   <p id="rig-description">离地 7 米后，四只滑橇向内收拢。到 22 米时，滑橇就贴在船腹下方。</p>
+   <div class="rig-views" role="group" aria-label="观察角度">
+    <button id="ship-side" class="secondary" aria-pressed="true">整船</button>
+    <button id="ship-detail" class="secondary" aria-pressed="false">减震筒特写</button>
+   </div>
+   <label for="stroke">安装座至滑橇轴心的垂直距离</label>
+   <output id="gap" for="stroke">1.43 m</output>
+   <input type="range" id="stroke" aria-label="起落架收放行程" min="0" max="16" step="1" value="0">
+   <div class="stops"><button id="land">落地展开</button><button id="stow">巡航收起</button></div>
+  </div>
+ </div>
+</dialog>
+<dialog id="project" aria-labelledby="project-title">
+ <button class="round escape" aria-label="关闭"><svg><use href="#close"/></svg></button>
+ <div class="eyebrow">ABOUT THE GAME</div>
+ <h2 id="project-title">B-612 信号</h2>
+ <p>一款为 PICO OS 6 设计的第一人称空间探索游戏。从撒哈拉母星起飞，先学会在无阻力的太空里刹车，再用方向和声音寻找落脚点。</p>
+ <dl>
+  <dt>飞行</dt><dd>六自由度惯性飞行，支持裸手、手柄与模拟器键盘。飞行时副窗默认收起。</dd>
+  <dt>探索</dt><dd>六颗主星各有一段旋律。还有两处需要手动靠泊的隐藏地点，留给愿意绕路的人。</dd>
+  <dt>制作</dt><dd>Kotlin、Jetpack Compose、PICO Spatial SDK 6.3.4。飞船与天体由 Blender 脚本建模和烘焙。</dd>
+  <dt>验收</dt><dd>59 项单元测试通过，模拟器已验证飞行、探索和结局。裸手追踪、空间听感和帧率仍需头显实测。</dd>
+ </dl>
+ <p class="credit">画面来自 PICO 模拟器和游戏模型渲染。演示使用快捷航点和剪辑，声音采用游戏分轨后期立体声混音。</p>
+</dialog>
+<dialog id="notes" aria-labelledby="notes-title">
+ <button class="round escape" aria-label="关闭"><svg><use href="#close"/></svg></button>
+ <div class="eyebrow">ORIGINAL SCORE</div>
+ <h2 id="notes-title">六颗星，共用一张谱</h2>
+ <p>每条分轨有六小节，四四拍，每分钟 90 拍。24 拍刚好是 16 秒。玫瑰星的旋律从 E5、G5、A5 开始。</p>
+ <dl>
+  <dt>音色</dt><dd>玫瑰星的八音盒把金属琴片的清亮和钢琴的低八度叠在一起。弦乐、竖琴、钢琴和钟琴用到了 VSCO 2 CE 的 CC0 单音。口琴和木吉他由程序模拟。</dd>
+  <dt>编曲</dt><dd>听听点灯人星怎样回答玫瑰星。第四小节末，竖琴从低音一路上行，带着主题第二次出现。这次，旋律攀到了高音 C。</dd>
+  <dt>定位</dt><dd>游戏里六轨持续循环。面向未收集的星球，它的声部就会突出。收集后再飞远，它会轻轻留在伴奏中。</dd>
+  <dt>合鸣</dt><dd>游戏结局里，六个声源在四周展开。这里把六声部放到双声道中试听。切换独奏和合奏时，音乐从同一拍接着走。</dd>
+ </dl>
+ <p class="credit">按「逐轨加入」可从头试听编曲。每小节添一轨，后半段完整合奏。</p>
+</dialog>
+<dialog id="theme" aria-labelledby="theme-title">
+ <button class="round escape" aria-label="关闭主题曲"><svg><use href="#close"/></svg></button>
+ <div class="eyebrow">HOMEWARD · 01:22</div>
+ <h2 id="theme-title">归航</h2>
+ <p>从钢琴的三个音出发，听六颗星怎样把旋律传回家。</p>
+ <audio id="homeward" controls preload="none" aria-label="归航，立体声主题曲"></audio>
+ <div id="movements" role="group" aria-label="选择乐段"></div>
+ <p class="credit">为《B-612 信号》六条游戏分轨编写的立体声版。可任选一段开始听。</p>
+</dialog>
+<dialog id="theater" aria-label="播放 Showcase 短片">
+ <div class="cinema-title"><span>《B-612 信号》<small> · 01:04</small></span><button class="round escape" aria-label="关闭短片"><svg><use href="#close"/></svg></button></div>
+ <video id="film" controls playsinline preload="none" poster="@@POSTER@@"></video>
+ <div class="cue-nav" id="cue-nav"></div>
+</dialog>
+<dialog id="surface" aria-labelledby="loc-name">
+ <button class="round escape" aria-label="关闭近景"><svg><use href="#close"/></svg></button>
+ <img alt="" id="loc">
+ <div class="loc-label"><div><div class="eyebrow">游戏模型渲染</div><h2 id="loc-name"></h2></div>
+ <div><button class="round" id="loc-prev" aria-label="上一颗星"><svg><use href="#left"/></svg></button>
+ <button class="round" id="loc-next" aria-label="下一颗星"><svg><use href="#right"/></svg></button></div></div>
+</dialog>
+<div role="alert" id="error" hidden></div>
+<script>
+"use strict";
+@@MIXER@@
+const media=@@DATA@@;
+@@APP@@
+</script>
+</body>
+</html>

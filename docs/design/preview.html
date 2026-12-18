@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>沙漠号 · B-612 信号</title>
+  <link rel="stylesheet" href="runtime/tokens.css">
+  <link rel="stylesheet" href="preview.css">
+  <script defer src="runtime/components.js"></script>
+  <script defer src="preview.js"></script>
+</head>
+<body>
+  <nav id="scenes" aria-label="预览场景" data-region="preview-scenarios">
+    <strong>B–612 <small>空间面板预览</small></strong>
+    <button data-scene="flight">飞行</button>
+    <button data-scene="landing">降落</button>
+    <button data-scene="surface">地表</button>
+    <button data-scene="album">画册</button>
+    <button data-scene="finale">合鸣</button>
+    <button id="palm">掌心菜单</button>
+    <button id="show">M · 收起面板</button>
+  </nav>
+  <sui-preview-stage>
+    <section id="stage" aria-label="场景合成示意" data-region="game-stage">
+      <div id="space" data-design-note="场景图来自模拟器，演示静态视角。飞行和移动由 Android 端实现。">
+        <img id="flightPhoto" src="assets/brake.jpg" alt="朝向玫瑰星反推">
+        <img id="cruisePhoto" src="assets/cruise.jpg" alt="未锁定目标的深空巡航" hidden>
+        <img id="landingPhoto" src="assets/cockpit.jpg" alt="驾驶座上的太阳" hidden>
+        <img id="surfacePhoto" src="assets/rose.jpg" alt="地表玫瑰" hidden>
+        <img id="pierPhoto" src="assets/pier.jpg" alt="栈桥和沙漠号" hidden>
+        <img id="mixedPhoto" src="assets/mixed.jpg" alt="MR 透视背景" hidden>
+      </div>
+      <div id="fixtures" hidden data-region="stage-attachments">
+        <sui-attachment-panel background="transparent" id="target_label" alignment="CENTER" size="400 auto">
+          <div slot="content" class="chip">B-612　78 m　+43.6 m/s</div>
+        </sui-attachment-panel>
+        <sui-attachment-panel background="transparent" id="closing_line" alignment="CENTER" size="570 auto" hidden>
+          <div slot="content">夜晚，当你仰望星空，<br>既然我住在其中一颗上，<br>对你来说，就好像所有的星星都在笑。</div>
+        </sui-attachment-panel>
+        <sui-attachment-panel background="transparent" id="oled_binnacle" size="495 auto">
+          <div slot="content" class="chip">反推制动　　ALT 78m　　↓ 43.6m/s</div>
+        </sui-attachment-panel>
+        <sui-attachment-panel background="transparent" id="diegetic_prompt" size="444 auto" hidden>
+          <div slot="content" class="chip">↑ 信标 9 m　·　↓ 飞船 1 m</div>
+        </sui-attachment-panel>
+        <sui-attachment-panel background="transparent" id="palm_micro_menu" size="520 auto" hidden>
+          <div slot="content"><button id="primary">降落模式</button><button id="lamp">大灯</button>
+            <button id="open">系统面板</button><button id="return">回泊位</button></div>
+        </sui-attachment-panel>
+      </div>
+      <div id="instruments">
+        <sui-planar-window id="SaharaInstruments" role="main" aria-label="沙漠号" data-region="ship-console">
+          <div class="pane" data-design-note="520 × 600 dp 的主窗，默认收起。由左手微菜单或 M 唤出。">
+            <div class="row"><strong class="gold">沙漠号　/　B–612</strong><span>偏航</span></div>
+            <h1 id="phase">第3阶段 · 发射反推火箭</h1>
+            <div id="dial" data-region="drift-dial">
+              <canvas width="384" height="350" aria-label="速度刻度和侧漂" id="gauge"></canvas>
+              <div><span class="cyan" id="name">B-612</span><b id="speed">50</b>m/s</div>
+            </div>
+            <div class="row"><span id="bookTitle">信号画册</span><output class="gold" id="total">1 / 6</output></div>
+            <div class="row">距地表<output id="height">78 m</output></div>
+            <div class="row">相对速度<output id="velocity" class="cyan">43.6 m/s</output></div>
+            <div class="row" id="brakeAt">反推起始高度<output class="gold">80 m</output></div>
+            <div class="row" id="site" hidden>所在地<output id="siteTitle">B-612</output></div>
+            <sui-button size="regular" hidden id="collect" action="collect" container-color="#ffcc83" content-color="#091723"><sui-text text="共鸣采集"></sui-text></sui-button>
+            <sui-button size="regular" hidden id="play" action="play" container-color="#ffcc83" content-color="#091723"><sui-text text="星海合鸣"></sui-text></sui-button>
+            <sui-button size="regular" id="hide" action="hide" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="收起面板"></sui-text></sui-button>
+          </div>
+        </sui-planar-window>
+        <sui-subwindow id="left" placement="Left" for="SaharaInstruments" semantic-label="飞船主控" data-region="avionics">
+          <div slot="content" class="pane">
+            <small>01　 FLIGHT</small><h2>飞船主控</h2>
+            <div class="row">导航目标<output id="target" class="cyan">B-612</output></div>
+            <sui-button size="regular" id="lock" action="lock" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="取消锁定"></sui-text></sui-button>
+            <sui-button size="regular" id="auto" action="auto" container-color="#ff9b78" content-color="#091723"><sui-text text="中止自动驾驶"></sui-text></sui-button>
+            <sui-button size="regular" id="match" action="match" container-color="#a1edf2" content-color="#091723"><sui-text text="按住匹配速度"></sui-text></sui-button>
+            <sui-button size="regular" disabled id="down" action="down" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="开启降落模式"></sui-text></sui-button>
+            <sui-button size="regular" hidden id="enter" action="enter" container-color="#ffcc83" content-color="#091723"><sui-text text="牵引登船"></sui-text></sui-button>
+            <div hidden id="distance" class="row">飞船信标<output>↓ 1 m</output></div>
+            <sui-button size="regular" id="light" action="light" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="开启大灯"></sui-text></sui-button>
+            <sui-button size="regular" id="mr" action="mr" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="开启 MR 透视"></sui-text></sui-button>
+            <sui-button size="regular" id="home" action="home" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="回到母星泊位"></sui-text></sui-button>
+          </div>
+        </sui-subwindow>
+        <sui-subwindow id="right" for="SaharaInstruments" placement="Right" semantic-label="信号与设置" data-region="radar-album-settings">
+          <div slot="content" class="pane">
+            <small id="signalHeader">02　 SIGNAL　1/6</small><h2 id="section">声波雷达</h2>
+            <div id="tabs" role="group" aria-label="右舷面板">
+              <button data-page="radar" aria-pressed="true">雷达</button>
+              <button data-page="album">画册</button>
+              <button data-page="settings">设置</button>
+            </div>
+            <section id="radar" data-region="signal-direction">
+              <p id="completed" class="gold" hidden>六段星辰旋律已集齐。驶向星系中央，或按下「星海合鸣」唤醒整片夜空。</p>
+              <canvas width="608" height="144" id="spectrum" aria-label="声波波形"></canvas>
+              <div class="row">朝向吻合度<output id="cosine" class="gold">96 %</output></div>
+              <div class="row">目标距离<output id="range">78 m</output></div>
+              <div class="row">径向速度<output class="cyan" id="radial">43.6 m/s</output></div>
+              <div class="row">横向漂移<output id="drift">1.2 m/s</output></div>
+              <div class="row" id="bearing" hidden>玻璃罩玫瑰<output class="gold">↑ 9 m</output></div>
+              <p id="hint">按 P 中止自动驾驶。手动施加推力或转向即可接管。</p>
+            </section>
+            <section id="album" data-region="signal-postcard" hidden>
+              <div class="row"><span id="planet">RIDGE-06</span><output id="index">6 / 6</output></div>
+              <button id="turn" aria-label="下一张卡片"><canvas width="608" height="236" id="ink"></canvas></button>
+              <h3 id="title">远航坐标</h3><p id="note">所有永恒的地图，最终都指向那片会笑的星空。</p>
+              <sui-button size="regular" id="solo" action="solo" container-color="#99d6ff" content-color="#091723"><sui-text text="试听旋律"></sui-text></sui-button>
+              <div id="paging"><button id="prev">‹　上一页</button><button id="next">下一页　›</button></div>
+              <div hidden id="tracks">
+                <audio preload="none" src="../../app/src/main/res/raw/stem_home.wav" loop></audio>
+                <audio preload="none" src="../../app/src/main/res/raw/stem_rose.wav" loop></audio>
+                <audio preload="none" src="../../app/src/main/res/raw/stem_twilight.wav" loop></audio>
+                <audio preload="none" src="../../app/src/main/res/raw/stem_ring.wav" loop></audio>
+                <audio preload="none" src="../../app/src/main/res/raw/stem_well.wav" loop></audio>
+                <audio preload="none" src="../../app/src/main/res/raw/stem_ridge.wav" loop></audio>
+              </div>
+            </section>
+            <section id="settings" data-region="comfort-controls" hidden>
+              <sui-button size="regular" id="smooth" action="smooth" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="移动 · 选点闪现"></sui-text></sui-button>
+              <sui-button size="regular" id="snap" action="snap" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="转向 · 30° 分段"></sui-text></sui-button>
+              <p id="move">捏住右手或按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。</p>
+              <sui-button size="regular" hidden id="end" action="end" container-color="#ffcc83" content-color="#091723"><sui-text text="结束演示"></sui-text></sui-button>
+              <p class="gold">演示传送 · 演示进度不写入存档</p>
+              <div id="destinations">
+                <sui-button size="regular" id="visit0" action="visit0" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="1　SAHARA"></sui-text></sui-button>
+                <sui-button size="regular" id="visit1" action="visit1" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="2　B-612"></sui-text></sui-button>
+                <sui-button size="regular" id="visit2" action="visit2" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="3　AST-329"></sui-text></sui-button>
+                <sui-button size="regular" id="visit3" action="visit3" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="4　RING-04"></sui-text></sui-button>
+                <sui-button size="regular" id="visit4" action="visit4" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="5　WELL-05"></sui-text></sui-button>
+                <sui-button size="regular" id="visit5" action="visit5" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="6　RIDGE-06"></sui-text></sui-button>
+                <sui-button size="regular" id="visit6" action="visit6" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="7　SUN-44"></sui-text></sui-button>
+                <sui-button size="regular" id="visit7" action="visit7" container-color="#3a4753" content-color="#f4f7f9"><sui-text text="8　B-613"></sui-text></sui-button>
+              </div>
+            </section>
+          </div>
+        </sui-subwindow>
+      </div>
+    </section>
+  </sui-preview-stage>
+  <footer>面板交互预览　·　M 展开或收起　　O 画册　　P 自动驾驶　　L 降落模式　　F 登船或下船　　Y 透视</footer>
+</body>
+</html>
