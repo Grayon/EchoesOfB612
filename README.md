@@ -1,137 +1,299 @@
+<div align="center">
+
+<img src="docs/showcase/media/icon.jpg" width="104" alt="B-612 信号 · Echoes of B-612 图标" />
+
 # B-612 信号 · Echoes of B-612
 
-在撒哈拉母星的木栈桥登上「沙漠号」，驾驶飞船追上六颗公转中的小星球。每颗主星藏着一段旋律。集齐六段之后，回到太阳附近，让整片星海同时响起。
+**登全景飞船，赴六星之约，听整片星海为你合奏。**  
+*Board a 360° panoramic ship, visit six miniature worlds, and wake a spatial symphony — built natively for PICO OS 6.*
 
-PICO OS 6 原生空间应用，使用 Kotlin 2.1.20、Jetpack Compose 和 PICO Spatial SDK 6.3.4。包名 `com.b612.echoes`，Android API 35，`arm64-v8a`。
+![PICO Space Program 2026](https://img.shields.io/badge/PICO_Space_Program-2026-F59E0B)
+![PICO Spatial SDK 6.3.4](https://img.shields.io/badge/PICO_Spatial_SDK-6.3.4-0EA5E9)
+![Kotlin 2.1.20](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF)
+![Android API 35](https://img.shields.io/badge/Android-API_35_(arm64--v8a)-3DDC84)
+![Unit Tests: 96 Passing](https://img.shields.io/badge/JUnit_Tests-96_Passing-10B981)
+![License: MIT](https://img.shields.io/badge/License-MIT-22C55E)
 
-| 起点 | 气泡穹顶驾驶位 | 接近 B-612 | 地表探索 |
-| --- | --- | --- | --- |
+[演示视频](#demo) · [精选视觉与实机画面](#screenshots) · [第一次飞行](#first-flight) · [星球与结局](#worlds) · [构建运行](#build) · [架构与二次开发](#architecture) · [验收记录](docs/verification.md)
+
+<br />
+
+![B-612 信号主视觉：全景气泡飞船「沙漠号」航行于炽热巨阳与微缩星球之间](docs/showcase/media/cover.jpg)
+
+</div>
+
+> **夜晚，当你仰望星空，既然我住在其中一颗上，对你来说，就好像所有的星星都在笑。**
+
+《B-612 信号（Echoes of B-612）》是 **PICO Space Program 2026** 参赛开源作品，一款原生运行于 PICO OS 6 的空间计算星际探索游戏。在金黄的撒哈拉母星木栈桥旁，走入船底金色牵引光束，直入 360° 无遮挡气泡穹顶飞船「沙漠号」。点火起飞直面炽热巨阳，以纯牛顿 6DoF 惯性穿梭于公转中的六颗小王子风格写实微缩星球与两处隐藏秘境，循着 3D 空间旋律着陆漫步，最终唤醒整片星海的浪漫合奏。
+
+### 核心亮点 · Highlights
+
+- **纯牛顿 6DoF 惯性飞行 + VR 舒适着陆**：告别轨道播片，亲历失重滑行与反推制动；望向目标即可锁定，开启「对齐—加速—反推制动」三阶段物理自动驾驶与按住匹配速度；降落时保持纯第一人称不切视角，低头透过脚下圆形透明观察窗稳稳着陆。
+- **全景气泡穹顶飞船「沙漠号」**：铆接氧化铜铁机身、无框透明玻璃穹顶、腰部以下低矮 OLED 控制台与 3D 六向推力十字架、四组带油气减震筒的伸缩滑橇起落架，舱内无遮挡、无实体操纵杆、无冗余走廊步行。
+- **无杆裸手「动态空中锚点」+ 手柄 + 模拟器键盘**：左手随处一捏即原点拖动施加 6DoF 推力、握拳瞬间匹配速度刹停，右手捏合拖拽并拧腕俯仰偏航滚转，翻掌唤出随身微菜单；同步完整适配 PICO 双手柄与模拟器键盘。
+- **6 颗写实 PBR 微缩星球 + 2 处隐藏彩蛋**：撒哈拉母星、B-612 玫瑰星、329 号点灯人星、328 号碎星环、麦田深井星、330 号苍蓝观测星，以及需手动靠泊探索的极近轨《第 44 次日落太阳站》与外星本影《B-613 暗影星》。
+- **六声部同相位 3D 空间星海合鸣**：90 BPM / 16 秒等长同相 6 轨原生空间音频（八音盒、弦乐、口琴、竖琴、尼龙吉他、大提琴）持续同步演奏，随朝向对齐与距离自然浮现；集齐六段信号回到日冕附近即可触发 25 秒环绕合奏终章。
+- **一键 MR 透视 & 100% 离线开源管线**：支持在左翼面板一键切换混合现实透视，让太阳系悬浮于真实客厅；无任何云端 API Key 或联网依赖，全套 Blender 写实 PBR 建模脚本、碰撞高度图烘焙与多轨音频合成管线均随仓库完整开源。
+
+---
+
+<a id="demo"></a>
+
+## 🎬 演示视频 · 56s Video Demo
+
+<div align="center">
+
+[![B-612 信号 56 秒宣传片动图预览（点击观看或下载 2K 完整有声版）](docs/showcase/media/demo_preview.gif)](https://github.com/Grayon/EchoesOfB612/releases/download/v1.0.0/EchoesOfB612_Demo_56s_2K.mp4)
+
+**▶ [观看 / 下载 56 秒 2560×1440 2K 完整演示视频（含六声部立体声混音 · MP4）](https://github.com/Grayon/EchoesOfB612/releases/download/v1.0.0/EchoesOfB612_Demo_56s_2K.mp4)**  
+*（上方为 56 秒宣传片压缩动图预览，点击动图或链接可直达 GitHub Release `v1.0.0` 中的 2K 原版有声视频）*
+
+</div>
+
+> **交互式离线展厅**：你也可以用浏览器直接打开仓库内置的单文件 [离线 Showcase（`docs/showcase/B612.html`）](docs/showcase/B612.html)，交互拖动「沙漠号」起落架伸缩行程、播放 64 秒航程短片，并在「星球电台」中独奏或逐轨叠加六颗星的旋律与 82 秒钢琴主题曲《归航》（[制作说明](tools/showcase/README.md)）。
+
+---
+
+<a id="screenshots"></a>
+
+## 📸 精选视觉与实机画面 · Gallery & Screenshots
+
+### 沉浸体验视觉 · Key Visuals
+
+| 撒哈拉启航 · Board *The Desert* | 自由漫游 · Explore the Miniature Solar System |
+| :---: | :---: |
+| ![撒哈拉母星木栈桥与金色牵引光束](docs/showcase/media/plate_01_sahara.jpg) | ![全景气泡座舱飞越太阳与六颗公转微缩星球](docs/showcase/media/plate_02_solar_system.jpg) |
+| **金色牵引光束一键登船**：从撒哈拉木栈桥直入驾驶位，点火升空直面沸腾巨阳 | **360° 全景无遮挡驾驶**：纯牛顿 6DoF 惯性、青色目标锁定环与三阶段物理巡航 |
+
+| 星球漫步 · Walk on B-612 | 星海合鸣与秘境 · The 44th Sunset |
+| :---: | :---: |
+| ![B-612 玫瑰星地表玻璃罩红玫瑰与猴面包树拱门](docs/showcase/media/plate_03_b612_surface.jpg) | ![极近轨第 44 次日落太阳站与巨型太阳日冕](docs/showcase/media/plate_04_sunset_station.jpg) |
+| **亲脚踏上微缩童话地表**：开舱下船闪现或平滑漫步，走近玻璃罩红玫瑰收录八音盒旋律 | **星海合奏与隐藏彩蛋**：探访日冕边缘的《第 44 次日落站》与暗影星《B-613》 |
+
+<div align="center">
+
+![一键开启 MR 混合现实透视，将太阳系搬进真实客厅](docs/showcase/media/plate_05_mr_livingroom.jpg)
+
+**混合现实（MR）透视模式 · Mixed Reality Living Room**：在左翼主控面板一键切换透视，让炽热巨阳与公转星球融入你身边的真实房间。
+
+</div>
+
+### PICO OS 6 模拟器实机截图 · Emulator Captures
+
+以下画面均直接采集自 PICO OS 6 模拟器（`Pico_Emulator_6_3`）：
+
+| 母星木栈桥起点 | 气泡穹顶驾驶位 | 目标锁定与反推制动 | B-612 玫瑰星地表 |
+| :---: | :---: | :---: | :---: |
 | ![木栈桥和飞船](docs/design/assets/pier.jpg) | ![低位控制台与太阳](docs/design/assets/cockpit.jpg) | ![目标锁定与制动](docs/design/assets/brake.jpg) | ![玻璃罩里的玫瑰](docs/design/assets/rose.jpg) |
 
-以上画面取自 PICO Emulator。[查看验收记录](docs/verification.md) · [浏览空间界面和画册](docs/design/README.md) · [查看规格与里程碑](docs/specs/05_milestones_and_verification.md)
+| 第 44 次日落太阳站 | B-613 暗影星彩蛋 | MR 透视实机画面 | 按需展开三窗与信号画册 |
+| :---: | :---: | :---: | :---: |
+| ![太阳站实机](docs/design/assets/station.jpg) | ![暗影星实机](docs/design/assets/shadow.jpg) | ![透视模式实机](docs/design/assets/mixed.jpg) | ![信号画册实机](docs/design/assets/album.jpg) |
 
-用浏览器打开[离线 Showcase](docs/showcase/B612.html)，点「沙漠号」拖动起落架，切换整船和减震筒特写。点「播放短片」回看 64 秒航程。「星球电台」支持单轨独奏、逐轨加入和 82 秒的钢琴主题曲《归航》。视频、图片和音乐都在同一个文件里。[高清版制作说明](tools/showcase/README.md)
+<details>
+<summary>🔍 展开查看 Blender PBR 模型 LookDev 复检图与自动化通关验证实证</summary>
 
-## 第一次飞行
+<br />
 
-1. 在木栈桥按 **F**，或走近船底牵引光束。底舱门打开，光束把你送到驾驶位。按住 **E** 升空，松开后飞船会继续滑行。
-2. 转向一颗星球，按 **Tab** 确认锁定。细环显示目标、距表面高度和径向速度。青色表示接近，橙红表示远离，外圈箭头指示侧漂。
-3. 按 **P** 让飞船校准轨道、加速、反推制动。再次按 P 或手动施加推力、转向即可接管。按住**空格**匹配目标速度，留意 OLED 提示。
-4. 靠近地表后按 **L** 开启降落模式。等待船身扶正，低头从脚下圆窗看地面。用 WASD 微调位置，按住 **Q** 缓降，松开悬停。停稳后按 F 开舱下船。
-5. 按住 **T** 看落点，松开闪现。按信标方向靠近地标，或回到船底光束再登船。**M** 打开按需显示的三窗，**O** 直达画册，**X** 可随时回母星泊位并保留发现记录。
+| 「沙漠号」13 机位复检 + 实机对照 | 起落架油气减震改造前后对照 |
+| :---: | :---: |
+| ![飞船 13 机位复检](docs/verification/optics-contact.jpg) | ![起落架改造前后对比](docs/verification/gear-before-after.jpg) |
 
-## 操作对照
+| 内环三星 PBR 球景/地表复检 | 外环三星 PBR 球景/地表复检 |
+| :---: | :---: |
+| ![内环三星复检](docs/verification/art-check-inner.jpg) | ![外环三星复检](docs/verification/art-check-outer.jpg) |
 
-| 动作 | 裸手 | PICO 手柄 | 模拟器键盘 |
-| --- | --- | --- | --- |
-| 登船 / 下船 | 轻捏右手或选掌心指令 | 左 X | F / Enter，G 也可下船 |
-| 平移与升降 | 左手在任意位置捏合并拖动，松手收推力 | 左摇杆，右扳机上升、左扳机下降 | WASD，E / Q |
-| 俯仰、偏航、滚转 | 右手捏合拖动并拧腕 | 右摇杆，短按握把切换滚转，长按临时滚转 | 方向键，R 切换横轴 |
-| 飞行时锁定 / 解锁 | 朝向目标，轻捏右手一次 | 按住握把，再按右摇杆 | Tab |
-| 开始 / 中止自动驾驶 | 注视已锁定目标，右手在 0.4 秒内连捏两次 | 按下右摇杆 | P |
-| 匹配速度 | 持续握紧左拳 | 按住右 A | 按住空格 |
-| 降落模式 | 掌心「降落模式」 | 飞行中按左 X | L |
-| 大灯 | 掌心「大灯」 | 按住握把，再按左摇杆 | C |
-| 打开 / 收起三窗 | 翻掌后点「系统面板」打开，点中央「收起面板」关闭 | 按下左摇杆 | M |
-| 地表选点闪现 | 右手捏住指向地表，松开 | 左摇杆前推选点，松开 | 按住 T，松开向前约 5 m |
-| 地表平滑移动和跳跃 | 切到平滑后左手捏合拖动，上提跳跃 | 左摇杆移动，右扳机跳跃 | WASD，J 跳跃 |
+| 两处隐藏彩蛋天体复检 | 64 秒全流程自动化航程分镜验证 |
+| :---: | :---: |
+| ![隐藏天体复检](docs/verification/art-check-secrets.jpg) | ![全航程分镜验证](docs/verification/b612-journey-final-check.jpg) |
 
-左右握把都可以配合摇杆按键使用，松开组合键不会切换滚转。单独按握把时，短于 0.35 秒松开可切换滚转模式，按住满 0.35 秒可临时滚转。部分系统会将手柄 B 和 Y 作为返回键处理。应用收到这两个键时仍兼容右 B 锁定、左 Y 开灯。
+完整测试与 LookDev 验收数据详见 [验收记录 (`docs/verification.md`)](docs/verification.md) · [空间界面设计稿 (`docs/design/README.md`)](docs/design/README.md)。
 
-在右窗「设置」中可切换选点闪现或平滑移动（**V**）、30° 分段或连续转向（**B**）。左窗可以开关 MR 透视（**Y**）。默认收起所有控制窗。掌心微菜单随左手出现，飞行中没有实体操纵杆，也无需在舱内走动。
+</details>
 
-## 收集和结局
+---
 
-| 主星 | 地标 | 画册信号 |
-| --- | --- | --- |
-| SAHARA | 母星泊位罗盘 | 启航星火 |
-| B-612 | 玻璃罩玫瑰 | 玫瑰星露 |
-| AST-329 | 山巅路灯 | 黄昏灯芯 |
-| RING-04 | 黄铜星秤 | 星尘韵律 |
-| WELL-05 | 井底水镜留声机 | 狐狸星铃 |
-| RIDGE-06 | 青铜浑天仪 | 远航坐标 |
+<a id="first-flight"></a>
 
-- **地表**靠近主星地标约 3.6 m 即可收录。**飞船**停稳或在距主星名义表面 35 m 内且相对公转中心或地表速度低于 5 m/s 时，可按 **H** 或点「共鸣采集」。画册可以逐页试听已收集的主旋律。
-- 两个隐藏地点需要手动靠泊、下船并接近实物。它们不占主线六个名额，也不会被普通自动驾驶选中。线索分别在太阳附近和外星的本影里。
-- 集齐六段后，飞入距太阳中心 215 m 以内的区域，或按 **N** / 点「星海合鸣」。六个声源环绕合奏，约 25 秒后进入自由漫游。全程保留第一人称视角。
-- 常规存档保存发现、漫游解锁和舒适度设置。重启回母星栈桥。演示进度与常规存档隔离。
+## 🚀 第一次飞行与操作 · First Flight & Controls
 
-## 构建与安装
+### 5 步上手流程
 
-本机准备好 `pico-cli`、PICO Emulator、Python 3、SSH 和 rsync。远程 `devbox` 需要项目适用的 JDK、Android SDK 35、Build Tools 35.0.0 和可访问的依赖仓库。远端从 `ANDROID_HOME` 或 `$HOME/android-sdk` 读取 SDK。
+1. **牵引光束登船**：出生在撒哈拉母星木栈桥，向前走入飞船底部金色牵引光束（或按 **F** / 轻捏右手），底舱门打开并直接把你送入驾驶位。按住 **E** 升空，松开后飞船保持惯性滑行。
+2. **注视锁定目标**：转向任意主星，按 **Tab**（或轻捏右手）锁定目标。极细青色锁环实时显示目标名、距地表高度与径向速度（青色接近、橙红远离），外圈箭头指示切向侧漂。
+3. **三阶段物理自动驾驶**：按 **P**（或连捏右手两次 / 按下右摇杆）自动完成「姿态对齐 → 加速巡航 → 反推制动」；随时手动施加推力或转向即可无痛接管，按住**空格**（或握紧左拳 / 右 A）可一键匹配目标速度。
+4. **脚下圆窗 VR 舒适着陆**：接近星球表面后按 **L** 开启降落辅助，飞船自动水平扶正；低头透过脚下圆形透明观察窗观察地形，WASD 微调水平位置、按住 **Q** 缓降、松开即悬停。停稳后按 **F** 开舱下船。
+5. **地表探索与快捷演示**：按住 **T** 选定落点松开闪现（或在设置中切为平滑移动），循着星光信标与 3D 乐声靠近地标收录信号。按 **M**（或翻掌 / 按下左摇杆）展开按需三窗，**O** 直达信号画册，**X** 随时返回母星泊位并保留已收集进度。
+
+### 裸手 / PICO 手柄 / 模拟器键盘对照
+
+| 动作 | 无杆裸手手势 | PICO 手柄 | 模拟器键盘 |
+| :--- | :--- | :--- | :--- |
+| **登船 / 下船** | 轻捏右手或点掌心指令 | 左 `X` | `F` / `Enter`（`G` 也可下船） |
+| **6DoF 平移与升降** | 左手任意位置捏合并拖动，松手收推力 | 左摇杆平移，右扳机上升 / 左扳机下降 | `W A S D`，`E` / `Q` |
+| **俯仰、偏航、滚转** | 右手捏合拖动并拧腕 | 右摇杆，短按握把切滚转 / 长按临时滚转 | 方向键，`R` 切换横轴 |
+| **飞行时锁定 / 解锁** | 朝向目标，轻捏右手一次 | 按住握把 + 按下右摇杆 | `Tab` |
+| **启动 / 中止自动驾驶** | 注视已锁定目标，右手 0.4s 内连捏两次 | 按下右摇杆 | `P` |
+| **按住匹配速度** | 持续握紧左拳 | 按住右 `A` | 按住 `Space` |
+| **降落辅助模式** | 掌心微菜单「降落模式」 | 飞行中按左 `X` | `L` |
+| **座舱大灯** | 掌心微菜单「大灯」 | 按住握把 + 按下左摇杆 | `C` |
+| **展开 / 收起系统面板** | 翻掌后点「系统面板」/「收起面板」 | 按下左摇杆 | `M` |
+| **地表选点闪现** | 右手捏住指向地表，松开闪现 | 左摇杆前推选点，松开 | 按住 `T`，松开前移约 5 m |
+| **地表平滑移动与跳跃** | 切到平滑模式后左手捏合拖动，上提跳跃 | 左摇杆移动，右扳机跳跃 | `W A S D`，`J` 跳跃 |
+
+> 左右握把均可配合摇杆按键组合使用；单独短按握把（< 0.35s）切换滚转模式，长按（≥ 0.35s）临时滚转。右窗「设置」支持随时切换**选点闪现 / 平滑移动（`V`）**、**30° 分段 / 连续转向（`B`）**与内置**演示航点**（与正式存档隔离）；左窗可一键开关 **MR 透视（`Y`）**。
+
+---
+
+<a id="worlds"></a>
+
+## 🪐 六颗主星、两处彩蛋与星海结局 · Worlds & Symphony
+
+| 天体 | 代码名 | 轨道 / 半径 | 地标意象 | 空间声部与画册信号 |
+| :--- | :--- | :---: | :--- | :--- |
+| **撒哈拉母星** | `SAHARA` | 310 m / R 55 m | 母星泊位罗盘与铁皮维修棚 | 弦乐 · **启航星火** |
+| **B-612 玫瑰星** | `B-612` | 420 m / R 22 m | 猴面包树拱门、三座小火山与玻璃罩红玫瑰 | 八音盒 · **玫瑰星露** |
+| **329 号点灯人星** | `AST-329` | 510 m / R 15 m | 极速自转（25s/圈）迷你岩星与山巅铸铁路灯 | 口琴 · **黄昏灯芯** |
+| **328 号碎星环** | `RING-04` | 620 m / R 28 m | 含金脉陨石环带与商人的黄铜星秤 | 竖琴 · **星尘韵律** |
+| **麦田深井星** | `WELL-05` | 740 m / R 40 m | 金色麦浪、古井水镜留声机与木质风车 | 尼龙吉他 · **狐狸星铃** |
+| **330 号苍蓝观测星** | `RIDGE-06` | 880 m / R 48 m | 冰川雪脊、锈铜天文台与青铜浑天仪 | 大提琴 · **远航坐标** |
+| **第 44 次日落站** *(彩蛋)* | `SUN-44` | 178 m / R 6.2 m | 极近轨日冕木石悬空露台、望远镜与独椅 | 仅支持手动靠泊，不占主线名额 |
+| **B-613 暗影星** *(彩蛋)* | `B-613` | 990 m / R 12 m | 外星本影中的「蛇吞象」小行星、双翼机与小狐狸 | 仅支持手动靠泊，不占主线名额 |
+
+- **收录方式**：下船靠近主星地标约 3.6 m 自动收录；或停稳 / 距名义表面 35 m 内且相对速度 < 5 m/s 时按 **H** 触发「共鸣采集」。两处隐藏彩蛋需手动靠泊并下船接近实物。
+- **星海合鸣终章**：集齐 6 段主星信号后，飞入距太阳中心 215 m 内区域（或按 **N** / 面板触发「星海合鸣」），六个空间声源环绕奏响约 25 秒后无缝进入自由漫游，全程保持第一人称。
+
+---
+
+<a id="build"></a>
+
+## 🛠️ 构建与运行 · Build & Run
+
+项目基于 **PICO Spatial SDK 6.3.4**、**Kotlin 2.1.20**、**Android Gradle Plugin 8.13.2** 与 **Gradle Wrapper 8.13**。包名 `com.b612.echoes`，仅打包 `arm64-v8a`，`compileSdk` / `minSdk` / `targetSdk` 均为 **35**。应用 **100% 离线运行**，无云端 API Key 或外部下载依赖。
+
+### 标准本地构建 · Standard Local Build（推荐开源二次开发使用）
+
+在任意已安装 **JDK 17** 与 **Android SDK 35**（Platform 35 + Build-Tools 35.x）的 macOS / Linux / Windows 开发机上，均可直接使用 Gradle Wrapper 完成单测与打包：
 
 ```bash
-# 在仓库根目录执行。先在 devbox 测试和构建，再用本机 pico-cli 安装、启动并等待场景就绪
+# 1. 配置本机 Android SDK 路径（如已设置 ANDROID_HOME 可跳过）
+printf "sdk.dir=%s\n" "${ANDROID_HOME}" > local.properties
+
+# 2. 运行全部 96 项 JVM 单元测试（7 个测试套件，含 0/6→6/6 全流程与 30/30 主星转移）
+./gradlew :app:testDebugUnitTest
+
+# 3. 构建 Debug APK（产物位于 app/build/outputs/apk/debug/app-debug.apk）
+./gradlew :app:assembleDebug
+
+# 4. 安装并启动到已连接的 PICO 真机或模拟器
+pico-cli app install app/build/outputs/apk/debug/app-debug.apk --replace --grant-permissions
+pico-cli app launch com.b612.echoes
+```
+
+> Release 打包（`./gradlew :app:assembleRelease`）默认产出未签名包 `app-release-unsigned.apk`（`ENABLE_DEMO_EXTRAS=false`，零 `ui-tooling` 调试类）；若需本地安装 Release 冒烟包，可追加 `-Pb612.localRelease=true` 使用 Debug 证书签名测试。
+
+### 可选：远端 DevBox 构建与 PICO 模拟器自动化验收（作者工作流）
+
+若本机未安装 Android SDK，可配合 SSH 远端 Linux 构建机与本机 `pico-cli` 运行仓库附带的自动化脚本（`B612_DEVBOX` 默认 SSH 别名 `devbox`，`B612_AVD` 默认 `Pico_Emulator_6_3`，`B612_DEVICE` 可固定序列号）：
+
+```bash
+# 在远端独立目录完成单测与构建，取回校验 SHA-256，并在本机模拟器启动就绪
 ./tools/devbox.sh run
+./tools/devbox.sh run journey      # 直接演示登船、巡航、着陆、地表闪现与返航
 
-# 同一条流程，直接从栈桥演示登船、飞行、着陆、下船与返回
-./tools/devbox.sh run journey
-
-# 仅远端测试、构建、校验和取回产物
+# 仅远端测试、构建并取回 Debug / Release 产物与 JUnit 报告
 ./tools/devbox.sh build
 ./tools/devbox.sh release
 
-# 直接安装已取回的测试签名 Release，或重新启动已安装的应用
-./tools/emulator.sh release
-./tools/emulator.sh launch landing
-
-# 对已取回的测试签名 Release 运行自动验收
+# 安装测试签名 Release 并运行自动化端到端验收（journey + finale 25 秒合奏）
 ./tools/emulator.sh verify
+./tools/emulator.sh launch landing # 直接跳转指定演示模式（省略参数则启动常规游戏）
 ```
 
-本机不运行 Android Gradle。脚本在远端独立目录执行 `testDebugUnitTest assembleDebug`，Release 还会执行 `assembleRelease`。取回后逐项核对本次 APK 和 JUnit XML 的 SHA-256。可用 `B612_DEVBOX` 指定 SSH 主机，`B612_AVD` 指定模拟器（默认 `Pico_Emulator_6_3`），`B612_DEVICE` 固定序列号。脚本核对 AVD 与启动状态，安装使用覆盖模式，不清除存档。
+<details>
+<summary>🧭 展开查看演示启动模式（<code>./tools/emulator.sh launch &lt;模式&gt;</code>）与排障命令</summary>
 
-| 本地产物 | 用途 |
-| --- | --- |
-| `app/build/outputs/apk/debug/app-debug.apk` | 调试 |
-| `app/build/outputs/apk/release/app-release-local.apk` | 使用 devbox 测试密钥签名的 Release，供模拟器安装 |
-| `app/build/outputs/apk/release/app-release-unsigned.apk` | 未签名 Release，正式分发前需发行方签名 |
-| `app/build/test-results/testDebugUnitTest/` | 本次报告清单 `results.sha256` 和 JUnit XML |
+<br />
 
-### 演示与排障
+| 模式 | 起点与用途 |
+| :--- | :--- |
+| `journey` / `reel` | 用实时物理与真实输入自动飞向 B-612 玫瑰星（`reel` 等待按 `F` 开始，手动操作可随时接管） |
+| `boarding` / `cockpit` / `tour` | 牵引光束途中 / 母星驾驶位 / 全星系巡礼 |
+| `autopilot` / `landing` | 带切向侧漂的三阶段自动驾驶起点 / 玫瑰星脚下圆窗降落辅助 |
+| `rose`、`twilight`、`ring`、`well`、`ridge` | 对应主星近轨接近视角 |
+| `station` / `sun_station` / `berth` / `shadow` | 第 44 次日落太阳站外景、靠泊点或 B-613 暗影星 |
+| `finale` | 预置 6/6 信号的近太阳星海合鸣演示 |
 
-自动验收先比对模拟器已安装 APK 与本地文件的 SHA-256，再依次运行 `journey` 和 `finale`。[验收脚本](tools/verify_demo.py)按顺序核查登船、三阶段飞行、速度匹配、着陆、两次地表闪现和回船，以及预置六段信号后的 25 秒合奏。通过后会重启常规游戏。每次运行的日志和校验值单独保存在 `app/build/validation-flight.*` 目录。全程无需按键，演示期间手动接管可能中断验收。
-
-若有多个模拟器，先用下方 `emulator status` 核对目标。以 `Pico_Emulator_6_3` 在 `emulator-5554` 上运行为例，可执行 `B612_DEVICE=emulator-5554 ./tools/emulator.sh verify`。脚本在设备与 AVD 名称不符时停止。
-
-`./tools/emulator.sh launch <模式>` 会重启本应用。省略模式即进入常规游戏。脚本也支持用 `debug` 或 `release` 代替 `launch`，先安装对应 APK。
-
-| 模式 | 起点 |
-| --- | --- |
-| `journey` / `reel` | 用实时物理和普通控制输入飞向玫瑰星。前者自动开始，后者等待 F。手动操作可接管 |
-| `boarding` / `cockpit` / `tour` | 牵引途中（按 F 继续）或母星驾驶位 |
-| `autopilot` / `landing` | 带侧漂的自动驾驶起点或玫瑰星降落辅助 |
-| `rose`、`twilight`、`ring`、`well`、`ridge` | 对应星球的接近视角 |
-| `station` / `sun_station` / `berth` / `shadow` | 太阳站外景、靠泊点或暗影星 |
-| `finale` | 六段已齐的近太阳演示 |
-
-进入演示后，数字 **1–6** 按上表主星顺序传送，**7 / 8** 前往两个隐藏地点，**0** 结束演示。常规游戏可以从右窗设置进入演示，退出时回到进入前的状态。
-
-PICO 模拟器默认启用键盘输入并保留头部跟踪。若模拟器具备手部或控制器跟踪能力，可在启动 Activity 时传入布尔参数 `-ez keyboard_only false` 来启用对应的跟踪服务。头显默认启用这些服务。
+进入演示模式后，按数字键 **1–6** 可直达六颗主星，**7 / 8** 前往两处隐藏彩蛋，**0** 结束演示并恢复原存档。模拟器默认以键盘模式启动并保留头显姿态跟踪；如模拟器开启手势/手柄服务，可传 `-ez keyboard_only false`。
 
 ```bash
 pico-cli emulator list --format json
 pico-cli emulator status --adb-device emulator-5554 --format json
-# 确认上一步的 AVD 和序列号，按实际设备替换
 pico-cli app logcat --device emulator-5554 --package com.b612.echoes --lines 250
 ```
 
-### 缺少 PICO 插件指引时
+[自动验收脚本 (`tools/verify_demo.py`)](tools/verify_demo.py) 会校验已安装 APK 摘要，并按事件时序验证登船、三阶段巡航、速度匹配归零、安全触地速度、两次地表闪现、返舱以及 6/6 声源 25 秒合奏。
 
-[AGENTS.md](AGENTS.md) 会引用项目根目录的 `PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md`。这份指引和配套的本地技能由 PICO CLI 配置项目时生成，受 [Git 忽略规则](.gitignore) 管理。新检出的工作区可能只有引用。可在根目录检查并重新配置本机的 Codex 集成。
+</details>
 
-```bash
-git check-ignore -v PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md
-pico-cli project configure --platform spatial --project "$PWD" --agent-tool codex --yes --format json
-test -s PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md && test -d .agents/skills/spatial-sdk-guideline
+---
+
+<a id="architecture"></a>
+
+## 🏗️ 架构总览与二次开发 · Architecture & Secondary Dev
+
+```text
+app/src/
+├── main/
+│   ├── AndroidManifest.xml                   Mixed DefaultStage、HAND_TRACKING 权限与 3D/SDF 图标配置
+│   ├── java/com/b612/echoes/
+│   │   ├── Main.kt                           SpatialAppScope：主 3D Stage 与按需 Planar 系统面板
+│   │   ├── platform/                         LaunchActivity、SpatialApplication、ProgressStore（本地存档）
+│   │   ├── content/                          HomeStage（生命周期、异步加载、帧循环与输入桥接）
+│   │   ├── model/                            SolarSystemConfig、Signals、GameState
+│   │   ├── physics/                          ShipFlightPhysics、AutopilotController、LandingController、
+│   │   │                                     PlayerSurfaceLocomotion、SphericalGravityField、SurfaceGeometry、SaharaRig
+│   │   ├── input/                            HandGestureFlight（动态空中锚点）、UnifiedFlightInput、FlightDemonstration
+│   │   ├── scene/                            FlightScene、CockpitBuilder、SolarSystemScene、
+│   │   │                                     LandingGearAndHatch、ResonanceScene、SurfaceGuidance、Geometry
+│   │   ├── audio/                            SpatialSymphonyEngine、SignalMix、CockpitAudio
+│   │   └── ui/                               SystemPanel、AvionicsLeftSubwindow、RadarSettingsRightSubwindow、SignalAlbum
+│   ├── assets/                               sahara/（飞船/天空盒/太阳）、worlds/（8 个天体 GLB + surfaces.bin）
+│   └── res/                                  raw/（16 条 WAV 音乐/环境/音效）与分层空间图标
+└── test/java/com/b612/echoes/                7 个 JVM 测试套件（共 96 项单测，含 FullPlaythroughTest）
+tools/
+├── ship/ & worlds/                           Blender Python PBR 建模、烘焙、碰撞高度图与 LookDev 校验
+├── music/ & generate_stems.py                六声部 90 BPM 同相乐谱渲染与离线混音预览
+├── showcase/                                 交互式离线展厅（B612.html）与影片合成脚本
+└── devbox.sh / emulator.sh / verify_demo.py  远端构建、模拟器调度与端到端自动验收
+docs/
+├── specs/                                    6 份拆分设计规格书（世界观/物理/UI/音频/里程碑/美术规范）
+├── references/                               写实微缩美术参考图库与资产清单
+├── design/                                   PICO SpatialUI 离线交互预览稿与截图
+├── showcase/                                 离线展厅 B612.html 与 README 展示素材
+└── verification.md                           构建摘要、单元测试与模型/实机验收记录
 ```
 
-## 资产与声音
+| 架构层 | 核心入口与职责 |
+| :--- | :--- |
+| **空间容器与 UI** | [`Main.kt`](app/src/main/java/com/b612/echoes/Main.kt) 注册 Mixed `DefaultStage` 与按需展开的 `WindowContainer`（520 × 600 dp）；[`SystemPanel.kt`](app/src/main/java/com/b612/echoes/ui/SystemPanel.kt) 汇总主控、雷达/设置与 [`SignalAlbum.kt`](app/src/main/java/com/b612/echoes/ui/SignalAlbum.kt)，100% 基于 SpatialUI + `PicoTheme` |
+| **太阳系与进度** | [`SolarSystemConfig.kt`](app/src/main/java/com/b612/echoes/model/SolarSystemConfig.kt) 与 [`Signals.kt`](app/src/main/java/com/b612/echoes/model/Signals.kt) 声明 1 太阳 + 6 主星 + 2 彩蛋的轨道与收集规则；演示状态与常规本地存档完全隔离 |
+| **牛顿物理与导航** | [`ShipFlightPhysics.kt`](app/src/main/java/com/b612/echoes/physics/ShipFlightPhysics.kt)、[`AutopilotController.kt`](app/src/main/java/com/b612/echoes/physics/AutopilotController.kt) 与 [`LandingController.kt`](app/src/main/java/com/b612/echoes/physics/LandingController.kt) 实现多天体 SOI 重力、三阶段物理自动驾驶、防擦日安全绕行与多滑橇坡度着陆 |
+| **地表移动与输入** | [`PlayerSurfaceLocomotion.kt`](app/src/main/java/com/b612/echoes/physics/PlayerSurfaceLocomotion.kt) 实现球面选点闪现与切平面平滑行走；[`HandGestureFlight.kt`](app/src/main/java/com/b612/echoes/input/HandGestureFlight.kt) 与 [`UnifiedFlightInput.kt`](app/src/main/java/com/b612/echoes/input/UnifiedFlightInput.kt) 统一融合裸手、手柄与模拟器键盘 |
+| **空间场景与音频** | [`FlightScene.kt`](app/src/main/java/com/b612/echoes/scene/FlightScene.kt)、[`CockpitBuilder.kt`](app/src/main/java/com/b612/echoes/scene/CockpitBuilder.kt) 与 [`SolarSystemScene.kt`](app/src/main/java/com/b612/echoes/scene/SolarSystemScene.kt) 驱动 9 个 PBR 模型与 HUD 锁环；[`SpatialSymphonyEngine.kt`](app/src/main/java/com/b612/echoes/audio/SpatialSymphonyEngine.kt) 驱动 9 声源并行预加载与同相位空间音乐混音 |
 
-模型以[参考图库](docs/references/ASSETS_MANIFEST.md)和[美术规格](docs/specs/06_art_and_modeling_prompt.md)为准。脚本导出 GLB 后在干净场景重新导入，用 Cycles 输出校验图。飞船有十三个检查机位，每个天体至少有全景和近景。校验图保存在 `app/build/lookdev/`。重建天体后务必同步更新碰撞高度图，单元测试会检查来源哈希。
+更多扩展指南与 PR 检查清单见 **[贡献与二次开发指南 (`CONTRIBUTING.md`)](CONTRIBUTING.md)**。
+
+---
+
+<a id="assets"></a>
+
+## 🎨 3D 模型、碰撞高度图与六声部配乐 · Assets & Audio Pipeline
+
+所有 3D 资产均已随仓库预构建提交，直接构建 APK 无需安装 Blender。如需二次创作或修改模型与配乐，可在仓库根目录使用本地 Blender 与 Python 离线重建（所有脚本均以 [参考图库](docs/references/ASSETS_MANIFEST.md) 与 [美术规范](docs/specs/06_art_and_modeling_prompt.md) 为基准，并在导出后自动导入空白场景输出 Cycles LookDev 检查图）：
 
 ```bash
-# 本机 macOS，使用 Blender 随附的 Python
+# 重建「沙漠号」飞船、8 个天体 PBR GLB 与 518,784 采样点碰撞高度图（macOS Blender）
 BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
 "$BLENDER" -b --python-exit-code 1 --python tools/ship/build.py
 for body in planet_home planet_rose planet_twilight planet_ring planet_well planet_ridge station_sun planet_shadow
@@ -139,14 +301,19 @@ do
   "$BLENDER" -b --python-exit-code 1 --python "tools/worlds/$body.py" || exit 1
 done
 "$BLENDER" -b --python-exit-code 1 --python tools/worlds/surface_atlas.py
+
+# 离线重建 6 条 90 BPM / 16s 同相空间音乐分轨与 10 条环境/座舱音效，并输出立体声耳机试听混音
 python3 tools/generate_stems.py
 python3 tools/preview_symphony.py
 ```
 
-只复查现有 GLB 时，在飞船或天体脚本命令后追加 `-- --review`。试做天体时可给单次 Blender 命令设置 `B612_WORLD_LOOKDEV_ONLY=1`，模型和检查图将写入 `app/build/lookdev/staging/`，保留游戏内的原文件。
+- **仅复查现有 GLB**：在飞船或天体脚本后追加 `-- --review`；实验性修改可设 `B612_WORLD_LOOKDEV_ONLY=1` 写入 `app/build/lookdev/staging/` 而不覆盖游戏内模型。
+- **「沙漠号」起落架运动学**：四组油气减震筒与滑橇沿斜轴收放，落地时安装座到滑橇轴心垂直距离从 2.95 m 压缩至 1.43 m，离地 7–22 m 收拢至 0.172 m，模型脚本见 [`tools/ship/gear.py`](tools/ship/gear.py)，运动参数见 [`SaharaRig.kt`](app/src/main/java/com/b612/echoes/physics/SaharaRig.kt)。
+- **六声部音乐与 CC0 采样**：乐谱与声部编排详见 [`tools/music/README.md`](tools/music/README.md)，只重建音乐可运行 `python3 tools/generate_stems.py --music-only`。弦乐、竖琴、钟琴与钢琴单音来自公有领域 [VSCO 2 CE（CC0 1.0）](tools/music/VSCO-2-CE-LICENSE.txt)。
 
-「沙漠号」的船腹由弧形金属带、内凹接缝和局部黄铜包边组成。四组起落架各有一只滑橇和一根带弹簧的套筒。落地时安装座到滑橇轴心的垂直距离从 2.95 m 缩短至 1.43 m，离地 7–22 m 期间逐步沿斜轴收入船腹，巡航时垂直间距为 0.172 m。脚下的透明圆窗、眼点、登船光束和 −4.20 m 的着地面保持原位。[模拟器改造前后对比](docs/verification/gear-before-after.jpg) · [检查机位](docs/verification/optics-contact.jpg) · [起落架模型](tools/ship/gear.py) · [运动参数](app/src/main/java/com/b612/echoes/physics/SaharaRig.kt)
+---
 
-[六声部乐谱与音色](tools/music/README.md)包含八音盒旋律、弦乐、口琴、竖琴、木吉他与大提琴。生成器需要 NumPy，可自动使用本机 Blender 随附的 Python。只重建音乐时运行 `python3 tools/generate_stems.py --music-only`。
+## 📄 许可 · License
 
-六条分轨均为 90 BPM、16 秒、44.1 kHz 单声道 PCM。运行时持续播放，通过方向、距离、收集和试听状态调整各声源音量。另有三个环境声源和七个短音效或机械循环。`preview_symphony.py` 会把六声部按合奏位置离线混成立体声，输出到 `app/build/validation/b612-symphony-stereo.wav`，可戴耳机试听。头显内的方向感和跟踪延迟需另行实测。
+Copyright (c) 2026 Grayon. Released under the [MIT License](LICENSE).  
+第三方依赖、上游 CC0 音频采样与设计预览运行时说明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，二次开发与贡献规范详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
