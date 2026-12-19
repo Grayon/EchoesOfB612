@@ -7,6 +7,8 @@
 **登全景飞船，赴六星之约，听整片星海为你合奏。**  
 *Board a 360° panoramic ship, visit six miniature worlds, and wake a spatial symphony — built natively for PICO OS 6.*
 
+[![Live Website · GitHub Pages](https://img.shields.io/badge/Live_Site-Echoes_of_B--612_Online-E8B87D?style=for-the-badge&logo=githubpages&logoColor=160E08)](https://grayon.github.io/EchoesOfB612/)
+
 ![PICO Space Program 2026](https://img.shields.io/badge/PICO_Space_Program-2026-F59E0B)
 ![PICO Spatial SDK 6.3.4](https://img.shields.io/badge/PICO_Spatial_SDK-6.3.4-0EA5E9)
 ![Kotlin 2.1.20](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF)
@@ -14,7 +16,7 @@
 ![Unit Tests: 96 Passing](https://img.shields.io/badge/JUnit_Tests-96_Passing-10B981)
 ![License: MIT](https://img.shields.io/badge/License-MIT-22C55E)
 
-[演示视频](#demo) · [精选视觉与实机画面](#screenshots) · [第一次飞行](#first-flight) · [星球与结局](#worlds) · [构建运行](#build) · [架构与二次开发](#architecture) · [验收记录](docs/verification.md)
+[**🌐 在线交互式展厅 & 深空调频台**](https://grayon.github.io/EchoesOfB612/) · [演示视频](#demo) · [精选视觉与实机画面](#screenshots) · [第一次飞行](#first-flight) · [星球与结局](#worlds) · [构建运行](#build) · [架构与二次开发](#architecture) · [验收记录](docs/verification.md)
 
 <br />
 
