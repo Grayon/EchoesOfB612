@@ -2,218 +2,217 @@
   "use strict";
 
   /* =========================================================================
-     1. Authentic Game Data (SolarSystemConfig.kt · Signals.kt · score.py)
+     1. Authentic Worlds & Darkroom Palette Registry
+        (SolarSystemConfig.kt · Signals.kt · SignalAlbum.kt · score.py)
      ========================================================================= */
-  const PLANETS = [
+  const WORLDS = [
     {
       id: "planet_home",
       index: 0,
+      roman: "I",
       code: "SAHARA",
       name: "撒哈拉母星",
+      frTitle: "Le Désert Natal · 弦乐 · 启航星火",
       freq: 310.0,
       orbit: 310,
       radius: 55,
-      soi: 135,
       gravity: "9.8 m/s² (1.0g)",
       period: 240,
       spin: 150,
-      phase: 0.0,
-      color: "#ffc481",
-      signal: "启航星火",
-      landmark: "泊位罗盘",
-      instrument: "弦乐 · Strings Pad",
+      landmark: "泊位罗盘与木栈桥",
       note: "发动机重新轰鸣的那一刻，沙漠的风又吹向了群星。",
-      summary: "金黄沙丘、篝火与木石起飞栈桥所在之处。步入船底金色牵引光束，一键落座「沙漠号」全景驾驶位。",
-      renderImg: "./references/03_planets_full_sphere/01_planet_home_sahara_sphere.jpg",
+      prose: "温暖金黄沙丘、篝火与木石起飞栈桥。自转（150s）快于公转（240s），巨阳自沙海地平线缓缓升落；步入船底金色牵引光束，1.6 秒直入全景气泡座舱。",
+      panoramaImg: "./references/05_planets_wide_panorama/01_planet_home_sahara_panorama.jpg",
       captureImg: "./design/assets/pier.jpg",
-      hidden: false,
+      bgHex: [22, 16, 11],
+      auraRgba: [194, 132, 68, 0.22],
+      inkColor: "#d8aa72",
       harmonics: [1, 1.5, 2.0, 3.0],
-      waveSpeed: 1.2
+      waveSpeed: 1.15,
+      hidden: false
     },
     {
       id: "planet_rose",
       index: 1,
+      roman: "II",
       code: "B-612",
       name: "B-612 玫瑰星",
+      frTitle: "La Rose sous Globe · 八音盒 · 玫瑰星露",
       freq: 420.0,
       orbit: 420,
       radius: 22,
-      soi: 65,
       gravity: "3.9 m/s² (0.4g)",
       period: 300,
       spin: 150,
-      phase: 1.45,
-      color: "#ff8979",
-      signal: "玫瑰星露",
-      landmark: "玻璃罩玫瑰",
-      instrument: "八音盒 · Celesta",
+      landmark: "玻璃罩红玫瑰与猴面包树拱门",
       note: "有些花朵之所以独一无二，只因为有人曾为她耗费过时间。",
-      summary: "赤陶色微型小行星，三座齐膝小火山、净空 ≥ 12 m 的猴面包树根拱门，以及山巅玻璃罩下独一无二的红玫瑰。",
-      renderImg: "./references/03_planets_full_sphere/02_planet_rose_b612_sphere.jpg",
+      prose: "赤陶色微型小行星，三座冒烟的齐膝小火山与净空逾 12 米的天然猴面包树根拱门，山巅微裂玻璃罩下盛放着独一无二的红玫瑰。",
+      panoramaImg: "./references/05_planets_wide_panorama/02_planet_rose_b612_panorama.jpg",
       captureImg: "./design/assets/rose.jpg",
-      hidden: false,
-      harmonics: [1, 2.0, 2.756, 4.0],
-      waveSpeed: 1.65
+      bgHex: [25, 14, 16],
+      auraRgba: [184, 102, 102, 0.24],
+      inkColor: "#c97b78",
+      harmonics: [1, 2.0, 2.75, 4.0],
+      waveSpeed: 1.6,
+      hidden: false
     },
     {
       id: "planet_twilight",
       index: 2,
+      roman: "III",
       code: "AST-329",
       name: "329 号点灯人星",
+      frTitle: "L’Allumeur de Réverbères · 口琴 · 黄昏灯芯",
       freq: 510.0,
       orbit: 510,
       radius: 15,
-      soi: 48,
       gravity: "2.5 m/s² (0.25g)",
       period: 340,
       spin: 25,
-      phase: 1.68,
-      color: "#ffbe56",
-      signal: "黄昏灯芯",
-      landmark: "山巅路灯",
-      instrument: "口琴 · Reed Harmonica",
+      landmark: "极速自转山巅铸铁路灯",
       note: "忠于一盏灯的人，其实一直在替整片宇宙守夜。",
-      summary: "全星系最小天体，每 25 秒完成一次极速自转；暖金暮光与深蓝星夜瞬息交替，山巅铸铁路灯向太空投出琥珀光柱。",
-      renderImg: "./references/03_planets_full_sphere/03_planet_twilight_329_sphere.jpg",
+      prose: "全星系最小天体，每 25 秒便完成一轮白昼与星夜的交替；山巅复古铸铁路灯向深空投出温暖琥珀光柱，赤道外围悬浮三道星光细环。",
+      panoramaImg: "./references/05_planets_wide_panorama/03_planet_twilight_329_panorama.jpg",
       captureImg: "./design/assets/cruise.jpg",
-      hidden: false,
+      bgHex: [21, 17, 13],
+      auraRgba: [198, 142, 74, 0.21],
+      inkColor: "#d6a463",
       harmonics: [1, 1.33, 2.0, 2.5],
-      waveSpeed: 2.1
+      waveSpeed: 2.0,
+      hidden: false
     },
     {
       id: "planet_ring",
       index: 3,
+      roman: "IV",
       code: "RING-04",
       name: "328 号碎星环",
+      frTitle: "L’Anneau d’Or · 竖琴 · 星尘韵律",
       freq: 620.0,
       orbit: 620,
       radius: 28,
-      soi: 78,
       gravity: "4.9 m/s² (0.5g)",
       period: 400,
       spin: 110,
-      phase: 1.26,
-      color: "#ffdea3",
-      signal: "星尘韵律",
-      landmark: "黄铜星秤",
-      instrument: "竖琴 · Harp Arpeggio",
+      landmark: "金脉陨石环带与黄铜星秤",
       note: "星星不属于任何账本，它们只属于仰望夜空的人。",
-      summary: "倾角 25° 的岩石星球被含金脉陨石环带环绕，地表散落商人的巨型黄铜星秤与发光星晶，穿环飞行极具空间失重感。",
-      renderImg: "./references/03_planets_full_sphere/04_planet_ring_328_sphere.jpg",
+      prose: "倾角 25° 的岩质小行星被高速旋转的金色碎石环带环抱，地表散落着商人的巨型黄铜秤砣与微光星晶，穿环掠过时尽显无重力失重美学。",
+      panoramaImg: "./references/05_planets_wide_panorama/04_planet_ring_328_panorama.jpg",
       captureImg: "./design/assets/brake.jpg",
-      hidden: false,
+      bgHex: [20, 18, 15],
+      auraRgba: [206, 174, 124, 0.19],
+      inkColor: "#dec08e",
       harmonics: [1, 1.25, 1.5, 2.0, 3.0],
-      waveSpeed: 1.9
+      waveSpeed: 1.85,
+      hidden: false
     },
     {
       id: "planet_well",
       index: 4,
+      roman: "V",
       code: "WELL-05",
       name: "麦田深井星",
+      frTitle: "Le Puits dans les Blés · 尼龙吉他 · 狐狸星铃",
       freq: 740.0,
       orbit: 740,
       radius: 40,
-      soi: 105,
       gravity: "6.8 m/s² (0.7g)",
       period: 460,
       spin: 185,
-      phase: 2.05,
-      color: "#a1e0cc",
-      signal: "狐狸星铃",
-      landmark: "水镜留声机",
-      instrument: "尼龙吉他 · Nylon Guitar",
+      landmark: "金色麦浪与古井水镜留声机",
       note: "沙漠之所以美丽，是因为它在某个角落里藏着一口井。",
-      summary: "金黄麦浪与沙丘交错，宽阔古井直通星光水镜洞窟，井壁刻着发光的绵羊涂鸦，井底回荡着黄铜留声机与尼龙弦音。",
-      renderImg: "./references/03_planets_full_sphere/05_planet_well_wheat_sphere.jpg",
+      prose: "风吹金黄麦浪与沙丘交错，直径 14 米的石砌古井直通星光水镜洞窟；井壁留有箱中绵羊手绘痕迹，井底黄铜留声机低吟着温暖木吉他。",
+      panoramaImg: "./references/05_planets_wide_panorama/05_planet_well_wheat_panorama.jpg",
       captureImg: "./design/assets/well.jpg",
-      hidden: false,
+      bgHex: [19, 17, 12],
+      auraRgba: [182, 148, 84, 0.21],
+      inkColor: "#cdb078",
       harmonics: [1, 1.5, 2.0, 2.5],
-      waveSpeed: 1.45
+      waveSpeed: 1.4,
+      hidden: false
     },
     {
       id: "planet_ridge",
       index: 5,
+      roman: "VI",
       code: "RIDGE-06",
       name: "330 号苍蓝观测星",
+      frTitle: "L’Observatoire Lointain · 大提琴 · 远航坐标",
       freq: 880.0,
       orbit: 880,
       radius: 48,
-      soi: 120,
       gravity: "8.8 m/s² (0.9g)",
       period: 540,
       spin: 240,
-      phase: 2.48,
-      color: "#99d6ff",
-      signal: "远航坐标",
-      landmark: "青铜浑天仪",
-      instrument: "大提琴 · Cello Bass",
+      landmark: "冰川高脊与青铜浑天仪",
       note: "所有永恒的地图，最终都指向那片会笑的星空。",
-      summary: "星系最外侧的冰川雪脊世界，锈铜天文台与青铜浑天仪矗立山巅，主指针无声指向巨阳与背后本影中的隐秘天体。",
-      renderImg: "./references/03_planets_full_sphere/06_planet_ridge_330_sphere.jpg",
+      prose: "星系最外缘的静谧雪脊世界，锈铜天文台与巨型青铜浑天仪伫立山巅；主指针无声指向炽热巨阳，也暗示着背阳本影里的隐秘坐标。",
+      panoramaImg: "./references/05_planets_wide_panorama/06_planet_ridge_330_panorama.jpg",
       captureImg: "./design/assets/cockpit.jpg",
-      hidden: false,
+      bgHex: [15, 15, 20],
+      auraRgba: [142, 136, 158, 0.18],
+      inkColor: "#bfB6a8",
       harmonics: [0.5, 1.0, 1.5, 2.0],
-      waveSpeed: 1.05
+      waveSpeed: 1.05,
+      hidden: false
     },
     {
       id: "station_sun",
       index: 6,
+      roman: "44",
       code: "SUN-44",
       name: "第 44 次日落站",
+      frTitle: "Le Quarante-Quatrième Coucher · 六轨留声机秘境",
       freq: 178.0,
       orbit: 178,
       radius: 6.2,
-      soi: 0,
-      gravity: "0g · 人工重力露台",
+      gravity: "人工重力木石甲板",
       period: 95,
       spin: 0,
-      phase: -2.35,
-      color: "#ff9b52",
-      signal: "第 44 次日落",
-      landmark: "露台留声机",
-      instrument: "六轨星海合奏 · Gramophone",
+      landmark: "极近轨日冕悬空露台与独椅",
       note: "把椅子挪近一点，今天的日落还能再听一次。",
-      summary: "极近轨木石黄铜悬空露台，距太阳耀斑层仅 38 m、公转周期仅 95 秒；露台中央孤椅旁循环播放着完整的六声部合奏。",
-      warning: "强太阳磁场干扰 · 自动驾驶不可用（仅支持手动切向速度匹配靠泊）",
-      renderImg: "./references/06_easter_eggs/01_station_sun_44th_sunset.jpg",
+      prose: "距太阳表面耀斑层仅 38 米、95 秒极速公转的木石黄铜悬空露台。踏上甲板，翻滚烈日填满整片视野，孤椅旁循环流淌着完整的六声部合奏。",
+      notice: "隐藏频段 178.0 kHz · 强太阳磁场干扰：自动驾驶禁用，仅支持纯手动切向靠泊",
+      panoramaImg: "./references/06_easter_eggs/01_station_sun_44th_sunset.jpg",
       captureImg: "./design/assets/station.jpg",
-      hidden: true,
+      bgHex: [27, 16, 10],
+      auraRgba: [214, 124, 58, 0.26],
+      inkColor: "#dfa068",
       harmonics: [0.5, 1, 1.25, 1.5, 2.0, 3.0],
-      waveSpeed: 2.3
+      waveSpeed: 2.2,
+      hidden: true
     },
     {
       id: "planet_shadow",
       index: 7,
+      roman: "613",
       code: "B-613",
       name: "B-613 暗影星",
+      frTitle: "L’Écharpe dans l’Ombre · 外星本影秘境",
       freq: 990.0,
       orbit: 990,
       radius: 12,
-      soi: 30,
       gravity: "2.0 m/s² (0.2g)",
       period: 540,
       spin: 100,
-      phase: 2.48,
-      color: "#93c9ff",
-      signal: "星海里的围巾",
-      landmark: "金色围巾",
-      instrument: "深空风铃 · Shadow Chimes",
+      landmark: "蛇吞象小行星、双翼机与金色围巾",
       note: "黑暗里有一小截金色，在替远行的人指路。",
-      summary: "与 330 号外星同步公转，永恒潜藏在本影圆锥深处。驶入阴影并点亮飞船大灯，蛇吞象山脊、旧双翼机与飘动围巾骤然现身。",
-      warning: "外星本影隐藏频段 · 需手动近距探测并开启飞船大灯显形",
-      renderImg: "./references/06_easter_eggs/02_hidden_asteroid_boa_fox.jpg",
+      prose: "与 330 号外星保持同步角速度，永恒潜伏在背阳本影圆锥深处。唯有驶入黑暗并开启座舱大灯，方能照亮蓝星草地上的旧双翼机与飘动围巾。",
+      notice: "隐藏频段 990.0 kHz · 外星本影遮蔽：需开启飞船大灯近距探测显形",
+      panoramaImg: "./references/06_easter_eggs/02_hidden_asteroid_boa_fox.jpg",
       captureImg: "./design/assets/shadow.jpg",
-      hidden: true,
+      bgHex: [13, 13, 16],
+      auraRgba: [164, 146, 118, 0.17],
+      inkColor: "#c9b38c",
       harmonics: [1, 1.414, 2.0, 2.828],
-      waveSpeed: 1.35
+      waveSpeed: 1.3,
+      hidden: true
     }
   ];
 
-  const PRIMARY_PLANETS = PLANETS.filter((p) => !p.hidden);
-  const FREQ_MIN = 170.0;
-  const FREQ_MAX = 1000.0;
-  const LOCK_WINDOW = 16.0; // kHz capture radius
-  const SNAP_LOCK = 7.5;
+  const PRIMARY_WORLDS = WORLDS.slice(0, 6);
+  const FREQ_MIN = 178.0;
+  const FREQ_MAX = 990.0;
 
   /* =========================================================================
      2. Authentic Postcard Ink Studies (Ported directly from SignalAlbum.kt)
@@ -222,101 +221,79 @@
     const els = [];
     const tx = (x) => (50 + x * 0.44).toFixed(1);
     const ty = (y) => (50 + y * 0.92).toFixed(1);
-    const line = (x1, y1, x2, y2, w = 1.6) =>
+    const line = (x1, y1, x2, y2, w = 1.25) =>
       els.push(`<line x1="${tx(x1)}" y1="${ty(y1)}" x2="${tx(x2)}" y2="${ty(y2)}" stroke="${ink}" stroke-width="${w}" stroke-linecap="round"/>`);
-    const oval = (x, y, w, h, sw = 1.5) => {
+    const oval = (x, y, w, h, sw = 1.2) => {
       const cx = (50 + (x + w / 2) * 0.44).toFixed(1);
       const cy = (50 + (y + h / 2) * 0.92).toFixed(1);
       const rx = ((w / 2) * 0.44).toFixed(1);
       const ry = ((h / 2) * 0.92).toFixed(1);
       els.push(`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" stroke="${ink}" stroke-width="${sw}"/>`);
     };
-    const dot = (x, y, r = 2.4) =>
+    const dot = (x, y, r = 2.2) =>
       els.push(`<circle cx="${tx(x)}" cy="${ty(y)}" r="${r}" fill="${ink}"/>`);
 
-    // Subtle star dust specks
-    let seed = 612 + index * 37;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-    for (let i = 0; i < 14; i++) {
-      const sx = (rand() * 2 - 1) * 95;
-      const sy = (rand() * 2 - 1) * 40;
-      if (sx * sx * 0.35 + sy * sy > 1100) {
-        els.push(`<circle cx="${tx(sx)}" cy="${ty(sy)}" r="${(0.8 + rand() * 0.9).toFixed(1)}" fill="${ink}" opacity="0.55"/>`);
-      }
-    }
-
     if (index === 0) {
-      // Compass (SAHARA)
       oval(-30, -30, 60, 60);
-      oval(-23, -23, 46, 46, 1.1);
+      oval(-23, -23, 46, 46, 0.9);
       for (let i = 0; i < 8; i++) {
         const a = (i * Math.PI) / 4;
-        line(Math.cos(a) * 26, Math.sin(a) * 26, Math.cos(a) * 33, Math.sin(a) * 33, 1.2);
+        line(Math.cos(a) * 26, Math.sin(a) * 26, Math.cos(a) * 33, Math.sin(a) * 33, 1.0);
       }
-      line(-12, 17, 1, 4, 1.5);
-      line(-12, 17, -3, -3, 1.5);
-      line(1, 4, 12, -17, 2.5);
-      line(-3, -3, 12, -17, 1.4);
+      line(-12, 17, 1, 4, 1.3);
+      line(-12, 17, -3, -3, 1.3);
+      line(1, 4, 12, -17, 2.0);
+      line(-3, -3, 12, -17, 1.2);
     } else if (index === 1) {
-      // Glass dome Rose (B-612)
       oval(-26, 25, 52, 8);
-      els.push(`<path d="M ${tx(-22)} ${ty(27)} L ${tx(-22)} ${ty(-12)} A 10 20 0 0 1 ${tx(22)} ${ty(-12)} L ${tx(22)} ${ty(27)}" fill="none" stroke="${ink}" stroke-width="1.6"/>`);
-      line(0, 26, -2, -2, 1.6);
-      line(0, 15, 11, 8, 1.4);
-      line(-1, 11, -11, 4, 1.4);
-      oval(-10, -16, 20, 14, 1.6);
-      oval(-6, -13, 12, 9, 1.2);
+      els.push(`<path d="M ${tx(-22)} ${ty(27)} L ${tx(-22)} ${ty(-12)} A 10 20 0 0 1 ${tx(22)} ${ty(-12)} L ${tx(22)} ${ty(27)}" fill="none" stroke="${ink}" stroke-width="1.3"/>`);
+      line(0, 26, -2, -2, 1.3);
+      line(0, 15, 11, 8, 1.2);
+      line(-1, 11, -11, 4, 1.2);
+      oval(-10, -16, 20, 14, 1.3);
+      oval(-6, -13, 12, 9, 1.0);
     } else if (index === 2) {
-      // Lamplighter streetlamp (AST-329)
-      line(0, -2, 0, 31, 2.4);
-      line(-12, 32, 12, 32, 2.4);
-      line(-14, -22, 14, -22, 2.0);
+      line(0, -2, 0, 31, 1.9);
+      line(-12, 32, 12, 32, 1.9);
+      line(-14, -22, 14, -22, 1.6);
       for (const s of [-1, 1]) {
-        line(13 * s, -22, 8 * s, -3, 1.5);
-        line(13 * s, -22, 0, -33, 1.5);
-        line(0, -3, 8 * s, -3, 1.5);
-        line(22 * s, -14, 34 * s, -17, 1.3);
+        line(13 * s, -22, 8 * s, -3, 1.2);
+        line(13 * s, -22, 0, -33, 1.2);
+        line(0, -3, 8 * s, -3, 1.2);
+        line(22 * s, -14, 34 * s, -17, 1.0);
       }
-      dot(0, -12, 3.6);
+      dot(0, -12, 3.0);
     } else if (index === 3) {
-      // Ringed planet (RING-04)
-      oval(-24, -24, 48, 48, 1.7);
-      oval(-48, -10, 96, 20, 1.5);
-      oval(-41, -7, 82, 14, 1.1);
-      dot(34, 8, 2.8);
+      oval(-24, -24, 48, 48, 1.35);
+      oval(-48, -10, 96, 20, 1.2);
+      oval(-41, -7, 82, 14, 0.9);
+      dot(34, 8, 2.3);
     } else if (index === 4) {
-      // Ancient Well (WELL-05)
       oval(-24, 6, 48, 13);
       oval(-24, 21, 48, 13);
       for (const x of [-19, 19]) {
-        line(x, 11, x, -18, 2.1);
-        line(x, -18, 0, -34, 1.7);
+        line(x, 11, x, -18, 1.6);
+        line(x, -18, 0, -34, 1.3);
       }
-      line(-28, -17, 28, -17, 1.8);
-      line(0, -15, 0, 12, 1.4);
-      for (const x of [-24, 24]) line(x, 12, x, 27, 1.6);
+      line(-28, -17, 28, -17, 1.4);
+      line(0, -15, 0, 12, 1.1);
+      for (const x of [-24, 24]) line(x, 12, x, 27, 1.3);
     } else if (index === 5) {
-      // Bronze Armillary Sphere (RIDGE-06)
-      oval(-28, -28, 56, 56, 1.7);
-      oval(-11, -28, 22, 56, 1.3);
-      oval(-28, -8, 56, 16, 1.3);
-      line(-24, 25, 24, -25, 2.0);
-      line(-14, 32, 14, 32, 2.0);
+      oval(-28, -28, 56, 56, 1.35);
+      oval(-11, -28, 22, 56, 1.05);
+      oval(-28, -8, 56, 16, 1.05);
+      line(-24, 25, 24, -25, 1.6);
+      line(-14, 32, 14, 32, 1.6);
     } else if (index === 6) {
-      // 44th Sunset (SUN-44)
-      els.push(`<path d="M ${tx(-32)} ${ty(6)} A 14 28 0 0 1 ${tx(32)} ${ty(6)}" fill="none" stroke="${ink}" stroke-width="2"/>`);
+      els.push(`<path d="M ${tx(-32)} ${ty(6)} A 14 28 0 0 1 ${tx(32)} ${ty(6)}" fill="none" stroke="${ink}" stroke-width="1.6"/>`);
       for (let i = 0; i <= 6; i++) {
         const a = (Math.PI * i) / 6;
-        line(36 * Math.cos(a), 6 - 30 * Math.sin(a), 44 * Math.cos(a), 6 - 36 * Math.sin(a), 1.3);
+        line(36 * Math.cos(a), 6 - 30 * Math.sin(a), 44 * Math.cos(a), 6 - 36 * Math.sin(a), 1.1);
       }
       for (let i = 0; i < 4; i++) {
-        line(-38 + i * 7, 13 + i * 6, 38 - i * 7, 13 + i * 6, 1.4);
+        line(-38 + i * 7, 13 + i * 6, 38 - i * 7, 13 + i * 6, 1.1);
       }
     } else {
-      // Flowing Golden Scarf (B-613)
       let d1 = "";
       let d2 = "";
       for (let i = -38; i <= 38; i += 4) {
@@ -325,15 +302,15 @@
         d1 += (i === -38 ? "M " : "L ") + `${tx(i)} ${ty(y1)} `;
         d2 += (i === -38 ? "M " : "L ") + `${tx(i)} ${ty(y2)} `;
       }
-      els.push(`<path d="${d1}" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>`);
-      els.push(`<path d="${d2}" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>`);
+      els.push(`<path d="${d1}" fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round"/>`);
+      els.push(`<path d="${d2}" fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round"/>`);
     }
 
     return `<svg viewBox="0 0 100 100" aria-hidden="true">${els.join("")}</svg>`;
   }
 
   /* =========================================================================
-     3. Authentic 90 BPM / 24-Beat Score Synthesizer (Web Audio API, Muted by default)
+     3. 90 BPM / 24-Beat Score Synthesizer (Web Audio API, Muted by default)
         Transcribed directly from tools/music/score.py
      ========================================================================= */
   const SCORE = {
@@ -404,7 +381,7 @@
       this.staticFilter = null;
       this.stemGains = {};
       this.timer = null;
-      this.beatSec = 60 / 90; // 90 BPM
+      this.beatSec = 60 / 90;
       this.loopBeats = 24;
       this.startTime = 0;
       this.lastBeat = -0.05;
@@ -421,7 +398,6 @@
       this.master.gain.value = 0.0001;
       this.master.connect(ctx.destination);
 
-      // Warm vintage deep-space radio static
       const bufferSize = ctx.sampleRate * 2;
       const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
@@ -431,7 +407,7 @@
         b0 = 0.997 * b0 + w * 0.029;
         b1 = 0.985 * b1 + w * 0.032;
         b2 = 0.950 * b2 + w * 0.048;
-        data[i] = (b0 + b1 + b2 + w * 0.12) * 0.55;
+        data[i] = (b0 + b1 + b2 + w * 0.10) * 0.48;
       }
       const noise = ctx.createBufferSource();
       noise.buffer = noiseBuf;
@@ -439,8 +415,8 @@
 
       this.staticFilter = ctx.createBiquadFilter();
       this.staticFilter.type = "bandpass";
-      this.staticFilter.frequency.value = 1100;
-      this.staticFilter.Q.value = 1.6;
+      this.staticFilter.frequency.value = 950;
+      this.staticFilter.Q.value = 1.5;
 
       this.staticGain = ctx.createGain();
       this.staticGain.gain.value = 0.0;
@@ -450,7 +426,6 @@
       this.staticGain.connect(this.master);
       noise.start();
 
-      // Create per-stem buses so all 6 voices stay phase-locked on one clock
       Object.keys(SCORE).forEach((id) => {
         const g = ctx.createGain();
         g.gain.value = 0.0;
@@ -468,12 +443,12 @@
       this.enabled = !this.enabled;
       if (this.enabled) {
         if (this.ctx.state === "suspended") this.ctx.resume();
-        this.master.gain.setTargetAtTime(0.42, this.ctx.currentTime, 0.12);
+        this.master.gain.setTargetAtTime(0.38, this.ctx.currentTime, 0.14);
         if (!this.timer) {
           this.timer = setInterval(() => this.schedule(), 70);
         }
       } else {
-        this.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.1);
+        this.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.12);
         if (this.timer) {
           clearInterval(this.timer);
           this.timer = null;
@@ -482,35 +457,34 @@
       return this.enabled;
     }
 
-    setMix(lockPlanet, strength, chorusMode) {
+    setMix(activeWorld, strength, chorusMode) {
       if (!this.ctx || !this.enabled) return;
       const now = this.ctx.currentTime;
-      const staticLevel = chorusMode ? 0.015 : Math.max(0.018, (1 - strength) * 0.24);
-      this.staticGain.gain.setTargetAtTime(staticLevel, now, 0.08);
-      this.staticFilter.frequency.setTargetAtTime(700 + strength * 950, now, 0.12);
+      const staticLevel = chorusMode ? 0.012 : Math.max(0.015, (1 - strength) * 0.20);
+      this.staticGain.gain.setTargetAtTime(staticLevel, now, 0.09);
+      this.staticFilter.frequency.setTargetAtTime(680 + strength * 860, now, 0.14);
 
       Object.keys(this.stemGains).forEach((id) => {
         let target = 0.0;
-        if (chorusMode || (lockPlanet && lockPlanet.id === "station_sun" && strength > 0.65)) {
-          target = 0.56;
-        } else if (lockPlanet && lockPlanet.id === "planet_shadow" && strength > 0.55) {
-          target = (id === "planet_rose" || id === "planet_ring") ? 0.44 * strength : 0.12 * strength;
-        } else if (lockPlanet && lockPlanet.id === id) {
+        if (chorusMode || (activeWorld && activeWorld.id === "station_sun" && strength > 0.6)) {
+          target = 0.54;
+        } else if (activeWorld && activeWorld.id === "planet_shadow" && strength > 0.5) {
+          target = (id === "planet_rose" || id === "planet_ring") ? 0.42 * strength : 0.10 * strength;
+        } else if (activeWorld && activeWorld.id === id) {
           target = 0.85 * strength;
-        } else if (strength > 0.72) {
-          target = 0.04; // faint distant star-sea bed
+        } else if (strength > 0.7) {
+          target = 0.035;
         }
-        this.stemGains[id].gain.setTargetAtTime(target, now, 0.12);
+        this.stemGains[id].gain.setTargetAtTime(target, now, 0.14);
       });
     }
 
     schedule() {
       if (!this.ctx || !this.enabled) return;
       const now = this.ctx.currentTime;
-      const elapsedBeats = ((now - this.startTime) / this.beatSec);
-      const lookaheadBeats = 0.28;
+      const elapsedBeats = (now - this.startTime) / this.beatSec;
       const fromBeat = this.lastBeat;
-      const toBeat = elapsedBeats + lookaheadBeats;
+      const toBeat = elapsedBeats + 0.28;
       if (toBeat <= fromBeat) return;
 
       const loopLen = this.loopBeats;
@@ -542,94 +516,88 @@
       const safeStart = Math.max(ctx.currentTime + 0.005, start);
 
       if (id === "planet_rose") {
-        // Music box / Celesta bell
         osc.type = "sine";
         osc.frequency.setValueAtTime(freq, safeStart);
         const overtone = ctx.createOscillator();
         const overGain = ctx.createGain();
         overtone.type = "triangle";
         overtone.frequency.setValueAtTime(freq * 2.0, safeStart);
-        overGain.gain.setValueAtTime(vel * 0.11, safeStart);
-        overGain.gain.exponentialRampToValueAtTime(0.0008, safeStart + Math.min(dur, 0.55));
+        overGain.gain.setValueAtTime(vel * 0.1, safeStart);
+        overGain.gain.exponentialRampToValueAtTime(0.0008, safeStart + Math.min(dur, 0.52));
         overtone.connect(overGain);
         overGain.connect(bus);
         overtone.start(safeStart);
-        overtone.stop(safeStart + Math.min(dur, 0.65));
+        overtone.stop(safeStart + Math.min(dur, 0.62));
 
         env.gain.setValueAtTime(0.0001, safeStart);
-        env.gain.linearRampToValueAtTime(vel * 0.28, safeStart + 0.012);
+        env.gain.linearRampToValueAtTime(vel * 0.26, safeStart + 0.012);
         env.gain.exponentialRampToValueAtTime(0.0008, safeStart + Math.max(0.45, dur * 1.15));
       } else if (id === "planet_home") {
-        // Warm bowed strings pad
         osc.type = "triangle";
         osc.frequency.setValueAtTime(freq, safeStart);
         const filt = ctx.createBiquadFilter();
         filt.type = "lowpass";
-        filt.frequency.value = 1150;
+        filt.frequency.value = 1100;
         osc.connect(filt);
         filt.connect(env);
         env.connect(bus);
         env.gain.setValueAtTime(0.0001, safeStart);
-        env.gain.linearRampToValueAtTime(vel * 0.14, safeStart + 0.35);
-        env.gain.setValueAtTime(vel * 0.12, safeStart + Math.max(0.4, dur - 0.3));
+        env.gain.linearRampToValueAtTime(vel * 0.13, safeStart + 0.35);
+        env.gain.setValueAtTime(vel * 0.11, safeStart + Math.max(0.4, dur - 0.3));
         env.gain.linearRampToValueAtTime(0.0001, safeStart + dur + 0.15);
         osc.start(safeStart);
         osc.stop(safeStart + dur + 0.2);
         return;
       } else if (id === "planet_twilight") {
-        // Soft harmonica reed with gentle glide
         osc.type = "sawtooth";
         osc.frequency.setValueAtTime(freq * 0.992, safeStart);
         osc.frequency.linearRampToValueAtTime(freq, safeStart + 0.08);
         const filt = ctx.createBiquadFilter();
         filt.type = "lowpass";
-        filt.frequency.value = 1350;
+        filt.frequency.value = 1300;
         osc.connect(filt);
         filt.connect(env);
         env.connect(bus);
         env.gain.setValueAtTime(0.0001, safeStart);
-        env.gain.linearRampToValueAtTime(vel * 0.13, safeStart + 0.14);
+        env.gain.linearRampToValueAtTime(vel * 0.12, safeStart + 0.14);
         env.gain.exponentialRampToValueAtTime(0.0008, safeStart + dur + 0.1);
         osc.start(safeStart);
         osc.stop(safeStart + dur + 0.15);
         return;
       } else if (id === "planet_ring") {
-        // Harp pluck
         osc.type = "triangle";
         osc.frequency.setValueAtTime(freq, safeStart);
         env.gain.setValueAtTime(0.0001, safeStart);
-        env.gain.linearRampToValueAtTime(vel * 0.22, safeStart + 0.015);
+        env.gain.linearRampToValueAtTime(vel * 0.2, safeStart + 0.015);
         env.gain.exponentialRampToValueAtTime(0.0008, safeStart + dur * 1.05);
       } else if (id === "planet_well") {
-        // Nylon guitar warm pluck
         osc.type = "triangle";
         osc.frequency.setValueAtTime(freq, safeStart);
         const filt = ctx.createBiquadFilter();
         filt.type = "lowpass";
-        filt.frequency.setValueAtTime(1900, safeStart);
-        filt.frequency.exponentialRampToValueAtTime(620, safeStart + Math.min(dur, 0.7));
+        filt.frequency.setValueAtTime(1800, safeStart);
+        filt.frequency.exponentialRampToValueAtTime(600, safeStart + Math.min(dur, 0.7));
         osc.connect(filt);
         filt.connect(env);
         env.connect(bus);
         env.gain.setValueAtTime(0.0001, safeStart);
-        env.gain.linearRampToValueAtTime(vel * 0.24, safeStart + 0.014);
+        env.gain.linearRampToValueAtTime(vel * 0.22, safeStart + 0.014);
         env.gain.exponentialRampToValueAtTime(0.0008, safeStart + dur);
         osc.start(safeStart);
         osc.stop(safeStart + dur + 0.08);
         return;
       } else {
-        // Cello low bass
         osc.type = "sawtooth";
         osc.frequency.setValueAtTime(freq, safeStart);
         const filt = ctx.createBiquadFilter();
         filt.type = "lowpass";
-        filt.frequency.value = 520;
+        filt.frequency.value = 500;
         osc.connect(filt);
         filt.connect(env);
         env.connect(bus);
         env.gain.setValueAtTime(0.0001, safeStart);
-        env.gain.linearRampToValueAtTime(vel * 0.24, safeStart + 0.22);
-        env.gain.setValueAtTime(vel * 0.20, safeStart + Math.max(0.3, dur - 0.25));
+        env.gain.linearRampToValueAtTime(vel * 0.22, safeStart + 0.22);
+        env.gain.setValueAtTime(vel * 0.18, safeStart + Math.max(0.3, dur - 0.25));
         env.gain.exponentialRampToValueAtTime(0.0008, safeStart + dur + 0.12);
         osc.start(safeStart);
         osc.stop(safeStart + dur + 0.18);
@@ -644,1007 +612,859 @@
   }
 
   /* =========================================================================
-     4. Full-Bleed 6DoF Inertial Bubble-Ship Starfield Canvas
+     4. Sahara Gold Dust & Antique Meridian Canvas (Zero Blue Glows!)
      ========================================================================= */
-  function initSkyCanvas(state) {
-    const canvas = document.getElementById("sky-canvas");
+  function initDustCanvas(appState) {
+    const canvas = document.getElementById("dust-canvas");
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    let width = 0;
-    let height = 0;
+    let w = 0;
+    let h = 0;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const stars = [];
-    const dust = [];
-    let pointerX = 0;
-    let pointerY = 0;
+    const motes = [];
+    let ptrX = 0;
+    let ptrY = 0;
     let driftX = 0;
     let driftY = 0;
-    let velX = 0;
-    let velY = 0;
 
-    function seedField() {
-      stars.length = 0;
-      dust.length = 0;
-      const starCount = Math.min(220, Math.floor((width * height) / 7200) + 80);
-      for (let i = 0; i < starCount; i++) {
-        stars.push({
-          x: Math.random() * width,
-          y: Math.random() * height,
-          z: 0.25 + Math.random() * 1.15,
-          r: 0.45 + Math.random() * 1.55,
-          twinkle: Math.random() * Math.PI * 2,
-          speed: 0.4 + Math.random() * 1.3,
-          warm: Math.random() < 0.38
-        });
-      }
-      for (let i = 0; i < 42; i++) {
-        dust.push({
-          x: Math.random() * width,
-          y: Math.random() * height,
-          vx: (Math.random() - 0.5) * 0.22,
-          vy: -0.08 - Math.random() * 0.24,
-          r: 0.9 + Math.random() * 1.8,
-          phase: Math.random() * Math.PI * 2
+    function seed() {
+      motes.length = 0;
+      const count = Math.min(130, Math.floor((w * h) / 13000) + 52);
+      for (let i = 0; i < count; i++) {
+        motes.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          z: 0.3 + Math.random() * 1.1,
+          r: 0.45 + Math.random() * 1.35,
+          vx: (Math.random() - 0.5) * 0.14,
+          vy: -0.05 - Math.random() * 0.16,
+          phase: Math.random() * Math.PI * 2,
+          roseTint: Math.random() < 0.28
         });
       }
     }
 
     function resize() {
-      width = window.innerWidth;
-      height = window.innerHeight;
+      w = window.innerWidth;
+      h = window.innerHeight;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      seedField();
+      seed();
     }
 
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", (e) => {
-      pointerX = (e.clientX / Math.max(1, width) - 0.5) * 2;
-      pointerY = (e.clientY / Math.max(1, height) - 0.5) * 2;
+      ptrX = (e.clientX / Math.max(1, w) - 0.5) * 2;
+      ptrY = (e.clientY / Math.max(1, h) - 0.5) * 2;
     }, { passive: true });
 
     resize();
 
-    function frame(ts) {
+    function render(ts) {
       const t = ts * 0.001;
-      // 6DoF smooth inertial spring-damper drift
-      velX = velX * 0.92 + (pointerX * 26 - driftX) * 0.015;
-      velY = velY * 0.92 + (pointerY * 18 - driftY) * 0.015;
-      driftX += velX;
-      driftY += velY;
+      driftX += (ptrX * 20 - driftX) * 0.025;
+      driftY += (ptrY * 14 - driftY) * 0.025;
 
-      ctx.clearRect(0, 0, width, height);
+      ctx.clearRect(0, 0, w, h);
 
-      // Subtle curved cockpit orbital hairlines
+      // Whisper-fine 0.5px antique brass celestial meridian arcs
       ctx.save();
-      ctx.strokeStyle = state.chorusMode ? "rgba(247, 216, 166, 0.11)" : "rgba(232, 184, 125, 0.055)";
-      ctx.lineWidth = 1;
-      const cx = width * 0.78 - driftX * 0.4;
-      const cy = height * 0.18 - driftY * 0.35;
-      for (let i = 1; i <= 4; i++) {
+      ctx.strokeStyle = appState.chorusMode
+        ? "rgba(218, 174, 114, 0.12)"
+        : "rgba(201, 157, 102, 0.055)";
+      ctx.lineWidth = 0.6;
+      const cx = w * 0.72 - driftX * 0.35;
+      const cy = h * 0.42 - driftY * 0.3;
+      for (let i = 1; i <= 3; i++) {
         ctx.beginPath();
-        ctx.arc(cx, cy, i * Math.min(width, height) * 0.32, 0, Math.PI * 2);
+        ctx.arc(cx, cy, i * Math.min(w, h) * 0.34, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
 
-      // Parallax stars
-      for (let i = 0; i < stars.length; i++) {
-        const s = stars[i];
-        const sx = (s.x - driftX * s.z + width * 2) % width;
-        const sy = (s.y - driftY * s.z - window.scrollY * 0.06 * s.z + height * 4) % height;
-        const alpha = 0.25 + 0.58 * (0.5 + 0.5 * Math.sin(t * s.speed + s.twinkle));
-        ctx.fillStyle = s.warm
-          ? `rgba(247, 216, 166, ${alpha.toFixed(3)})`
-          : `rgba(186, 224, 255, ${(alpha * 0.85).toFixed(3)})`;
+      const boost = appState.chorusMode ? 1.5 : 1.0;
+      for (let i = 0; i < motes.length; i++) {
+        const m = motes[i];
+        m.x = (m.x + m.vx + w) % w;
+        m.y = (m.y + m.vy * boost + h) % h;
+        const sx = (m.x - driftX * m.z + w * 2) % w;
+        const sy = (m.y - driftY * m.z - window.scrollY * 0.04 * m.z + h * 8) % h;
+        const twinkle = 0.22 + 0.65 * (0.5 + 0.5 * Math.sin(t * 1.3 + m.phase));
+        const alpha = Math.min(0.9, twinkle * (appState.chorusMode ? 0.92 : 0.58));
+
+        ctx.fillStyle = m.roseTint
+          ? `rgba(208, 146, 134, ${alpha.toFixed(3)})`
+          : `rgba(232, 198, 146, ${alpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+        ctx.arc(sx, sy, m.r * (appState.chorusMode ? 1.25 : 1.0), 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Rose-gold drifting dust / fireflies during Star-Sea Chorus
-      const dustLimit = state.chorusMode ? dust.length : 18;
-      for (let i = 0; i < dustLimit; i++) {
-        const d = dust[i];
-        d.x = (d.x + d.vx + width) % width;
-        d.y = (d.y + d.vy * (state.chorusMode ? 1.8 : 0.7) + height) % height;
-        const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.1 + d.phase));
-        const px = (d.x - driftX * 0.8 + width) % width;
-        const py = (d.y - driftY * 0.8 + height) % height;
-        const rad = d.r * (state.chorusMode ? 1.55 : 1.0);
-        const grad = ctx.createRadialGradient(px, py, 0, px, py, rad * 4.2);
-        grad.addColorStop(0, `rgba(255, 222, 168, ${(pulse * (state.chorusMode ? 0.85 : 0.42)).toFixed(3)})`);
-        grad.addColorStop(1, "rgba(255, 137, 121, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(px, py, rad * 4.2, 0, Math.PI * 2);
-        ctx.fill();
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  /* =========================================================================
+     5. Helpers: Smoothstep & Color Interpolation
+     ========================================================================= */
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  /* =========================================================================
+     6. Scrollytelling Engine:
+        - Act I 2.35:1 Cinema Letterbox Opening
+        - Act II Sticky 6-Planet Radial Iris Drift & Antique Brass Arc Dial
+        - Live 90 BPM Single-Thread Sine Wave Oscilloscope
+     ========================================================================= */
+  function initCinemaVoyage() {
+    const actOpening = document.getElementById("act-opening");
+    const letterboxMask = document.getElementById("letterbox-mask");
+    const openingImgPrimary = document.getElementById("opening-img-primary");
+    const openingImgSecondary = document.getElementById("opening-img-secondary");
+    const hairlineTop = document.getElementById("aperture-hairline-top");
+    const hairlineBottom = document.getElementById("aperture-hairline-bottom");
+    const openingTitleGroup = document.getElementById("opening-title-group");
+    const openingEpigraph = document.getElementById("opening-epigraph");
+    const openingBottom = document.getElementById("opening-bottom");
+
+    const actVoyage = document.getElementById("act-voyage");
+    const astrolabeRing = document.getElementById("astrolabe-ring");
+    const irisLayers = Array.from(document.querySelectorAll(".iris-layer[data-world-id]"));
+    const editorialBlock = document.getElementById("voyage-editorial");
+    const romanEl = document.getElementById("planet-roman");
+    const inkSealEl = document.getElementById("planet-ink-seal");
+    const coordsEl = document.getElementById("planet-coords");
+    const titleCnEl = document.getElementById("planet-title-cn");
+    const subtitleFrEl = document.getElementById("planet-subtitle-fr");
+    const quoteEl = document.getElementById("planet-quote");
+    const proseEl = document.getElementById("planet-prose");
+    const noticeEl = document.getElementById("planet-notice");
+    const degreeCaptionEl = document.getElementById("plate-degree-caption");
+    const captureToggleBtn = document.getElementById("toggle-capture-view");
+
+    // Corner & Brass Arc Tuner elements
+    const cornerChapterBtn = document.getElementById("corner-chapter-btn");
+    const cornerAudioBtn = document.getElementById("corner-audio-btn");
+    const whisperAudioBtn = document.getElementById("whisper-audio-btn");
+    const whisperChorusBtn = document.getElementById("whisper-chorus-btn");
+    const secretBtns = Array.from(document.querySelectorAll("[data-secret-tune]"));
+    const chorusEpigraphBar = document.getElementById("chorus-epigraph-bar");
+    const freqReadoutInline = document.getElementById("tuner-freq-inline");
+
+    const arcWrap = document.getElementById("arc-dial-wrap");
+    const arcNeedleGroup = document.getElementById("arc-needle-group");
+    const arcTickGroups = Array.from(document.querySelectorAll(".arc-tick-group[data-world-id]"));
+    const sineCanvas = document.getElementById("sine-thread-canvas");
+    const sineCtx = sineCanvas ? sineCanvas.getContext("2d") : null;
+
+    const synth = new B612RadioSynth();
+
+    const appState = {
+      chorusMode: false,
+      showCapture: false,
+      displayedWorldId: null,
+      freq: 310.0,
+      strength: 1.0,
+      activeWorld: WORLDS[0],
+      manualOverride: false,
+      manualTargetFreq: 310.0,
+      manualAnchorScrollY: 0,
+      bgCurr: [17, 14, 12],
+      auraCurr: [168, 112, 62, 0.16]
+    };
+
+    initDustCanvas(appState);
+
+    // Geometry of the antique brass arc in SVG viewBox (0 0 860 72)
+    // Gentle upward celestial arc from x=50..810
+    function arcPointForRatio(r) {
+      const u = clamp(r, 0, 1);
+      const x = 54 + u * 752;
+      const dx = u - 0.5;
+      const y = 20 + dx * dx * 88; // subtle convex horizon curve
+      const slope = (dx * 176) / 752;
+      const angleDeg = (Math.atan(slope) * 180) / Math.PI;
+      return { x, y, angleDeg };
+    }
+
+    function freqToRatio(freq) {
+      return clamp((freq - FREQ_MIN) / (FREQ_MAX - FREQ_MIN), 0, 1);
+    }
+
+    function ratioToFreq(r) {
+      return FREQ_MIN + clamp(r, 0, 1) * (FREQ_MAX - FREQ_MIN);
+    }
+
+    // Position tick marks along the brass arc SVG
+    arcTickGroups.forEach((g) => {
+      const id = g.getAttribute("data-world-id");
+      const wObj = WORLDS.find((item) => item.id === id);
+      if (!wObj) return;
+      const pt = arcPointForRatio(freqToRatio(wObj.freq));
+      g.setAttribute("transform", `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`);
+    });
+
+    function evaluateFrequency(freq) {
+      let nearest = WORLDS[0];
+      let minDist = Infinity;
+      for (let i = 0; i < WORLDS.length; i++) {
+        const d = Math.abs(freq - WORLDS[i].freq);
+        if (d < minDist) {
+          minDist = d;
+          nearest = WORLDS[i];
+        }
+      }
+      const strength = clamp(1 - minDist / 26, 0, 1);
+      return { nearest, strength, locked: minDist <= 14 };
+    }
+
+    function populateEditorial(world) {
+      if (!world) return;
+      const refreshMediaOnly = appState.displayedWorldId === world.id;
+      appState.displayedWorldId = world.id;
+
+      if (!refreshMediaOnly) {
+        if (romanEl) romanEl.textContent = world.roman;
+        if (inkSealEl) inkSealEl.innerHTML = buildPostcardSVG(world.index, world.inkColor);
+        if (coordsEl) {
+          coordsEl.textContent = `${world.freq.toFixed(1)} KHZ · ORBIT ${world.orbit} M · R ${world.radius} M · ${world.gravity}`;
+        }
+        if (titleCnEl) titleCnEl.textContent = world.name;
+        if (subtitleFrEl) subtitleFrEl.textContent = world.frTitle;
+        if (quoteEl) quoteEl.textContent = `“${world.note}”`;
+        if (proseEl) proseEl.textContent = world.prose;
+        if (noticeEl) {
+          if (world.notice) {
+            noticeEl.textContent = world.notice;
+            noticeEl.hidden = false;
+          } else {
+            noticeEl.hidden = true;
+          }
+        }
+        if (degreeCaptionEl) {
+          degreeCaptionEl.textContent = `${world.code} · ${world.landmark} · 公转 ${world.period}s`;
+        }
       }
 
+      // Sync panorama vs PICO simulator capture inside iris layers
+      irisLayers.forEach((layer) => {
+        const lid = layer.getAttribute("data-world-id");
+        const wObj = WORLDS.find((w) => w.id === lid);
+        if (!wObj) return;
+        const img = layer.querySelector("img");
+        const desired = appState.showCapture ? wObj.captureImg : wObj.panoramaImg;
+        if (img && img.getAttribute("src") !== desired) {
+          img.setAttribute("src", desired);
+        }
+      });
+
+      if (captureToggleBtn) {
+        captureToggleBtn.textContent = appState.showCapture ? "切换 2.35:1 星球全景底片" : "切换 PICO OS 6 实机画面";
+      }
+    }
+
+    function scrollToPrimaryPlanet(primaryIndex) {
+      if (!actVoyage) return;
+      const track = actVoyage.offsetHeight - window.innerHeight;
+      if (track <= 0) return;
+      const targetProgress = clamp(primaryIndex / 5, 0, 1);
+      const targetY = actVoyage.offsetTop + targetProgress * track;
+      appState.manualOverride = false;
+      window.scrollTo({ top: targetY, behavior: "smooth" });
+    }
+
+    function engageManualFrequency(freq, jumpIntoVoyage = false) {
+      appState.manualOverride = true;
+      appState.manualTargetFreq = clamp(freq, FREQ_MIN, FREQ_MAX);
+      appState.manualAnchorScrollY = window.scrollY;
+      if (jumpIntoVoyage && actVoyage) {
+        const voyageTop = actVoyage.offsetTop;
+        const voyageEnd = voyageTop + actVoyage.offsetHeight - window.innerHeight;
+        if (window.scrollY < voyageTop || window.scrollY > voyageEnd) {
+          window.scrollTo({ top: voyageTop + 40, behavior: "smooth" });
+          appState.manualAnchorScrollY = voyageTop + 40;
+        }
+      }
+    }
+
+    // Toggle Audio (synchronized between top-right corner & bottom arc whisper)
+    function handleAudioToggle() {
+      const on = synth.toggle();
+      const labelCorner = on ? "声波 · 90 BPM" : "声波 · 静音";
+      const labelWhisper = on ? "声波监听中 · 90 BPM 合奏时钟" : "开启 90 BPM 声波监听";
+      if (cornerAudioBtn) {
+        cornerAudioBtn.textContent = labelCorner;
+        cornerAudioBtn.classList.toggle("is-active", on);
+      }
+      if (whisperAudioBtn) {
+        whisperAudioBtn.textContent = labelWhisper;
+        whisperAudioBtn.classList.toggle("is-active", on);
+      }
+      if (on) synth.setMix(appState.activeWorld, appState.strength, appState.chorusMode);
+    }
+
+    if (cornerAudioBtn) cornerAudioBtn.addEventListener("click", handleAudioToggle);
+    if (whisperAudioBtn) whisperAudioBtn.addEventListener("click", handleAudioToggle);
+
+    if (whisperChorusBtn) {
+      whisperChorusBtn.addEventListener("click", () => {
+        appState.chorusMode = !appState.chorusMode;
+        whisperChorusBtn.classList.toggle("is-active", appState.chorusMode);
+        whisperChorusBtn.textContent = appState.chorusMode ? "星海合鸣已唤醒 · 6/6" : "唤醒六星合鸣";
+        if (chorusEpigraphBar) {
+          chorusEpigraphBar.classList.toggle("is-visible", appState.chorusMode);
+        }
+        synth.setMix(appState.activeWorld, appState.strength, appState.chorusMode);
+      });
+    }
+
+    if (captureToggleBtn) {
+      captureToggleBtn.addEventListener("click", () => {
+        appState.showCapture = !appState.showCapture;
+        populateEditorial(appState.activeWorld);
+      });
+    }
+
+    secretBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-secret-tune");
+        const target = WORLDS.find((w) => w.id === id);
+        if (target) engageManualFrequency(target.freq, true);
+      });
+    });
+
+    arcTickGroups.forEach((g) => {
+      g.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = g.getAttribute("data-world-id");
+        const wObj = WORLDS.find((w) => w.id === id);
+        if (!wObj) return;
+        if (!wObj.hidden) {
+          scrollToPrimaryPlanet(wObj.index);
+        } else {
+          engageManualFrequency(wObj.freq, false);
+        }
+      });
+    });
+
+    // Pointer drag along the Antique Brass Arc Dial
+    if (arcWrap) {
+      let draggingArc = false;
+      const updateFromPointer = (clientX) => {
+        const rect = arcWrap.getBoundingClientRect();
+        const pad = rect.width * (54 / 860);
+        const usable = Math.max(1, rect.width - pad * 2);
+        const ratio = clamp((clientX - rect.left - pad) / usable, 0, 1);
+        engageManualFrequency(ratioToFreq(ratio), false);
+      };
+
+      arcWrap.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".arc-tick-group")) return;
+        draggingArc = true;
+        arcWrap.setPointerCapture(e.pointerId);
+        updateFromPointer(e.clientX);
+      });
+
+      arcWrap.addEventListener("pointermove", (e) => {
+        if (!draggingArc) return;
+        updateFromPointer(e.clientX);
+      });
+
+      const stopArc = () => { draggingArc = false; };
+      arcWrap.addEventListener("pointerup", stopArc);
+      arcWrap.addEventListener("pointercancel", stopArc);
+    }
+
+    // Drawer jump links to specific planets
+    document.querySelectorAll("[data-jump-planet]").forEach((link) => {
+      link.addEventListener("click", (e) => {
+        e.preventDefault();
+        const idx = parseInt(link.getAttribute("data-jump-planet"), 10);
+        closeDrawer();
+        if (!Number.isNaN(idx)) scrollToPrimaryPlanet(idx);
+      });
+    });
+
+    function drawSineThread(t) {
+      if (!sineCanvas || !sineCtx) return;
+      const rect = sineCanvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      if (w < 10 || h < 6) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (sineCanvas.width !== Math.floor(w * dpr) || sineCanvas.height !== Math.floor(h * dpr)) {
+        sineCanvas.width = Math.floor(w * dpr);
+        sineCanvas.height = Math.floor(h * dpr);
+      }
+      sineCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sineCtx.clearRect(0, 0, w, h);
+
+      const mid = h * 0.5;
+      // Whisper-thin baseline
+      sineCtx.strokeStyle = "rgba(201, 157, 102, 0.16)";
+      sineCtx.lineWidth = 0.5;
+      sineCtx.beginPath();
+      sineCtx.moveTo(0, mid);
+      sineCtx.lineTo(w, mid);
+      sineCtx.stroke();
+
+      const pulse = 0.84 + 0.16 * Math.sin(t * Math.PI * 3); // 90 BPM
+
+      if (appState.chorusMode) {
+        for (let v = 0; v < 4; v++) {
+          sineCtx.beginPath();
+          sineCtx.strokeStyle = v % 2 === 0 ? "rgba(218, 174, 114, 0.65)" : "rgba(184, 107, 107, 0.55)";
+          sineCtx.lineWidth = 1.0;
+          for (let x = 0; x <= w; x += 3) {
+            const nx = x / w;
+            const env = Math.sin(nx * Math.PI);
+            const y = mid + Math.sin(nx * Math.PI * (5 + v * 2.1) + t * (2.0 + v * 0.55)) * (h * 0.36) * env * pulse;
+            if (x === 0) sineCtx.moveTo(x, y);
+            else sineCtx.lineTo(x, y);
+          }
+          sineCtx.stroke();
+        }
+        return;
+      }
+
+      const world = appState.activeWorld || WORLDS[0];
+      const strength = appState.strength;
+      const harmonics = world.harmonics;
+
+      sineCtx.beginPath();
+      sineCtx.strokeStyle = world.inkColor || "#c99d66";
+      sineCtx.lineWidth = 1.15;
+      for (let x = 0; x <= w; x += 2.5) {
+        const nx = x / w;
+        const env = Math.pow(Math.sin(nx * Math.PI), 1.1);
+        let sum = 0;
+        for (let k = 0; k < harmonics.length; k++) {
+          sum += Math.sin(nx * Math.PI * 5 * harmonics[k] + t * world.waveSpeed * (1.7 + k * 0.5)) / (k + 1.2);
+        }
+        const grain = Math.sin(x * 0.8 + t * 31) * (1 - strength) * (h * 0.22);
+        const y = mid + sum * (h * 0.32) * (0.2 + 0.8 * strength) * env * pulse + grain * env;
+        if (x === 0) sineCtx.moveTo(x, y);
+        else sineCtx.lineTo(x, y);
+      }
+      sineCtx.stroke();
+    }
+
+    // Main 60fps Cinema Scrollytelling Loop
+    function frame(ts) {
+      const t = ts * 0.001;
+      const scrollY = window.scrollY;
+      const vh = Math.max(1, window.innerHeight);
+      const isMobile = window.innerWidth <= 640;
+
+      // Release manual dial override once the viewer intentionally scrolls > 36px
+      if (appState.manualOverride && Math.abs(scrollY - appState.manualAnchorScrollY) > 36) {
+        appState.manualOverride = false;
+      }
+
+      /* -------------------------------------------------------------------
+         A. Movement I — 2.35:1 Cinema Letterbox Opening
+         ------------------------------------------------------------------- */
+      if (actOpening && letterboxMask) {
+        const openSpan = Math.max(1, actOpening.offsetHeight - vh);
+        const pOpen = clamp((scrollY - actOpening.offsetTop) / openSpan, 0, 1);
+        const expand = smoothstep(0.0, 0.62, pOpen);
+        const dissolveOut = smoothstep(0.76, 1.0, pOpen);
+
+        const baseV = isMobile ? 28 : 23;
+        const baseH = isMobile ? 5 : 10;
+        const vInset = lerp(baseV, 0, expand);
+        const hInset = lerp(baseH, 0, expand);
+        letterboxMask.style.clipPath = `inset(${vInset.toFixed(2)}% ${hInset.toFixed(2)}% ${vInset.toFixed(2)}% ${hInset.toFixed(2)}%)`;
+        letterboxMask.style.opacity = (1 - dissolveOut * 0.82).toFixed(3);
+
+        if (hairlineTop && hairlineBottom) {
+          const lineOp = clamp(1 - expand * 1.45, 0, 1);
+          hairlineTop.style.top = `${vInset.toFixed(2)}%`;
+          hairlineBottom.style.bottom = `${vInset.toFixed(2)}%`;
+          hairlineTop.style.opacity = lineOp.toFixed(3);
+          hairlineBottom.style.opacity = lineOp.toFixed(3);
+        }
+
+        if (openingImgPrimary) {
+          const sc1 = lerp(1.04, 1.0, expand);
+          const posY = lerp(84, 64, expand);
+          openingImgPrimary.style.transform = `scale(${sc1.toFixed(4)})`;
+          openingImgPrimary.style.objectPosition = `center ${posY.toFixed(1)}%`;
+        }
+        if (openingImgSecondary) {
+          const cross = smoothstep(0.16, 0.66, pOpen);
+          const sc2 = lerp(1.10, 1.0, cross);
+          openingImgSecondary.style.opacity = (cross * 0.94).toFixed(3);
+          openingImgSecondary.style.transform = `scale(${sc2.toFixed(4)})`;
+        }
+
+        if (openingTitleGroup) {
+          const titleFade = 1 - smoothstep(0.06, 0.42, pOpen);
+          openingTitleGroup.style.opacity = titleFade.toFixed(3);
+          openingTitleGroup.style.transform = `translate3d(0, ${(-pOpen * 42).toFixed(1)}px, 0)`;
+        }
+        if (openingBottom) {
+          const botFade = 1 - smoothstep(0.04, 0.34, pOpen);
+          openingBottom.style.opacity = botFade.toFixed(3);
+          openingBottom.style.transform = `translate3d(0, ${(pOpen * 26).toFixed(1)}px, 0)`;
+        }
+        if (openingEpigraph) {
+          const epiIn = smoothstep(0.24, 0.54, pOpen) * (1 - smoothstep(0.78, 0.98, pOpen));
+          const epiY = lerp(-36, -50, smoothstep(0.24, 0.62, pOpen));
+          openingEpigraph.style.opacity = epiIn.toFixed(3);
+          openingEpigraph.style.transform = `translate3d(-50%, ${epiY.toFixed(1)}%, 0)`;
+        }
+      }
+
+      /* -------------------------------------------------------------------
+         B. Movement II — Sticky 6-Planet Radial Iris Drift & Ambient Tint
+         ------------------------------------------------------------------- */
+      let targetBg = [17, 14, 12];
+      let targetAura = [168, 112, 62, 0.15];
+
+      if (actVoyage) {
+        const vTop = actVoyage.offsetTop;
+        const vSpan = Math.max(1, actVoyage.offsetHeight - vh);
+        const rawVoyage = (scrollY - vTop) / vSpan;
+        const inVoyageBand = scrollY >= vTop - vh * 0.45 && scrollY <= vTop + actVoyage.offsetHeight + vh * 0.25;
+        const pVoyage = clamp(rawVoyage, 0, 1);
+
+        if (appState.manualOverride) {
+          // Smoothly glide frequency toward manual target
+          const diff = appState.manualTargetFreq - appState.freq;
+          appState.freq = Math.abs(diff) > 0.12 ? appState.freq + diff * 0.16 : appState.manualTargetFreq;
+
+          const { nearest, strength } = evaluateFrequency(appState.freq);
+          appState.activeWorld = nearest;
+          appState.strength = strength;
+          populateEditorial(nearest);
+
+          // Open radial iris on the manually tuned world
+          irisLayers.forEach((layer) => {
+            const lid = layer.getAttribute("data-world-id");
+            const img = layer.querySelector("img");
+            if (lid === nearest.id) {
+              layer.style.zIndex = "3";
+              layer.style.clipPath = "circle(72% at 50% 50%)";
+              if (img) img.style.transform = "scale(1.01)";
+            } else {
+              layer.style.zIndex = "1";
+              layer.style.clipPath = "circle(0% at 50% 50%)";
+            }
+          });
+
+          if (editorialBlock) {
+            editorialBlock.style.opacity = "1";
+            editorialBlock.style.transform = "translate3d(0, 0, 0)";
+          }
+          if (inVoyageBand) {
+            targetBg = nearest.bgHex;
+            targetAura = nearest.auraRgba;
+          }
+        } else {
+          // Continuous scroll-driven flight across the 6 primary worlds
+          const stageFloat = pVoyage * 5; // 0..5
+          const baseIdx = Math.min(4, Math.floor(stageFloat));
+          const nextIdx = baseIdx + 1;
+          const frac = stageFloat - baseIdx;
+
+          const wA = PRIMARY_WORLDS[baseIdx];
+          const wB = PRIMARY_WORLDS[nextIdx];
+          const irisProgress = smoothstep(0.14, 0.86, frac);
+
+          appState.freq = lerp(wA.freq, wB.freq, irisProgress);
+          const activeWorld = frac < 0.5 ? wA : wB;
+          appState.activeWorld = activeWorld;
+          // Subtle natural radio static valley between orbital bands, locking cleanly at each planet
+          const distFromCenter = Math.min(frac, 1 - frac) * 2; // 0 at planet, 1 at midpoint
+          appState.strength = 1 - 0.55 * Math.pow(distFromCenter, 1.4);
+
+          populateEditorial(activeWorld);
+
+          // Radial Iris clip-path + soft parallax scale on planet plates
+          irisLayers.forEach((layer) => {
+            const lid = layer.getAttribute("data-world-id");
+            const img = layer.querySelector("img");
+            if (lid === wA.id) {
+              layer.style.zIndex = "2";
+              layer.style.clipPath = "circle(72% at 50% 50%)";
+              if (img) {
+                const scA = 1.0 + irisProgress * 0.06;
+                img.style.transform = `scale(${scA.toFixed(4)}) translate3d(0, ${(-irisProgress * 10).toFixed(1)}px, 0)`;
+              }
+            } else if (lid === wB.id) {
+              layer.style.zIndex = "3";
+              const rad = irisProgress * 72;
+              layer.style.clipPath = `circle(${rad.toFixed(2)}% at 50% 50%)`;
+              if (img) {
+                const scB = 1.12 - irisProgress * 0.12;
+                img.style.transform = `scale(${scB.toFixed(4)}) translate3d(0, ${((1 - irisProgress) * 14).toFixed(1)}px, 0)`;
+              }
+            } else {
+              layer.style.zIndex = "1";
+              layer.style.clipPath = "circle(0% at 50% 50%)";
+            }
+          });
+
+          // Gentle literary breath across midpoint crossover
+          if (editorialBlock) {
+            const crossoverDip = 1 - 0.38 * Math.exp(-Math.pow((frac - 0.5) / 0.14, 2));
+            const driftY = frac < 0.5 ? -frac * 14 : (1 - frac) * 14;
+            editorialBlock.style.opacity = crossoverDip.toFixed(3);
+            editorialBlock.style.transform = `translate3d(0, ${driftY.toFixed(1)}px, 0)`;
+          }
+
+          if (astrolabeRing) {
+            const deg = pVoyage * 210 + t * 1.8;
+            astrolabeRing.style.transform = `rotate(${deg.toFixed(2)}deg)`;
+          }
+
+          if (inVoyageBand) {
+            const voyageWeight = smoothstep(vTop - vh * 0.4, vTop + vh * 0.1, scrollY) *
+              (1 - smoothstep(vTop + vSpan - vh * 0.1, vTop + vSpan + vh * 0.5, scrollY));
+            const mixedBg = [
+              lerp(wA.bgHex[0], wB.bgHex[0], irisProgress),
+              lerp(wA.bgHex[1], wB.bgHex[1], irisProgress),
+              lerp(wA.bgHex[2], wB.bgHex[2], irisProgress)
+            ];
+            const mixedAura = [
+              lerp(wA.auraRgba[0], wB.auraRgba[0], irisProgress),
+              lerp(wA.auraRgba[1], wB.auraRgba[1], irisProgress),
+              lerp(wA.auraRgba[2], wB.auraRgba[2], irisProgress),
+              lerp(wA.auraRgba[3], wB.auraRgba[3], irisProgress)
+            ];
+            targetBg = [
+              lerp(17, mixedBg[0], voyageWeight),
+              lerp(14, mixedBg[1], voyageWeight),
+              lerp(12, mixedBg[2], voyageWeight)
+            ];
+            targetAura = [
+              lerp(168, mixedAura[0], voyageWeight),
+              lerp(112, mixedAura[1], voyageWeight),
+              lerp(62, mixedAura[2], voyageWeight),
+              lerp(0.15, mixedAura[3], voyageWeight)
+            ];
+          }
+        }
+
+        // Update Brass Arc Needle, Active Tick, Corner Index & Audio Mix
+        const needlePt = arcPointForRatio(freqToRatio(appState.freq));
+        if (arcNeedleGroup) {
+          arcNeedleGroup.setAttribute(
+            "transform",
+            `translate(${needlePt.x.toFixed(1)}, ${needlePt.y.toFixed(1)}) rotate(${needlePt.angleDeg.toFixed(1)})`
+          );
+        }
+
+        const activeId = appState.activeWorld ? appState.activeWorld.id : null;
+        arcTickGroups.forEach((g) => {
+          g.classList.toggle("is-active", g.getAttribute("data-world-id") === activeId);
+        });
+
+        if (freqReadoutInline && appState.activeWorld) {
+          freqReadoutInline.textContent = `${appState.freq.toFixed(1)} kHz · ${appState.activeWorld.code}`;
+        }
+
+        if (cornerChapterBtn && appState.activeWorld) {
+          const w = appState.activeWorld;
+          cornerChapterBtn.textContent = w.hidden
+            ? `秘境 · ${w.code}`
+            : `0${w.index + 1} / 06 · 调频`;
+        }
+
+        synth.setMix(appState.activeWorld, appState.strength, appState.chorusMode);
+      }
+
+      // Smoothly lerp CSS custom properties for seamless ambient room transitions
+      for (let c = 0; c < 3; c++) {
+        appState.bgCurr[c] += (targetBg[c] - appState.bgCurr[c]) * 0.09;
+        appState.auraCurr[c] += (targetAura[c] - appState.auraCurr[c]) * 0.09;
+      }
+      appState.auraCurr[3] += (targetAura[3] - appState.auraCurr[3]) * 0.09;
+
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty(
+        "--bg",
+        `rgb(${Math.round(appState.bgCurr[0])}, ${Math.round(appState.bgCurr[1])}, ${Math.round(appState.bgCurr[2])})`
+      );
+      rootStyle.setProperty(
+        "--aura",
+        `rgba(${Math.round(appState.auraCurr[0])}, ${Math.round(appState.auraCurr[1])}, ${Math.round(appState.auraCurr[2])}, ${appState.auraCurr[3].toFixed(3)})`
+      );
+
+      drawSineThread(t);
       requestAnimationFrame(frame);
     }
 
+    populateEditorial(WORLDS[0]);
     requestAnimationFrame(frame);
   }
 
   /* =========================================================================
-     5. Interactive Solar System Orrery & Radio Tuner Controller
+     7. Slide-Over Trilogy Drawer
      ========================================================================= */
-  function initRadioConsole() {
-    const orreryCanvas = document.getElementById("orrery-canvas");
-    const scopeCanvas = document.getElementById("scope-canvas");
-    const freqSlider = document.getElementById("freq-slider");
-    const freqValueEl = document.getElementById("freq-value");
-    const lockBadgeEl = document.getElementById("lock-badge");
-    const statusBeaconEl = document.getElementById("status-beacon");
-    const signalPctEl = document.getElementById("signal-pct");
-    const signalBarEl = document.getElementById("signal-bar-fill");
-    const snrEl = document.getElementById("snr-value");
-    const orreryHudEl = document.getElementById("orrery-hud");
-    const dialEl = document.getElementById("rotary-dial");
-    const dialNeedleEl = document.getElementById("dial-needle");
-    const audioBtn = document.getElementById("audio-toggle");
-    const headlightBtn = document.getElementById("headlight-toggle");
-    const chorusBtn = document.getElementById("chorus-toggle");
-    const chorusBanner = document.getElementById("chorus-banner");
-    const secretPresets = document.getElementById("secret-presets");
-    const presetButtons = Array.from(document.querySelectorAll(".preset-btn[data-planet-id]"));
-    const collectionCountEl = document.getElementById("collection-count");
-    const collectionPips = Array.from(document.querySelectorAll(".collection-pip[data-pip-id]"));
+  const drawer = document.getElementById("trilogy-drawer");
+  const drawerBackdrop = document.getElementById("drawer-backdrop");
+  const openDrawerBtn = document.getElementById("open-drawer-btn");
+  const closeDrawerBtn = document.getElementById("close-drawer-btn");
 
-    // Lore card elements
-    const loreImg = document.getElementById("lore-img");
-    const loreMediaToggle = document.getElementById("lore-media-toggle");
-    const loreCode = document.getElementById("lore-code");
-    const loreTitle = document.getElementById("lore-title");
-    const loreInk = document.getElementById("lore-ink");
-    const loreQuote = document.getElementById("lore-quote");
-    const loreSummary = document.getElementById("lore-summary");
-    const loreStats = document.getElementById("lore-stats");
-    const loreWarning = document.getElementById("lore-warning");
+  function openDrawer() {
+    if (!drawer || !drawerBackdrop) return;
+    drawer.classList.add("is-open");
+    drawerBackdrop.classList.add("is-open");
+    drawer.setAttribute("aria-hidden", "false");
+  }
 
-    const synth = new B612RadioSynth();
+  function closeDrawer() {
+    if (!drawer || !drawerBackdrop) return;
+    drawer.classList.remove("is-open");
+    drawerBackdrop.classList.remove("is-open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
 
-    const state = {
-      freq: 420.0,         // Start locked onto B-612 Rose!
-      targetFreq: 420.0,
-      lockedPlanet: PLANETS[1],
-      strength: 1.0,
-      headlights: false,
-      chorusMode: false,
-      mediaView: "render", // "render" | "capture"
-      discovered: new Set(["planet_rose"]),
-      simTime: 0,
-      planetScreenPos: {},
-      shipPos: { x: 0, y: 0 }
-    };
-
-    initSkyCanvas(state);
-
-    function evaluateTuning(freq) {
-      let best = null;
-      let bestDist = Infinity;
-      for (let i = 0; i < PLANETS.length; i++) {
-        const p = PLANETS[i];
-        const dist = Math.abs(freq - p.freq);
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = p;
-        }
+  function initDrawer() {
+    if (openDrawerBtn) openDrawerBtn.addEventListener("click", openDrawer);
+    if (closeDrawerBtn) closeDrawerBtn.addEventListener("click", closeDrawer);
+    if (drawerBackdrop) drawerBackdrop.addEventListener("click", closeDrawer);
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && drawer && drawer.classList.contains("is-open")) {
+        closeDrawer();
       }
-      if (!best || bestDist > LOCK_WINDOW) {
-        return { planet: null, strength: 0, locked: false };
-      }
-      const norm = 1 - bestDist / LOCK_WINDOW;
-      const strength = Math.pow(norm, 1.35);
-      return {
-        planet: best,
-        strength,
-        locked: bestDist <= SNAP_LOCK
-      };
-    }
-
-    function updateCollectionUI() {
-      const count = PRIMARY_PLANETS.filter((p) => state.discovered.has(p.id)).length;
-      if (collectionCountEl) {
-        collectionCountEl.textContent = `${count} / 6`;
-      }
-      collectionPips.forEach((pip) => {
-        const id = pip.getAttribute("data-pip-id");
-        const p = PLANETS.find((item) => item.id === id);
-        if (state.discovered.has(id) && p) {
-          pip.classList.add("is-found");
-          pip.style.background = p.color;
-          pip.style.color = p.color;
-        }
-      });
-      if (count === PRIMARY_PLANETS.length && !state.chorusMode && chorusBanner) {
-        chorusBanner.classList.add("is-visible");
-      }
-    }
-
-    function renderLoreCard(planet, locked) {
-      if (!planet || !locked) {
-        document.documentElement.style.setProperty("--accent-active", "#7dd8eb");
-        loreCode.textContent = "DEEP SPACE BAND · SEARCHING";
-        loreTitle.textContent = "星际底噪 · 等待锁定星辰频率";
-        loreInk.innerHTML = buildPostcardSVG(-1, "#7dd8eb");
-        loreQuote.textContent = "转动黄铜调频旋钮、拖动频段滑杆，或在左侧星图仪上点击任意公转星球以捕获它的空间乐声。";
-        loreSummary.textContent = "六颗主星分布于 310–880 kHz 轨道频段；开启「飞船大灯」可进一步扫描日冕极近轨与外星本影隐藏信号。";
-        loreStats.innerHTML = `<span class="lore-chip">BAND 170–1000 kHz</span><span class="lore-chip">90 BPM · 16s LOOP</span><span class="lore-chip">C MAJOR / F LYDIAN</span>`;
-        loreWarning.hidden = true;
-        return;
-      }
-
-      document.documentElement.style.setProperty("--accent-active", planet.color);
-      loreCode.textContent = `${planet.code} · ${planet.freq.toFixed(1)} kHz · ${planet.instrument}`;
-      loreTitle.textContent = `${planet.name} · 【${planet.signal}】`;
-      loreInk.innerHTML = buildPostcardSVG(planet.index, planet.color);
-      loreQuote.textContent = `“${planet.note}”`;
-      loreSummary.textContent = planet.summary;
-
-      const src = state.mediaView === "capture" ? planet.captureImg : planet.renderImg;
-      if (loreImg && loreImg.getAttribute("src") !== src) {
-        loreImg.setAttribute("src", src);
-        loreImg.setAttribute("alt", `${planet.name} — ${planet.landmark}`);
-      }
-      if (loreMediaToggle) {
-        loreMediaToggle.textContent = state.mediaView === "capture" ? "切换星球全景" : "切换实机抓帧";
-      }
-
-      loreStats.innerHTML = [
-        `轨道 ${planet.orbit} m`,
-        `半径 R ${planet.radius} m`,
-        `重力 ${planet.gravity}`,
-        `公转 ${planet.period}s`,
-        `地标 · ${planet.landmark}`
-      ].map((s) => `<span class="lore-chip">${s}</span>`).join("");
-
-      if (planet.warning) {
-        loreWarning.textContent = planet.warning;
-        loreWarning.hidden = false;
-      } else {
-        loreWarning.hidden = true;
-      }
-    }
-
-    function applyFrequency(freq, fromUserDrag = false) {
-      const clamped = Math.max(FREQ_MIN, Math.min(FREQ_MAX, freq));
-      state.freq = clamped;
-      if (fromUserDrag) state.targetFreq = clamped;
-
-      const { planet, strength, locked } = evaluateTuning(clamped);
-      const prevId = state.lockedPlanet ? state.lockedPlanet.id : null;
-      state.lockedPlanet = locked ? planet : null;
-      state.strength = strength;
-
-      if (locked && planet && !state.discovered.has(planet.id)) {
-        state.discovered.add(planet.id);
-        updateCollectionUI();
-      }
-
-      if (freqSlider && document.activeElement !== freqSlider) {
-        freqSlider.value = clamped.toFixed(1);
-      }
-      if (freqValueEl) {
-        freqValueEl.textContent = clamped.toFixed(1);
-      }
-      if (dialNeedleEl) {
-        const ratio = (clamped - FREQ_MIN) / (FREQ_MAX - FREQ_MIN);
-        const deg = -135 + ratio * 270;
-        dialNeedleEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
-      }
-
-      const pct = Math.round((state.chorusMode ? 1 : strength) * 100);
-      if (signalPctEl) signalPctEl.textContent = `${pct}%`;
-      if (signalBarEl) signalBarEl.style.width = `${pct}%`;
-      if (snrEl) {
-        const snr = state.chorusMode ? "+28.4 dB · 6/6 SYNC" : (locked ? `+${(14 + strength * 12).toFixed(1)} dB` : `${(-12 + strength * 18).toFixed(1)} dB`);
-        snrEl.textContent = `SNR ${snr}`;
-      }
-
-      if (lockBadgeEl) {
-        if (state.chorusMode) {
-          lockBadgeEl.textContent = "FINALE · 六星合鸣 90 BPM";
-          lockBadgeEl.classList.add("is-locked");
-        } else if (locked && planet) {
-          lockBadgeEl.textContent = `LOCKED · ${planet.code} ${planet.signal}`;
-          lockBadgeEl.classList.add("is-locked");
-        } else if (planet && strength > 0.2) {
-          lockBadgeEl.textContent = `ACQUIRING · ${planet.code}`;
-          lockBadgeEl.classList.remove("is-locked");
-        } else {
-          lockBadgeEl.textContent = "SCANNING · 深空频段";
-          lockBadgeEl.classList.remove("is-locked");
-        }
-      }
-
-      if (statusBeaconEl) {
-        statusBeaconEl.classList.toggle("is-locked", Boolean(locked && !state.chorusMode));
-        statusBeaconEl.classList.toggle("is-chorus", state.chorusMode);
-      }
-
-      if (orreryHudEl) {
-        if (state.chorusMode) {
-          orreryHudEl.textContent = "SYMPHONY: 6/6 PHASE-LOCKED | 90 BPM | RING SURROUND";
-        } else if (locked && planet) {
-          orreryHudEl.textContent = `LOCK: ${planet.code} | ORBIT ${planet.orbit}m | R ${planet.radius}m`;
-        } else {
-          orreryHudEl.textContent = `BAND ${clamped.toFixed(1)} kHz | FREE DRIFT 6DoF`;
-        }
-      }
-
-      presetButtons.forEach((btn) => {
-        const id = btn.getAttribute("data-planet-id");
-        btn.classList.toggle("is-active", Boolean(locked && planet && planet.id === id));
-      });
-
-      const nextId = state.lockedPlanet ? state.lockedPlanet.id : null;
-      if (prevId !== nextId || !loreTitle.dataset.init) {
-        loreTitle.dataset.init = "1";
-        renderLoreCard(planet, locked);
-      }
-
-      synth.setMix(planet, strength, state.chorusMode);
-    }
-
-    function tuneToPlanet(planetId, scrollIntoView = false) {
-      const planet = PLANETS.find((p) => p.id === planetId);
-      if (!planet) return;
-      if (planet.hidden && !state.headlights) {
-        setHeadlights(true);
-      }
-      state.targetFreq = planet.freq;
-      if (scrollIntoView) {
-        const section = document.getElementById("radio-tuner");
-        if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }
-
-    function setHeadlights(on) {
-      state.headlights = on;
-      if (headlightBtn) {
-        headlightBtn.classList.toggle("is-on", on);
-        headlightBtn.setAttribute("aria-pressed", String(on));
-        headlightBtn.textContent = on ? "✦ 飞船大灯：已开启（隐藏星可见）" : "✧ 开启飞船大灯 · 探测隐藏频段";
-      }
-      if (secretPresets) {
-        secretPresets.classList.toggle("is-revealed", on);
-      }
-    }
-
-    function setChorusMode(on) {
-      state.chorusMode = on;
-      if (chorusBtn) {
-        chorusBtn.classList.toggle("is-on", on);
-        chorusBtn.setAttribute("aria-pressed", String(on));
-        chorusBtn.textContent = on ? "♫ 停止星海合鸣" : "♫ 触发 6/6 星海合鸣";
-      }
-      if (chorusBanner) {
-        chorusBanner.classList.toggle("is-visible", on);
-      }
-      if (on) {
-        PRIMARY_PLANETS.forEach((p) => state.discovered.add(p.id));
-        updateCollectionUI();
-      }
-      applyFrequency(state.freq, false);
-    }
-
-    // Bind controls
-    if (freqSlider) {
-      freqSlider.addEventListener("input", (e) => {
-        applyFrequency(parseFloat(e.target.value), true);
-      });
-    }
-
-    if (dialEl) {
-      let dragging = false;
-      let startX = 0;
-      let startY = 0;
-      let startFreq = state.freq;
-
-      dialEl.addEventListener("pointerdown", (e) => {
-        dragging = true;
-        startX = e.clientX;
-        startY = e.clientY;
-        startFreq = state.freq;
-        dialEl.setPointerCapture(e.pointerId);
-      });
-
-      dialEl.addEventListener("pointermove", (e) => {
-        if (!dragging) return;
-        const delta = (e.clientX - startX) - (e.clientY - startY) * 0.85;
-        applyFrequency(startFreq + delta * 1.65, true);
-      });
-
-      const endDrag = () => { dragging = false; };
-      dialEl.addEventListener("pointerup", endDrag);
-      dialEl.addEventListener("pointercancel", endDrag);
-    }
-
-    presetButtons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        tuneToPlanet(btn.getAttribute("data-planet-id"), false);
-      });
     });
-
-    document.querySelectorAll("[data-tune-planet]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        tuneToPlanet(btn.getAttribute("data-tune-planet"), true);
-      });
-    });
-
-    if (loreMediaToggle) {
-      loreMediaToggle.addEventListener("click", () => {
-        state.mediaView = state.mediaView === "render" ? "capture" : "render";
-        if (state.lockedPlanet) renderLoreCard(state.lockedPlanet, true);
-      });
-    }
-
-    if (audioBtn) {
-      audioBtn.addEventListener("click", () => {
-        const active = synth.toggle();
-        audioBtn.classList.toggle("is-on", active);
-        audioBtn.setAttribute("aria-pressed", String(active));
-        audioBtn.textContent = active ? "🔊 声波监听中 · 90 BPM" : "🔇 开启声波监听 · 90 BPM 合成器";
-        if (active) {
-          synth.setMix(state.lockedPlanet, state.strength, state.chorusMode);
-        }
-      });
-    }
-
-    if (headlightBtn) {
-      headlightBtn.addEventListener("click", () => setHeadlights(!state.headlights));
-    }
-
-    if (chorusBtn) {
-      chorusBtn.addEventListener("click", () => setChorusMode(!state.chorusMode));
-    }
-
-    // Click on Orrery Canvas to tune planet directly
-    if (orreryCanvas) {
-      orreryCanvas.addEventListener("click", (e) => {
-        const rect = orreryCanvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        let hit = null;
-        let bestD = 30;
-        Object.entries(state.planetScreenPos).forEach(([id, pos]) => {
-          const d = Math.hypot(x - pos.x, y - pos.y);
-          if (d < bestD) {
-            bestD = d;
-            hit = id;
-          }
-        });
-        if (hit) tuneToPlanet(hit, false);
-      });
-    }
-
-    // Render Loop: Orrery Star Chart + Live Oscilloscope + Smooth Dial Glide
-    const orreryCtx = orreryCanvas ? orreryCanvas.getContext("2d") : null;
-    const scopeCtx = scopeCanvas ? scopeCanvas.getContext("2d") : null;
-    let lastTs = 0;
-
-    function drawOrrery(t) {
-      if (!orreryCanvas || !orreryCtx) return;
-      const rect = orreryCanvas.getBoundingClientRect();
-      const w = rect.width;
-      const h = rect.height;
-      if (w < 10 || h < 10) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (orreryCanvas.width !== Math.floor(w * dpr) || orreryCanvas.height !== Math.floor(h * dpr)) {
-        orreryCanvas.width = Math.floor(w * dpr);
-        orreryCanvas.height = Math.floor(h * dpr);
-      }
-      orreryCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      orreryCtx.clearRect(0, 0, w, h);
-
-      const cx = w * 0.5;
-      const cy = h * 0.5;
-      const maxR = Math.min(w, h) * 0.445;
-
-      // Astrolabe degree reticle rings & crosshairs
-      orreryCtx.save();
-      orreryCtx.strokeStyle = "rgba(232, 184, 125, 0.09)";
-      orreryCtx.lineWidth = 1;
-      orreryCtx.beginPath();
-      orreryCtx.moveTo(cx - maxR - 8, cy);
-      orreryCtx.lineTo(cx + maxR + 8, cy);
-      orreryCtx.moveTo(cx, cy - maxR - 8);
-      orreryCtx.lineTo(cx, cy + maxR + 8);
-      orreryCtx.stroke();
-
-      // Outer brass degree ring
-      orreryCtx.strokeStyle = "rgba(232, 184, 125, 0.22)";
-      orreryCtx.beginPath();
-      orreryCtx.arc(cx, cy, maxR + 4, 0, Math.PI * 2);
-      orreryCtx.stroke();
-
-      for (let deg = 0; deg < 360; deg += 15) {
-        const a = (deg * Math.PI) / 180;
-        const inner = maxR + (deg % 45 === 0 ? -4 : 0);
-        const outer = maxR + 4;
-        orreryCtx.beginPath();
-        orreryCtx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-        orreryCtx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
-        orreryCtx.stroke();
-      }
-      orreryCtx.restore();
-
-      const scaleOrbit = (orbitMeters) => {
-        // Non-linear astrolabe spacing so 178m..990m stays crisp and balanced
-        const minO = 140;
-        const maxO = 1020;
-        const norm = (orbitMeters - minO) / (maxO - minO);
-        return maxR * (0.19 + norm * 0.81);
-      };
-
-      // Blazing Center Sun + 3 Golden Corona Rings in Chorus mode
-      const sunGrad = orreryCtx.createRadialGradient(cx, cy, 2, cx, cy, maxR * 0.20);
-      sunGrad.addColorStop(0, "#fff4d1");
-      sunGrad.addColorStop(0.32, "#ffaa4c");
-      sunGrad.addColorStop(0.68, "rgba(255, 126, 48, 0.34)");
-      sunGrad.addColorStop(1, "rgba(255, 126, 48, 0)");
-      orreryCtx.fillStyle = sunGrad;
-      orreryCtx.beginPath();
-      orreryCtx.arc(cx, cy, maxR * 0.20, 0, Math.PI * 2);
-      orreryCtx.fill();
-
-      orreryCtx.fillStyle = "#ffe5a8";
-      orreryCtx.beginPath();
-      orreryCtx.arc(cx, cy, Math.max(8, maxR * 0.068), 0, Math.PI * 2);
-      orreryCtx.fill();
-
-      if (state.chorusMode) {
-        for (let k = 0; k < 3; k++) {
-          const pulseR = maxR * (0.14 + k * 0.055) + Math.sin(t * 2.4 + k) * 3;
-          orreryCtx.strokeStyle = `rgba(247, 216, 166, ${(0.55 - k * 0.14).toFixed(2)})`;
-          orreryCtx.lineWidth = 1.4;
-          orreryCtx.beginPath();
-          orreryCtx.arc(cx, cy, pulseR, 0, Math.PI * 2);
-          orreryCtx.stroke();
-        }
-      }
-
-      // Compute & draw planets
-      const simSpeed = 5.5; // gentle visible orbital motion preserving true relative periods
-      state.planetScreenPos = {};
-      let lockedPos = null;
-
-      PLANETS.forEach((p) => {
-        const isLocked = state.lockedPlanet && state.lockedPlanet.id === p.id;
-        const visible = !p.hidden || state.headlights || isLocked;
-        const rOrbit = scaleOrbit(p.orbit);
-
-        if (visible) {
-          orreryCtx.save();
-          orreryCtx.strokeStyle = isLocked
-            ? p.color
-            : (p.hidden ? "rgba(147, 201, 255, 0.22)" : "rgba(232, 184, 125, 0.17)");
-          orreryCtx.lineWidth = isLocked ? 1.4 : 0.9;
-          if (p.hidden) orreryCtx.setLineDash([4, 4]);
-          orreryCtx.beginPath();
-          orreryCtx.arc(cx, cy, rOrbit, 0, Math.PI * 2);
-          orreryCtx.stroke();
-          orreryCtx.restore();
-        }
-
-        const omega = (Math.PI * 2) / p.period;
-        const angle = p.phase + t * simSpeed * omega - Math.PI / 2;
-        const px = cx + Math.cos(angle) * rOrbit;
-        const py = cy + Math.sin(angle) * rOrbit;
-
-        if (!visible) return;
-
-        state.planetScreenPos[p.id] = { x: px, y: py };
-
-        // Umbra cone behind RIDGE-06 when headlights active
-        if (p.id === "planet_ridge" && state.headlights) {
-          orreryCtx.save();
-          const dirX = Math.cos(angle);
-          const dirY = Math.sin(angle);
-          const grad = orreryCtx.createLinearGradient(px, py, px + dirX * 52, py + dirY * 52);
-          grad.addColorStop(0, "rgba(147, 201, 255, 0.22)");
-          grad.addColorStop(1, "rgba(147, 201, 255, 0)");
-          orreryCtx.strokeStyle = grad;
-          orreryCtx.lineWidth = 10;
-          orreryCtx.beginPath();
-          orreryCtx.moveTo(px, py);
-          orreryCtx.lineTo(px + dirX * 48, py + dirY * 48);
-          orreryCtx.stroke();
-          orreryCtx.restore();
-        }
-
-        // Expanding golden radio wave ripples when locked or in chorus mode
-        if (isLocked || (state.chorusMode && !p.hidden)) {
-          for (let wv = 0; wv < 2; wv++) {
-            const phase = ((t * 0.9 + wv * 0.5) % 1);
-            const rr = 8 + phase * 24;
-            orreryCtx.strokeStyle = p.color;
-            orreryCtx.globalAlpha = (1 - phase) * 0.65;
-            orreryCtx.lineWidth = 1.2;
-            orreryCtx.beginPath();
-            orreryCtx.arc(px, py, rr, 0, Math.PI * 2);
-            orreryCtx.stroke();
-          }
-          orreryCtx.globalAlpha = 1;
-        }
-
-        // Planet node
-        const dotR = p.hidden ? 4.4 : (4.8 + (p.radius / 55) * 3.8);
-        orreryCtx.fillStyle = p.color;
-        orreryCtx.shadowColor = p.color;
-        orreryCtx.shadowBlur = isLocked ? 14 : 6;
-        orreryCtx.beginPath();
-        orreryCtx.arc(px, py, dotR, 0, Math.PI * 2);
-        orreryCtx.fill();
-        orreryCtx.shadowBlur = 0;
-
-        // Ring ornament for RING-04
-        if (p.id === "planet_ring") {
-          orreryCtx.strokeStyle = "rgba(255, 222, 163, 0.75)";
-          orreryCtx.lineWidth = 1.2;
-          orreryCtx.beginPath();
-          orreryCtx.ellipse(px, py, dotR * 1.9, dotR * 0.72, -0.35, 0, Math.PI * 2);
-          orreryCtx.stroke();
-        }
-
-        // Cyan lock reticle around locked planet
-        if (isLocked) {
-          lockedPos = { x: px, y: py, planet: p };
-          orreryCtx.strokeStyle = "#7dd8eb";
-          orreryCtx.lineWidth = 1.5;
-          const lr = dotR + 8;
-          for (let q = 0; q < 4; q++) {
-            const a0 = q * (Math.PI / 2) + 0.28 + t * 0.4;
-            orreryCtx.beginPath();
-            orreryCtx.arc(px, py, lr, a0, a0 + Math.PI / 2 - 0.56);
-            orreryCtx.stroke();
-          }
-        }
-
-        // Code label
-        orreryCtx.fillStyle = isLocked ? "#ffffff" : "rgba(232, 224, 210, 0.72)";
-        orreryCtx.font = `${isLocked ? "600 " : ""}10px "SF Mono", ui-monospace, monospace`;
-        orreryCtx.fillText(p.code, px + dotR + 6, py + 3);
-      });
-
-      // Bubble Ship "The Desert" marker smoothly tracking near locked planet or SAHARA
-      const anchor = lockedPos || state.planetScreenPos.planet_home || { x: cx + 60, y: cy };
-      const goalX = anchor.x - 16 * Math.cos(t * 0.9);
-      const goalY = anchor.y - 16 * Math.sin(t * 0.9);
-      if (state.shipPos.x === 0 && state.shipPos.y === 0) {
-        state.shipPos.x = goalX;
-        state.shipPos.y = goalY;
-      } else {
-        state.shipPos.x += (goalX - state.shipPos.x) * 0.055;
-        state.shipPos.y += (goalY - state.shipPos.y) * 0.055;
-      }
-
-      // Draw trajectory line from ship to locked target
-      if (lockedPos) {
-        orreryCtx.save();
-        orreryCtx.strokeStyle = "rgba(125, 216, 235, 0.35)";
-        orreryCtx.setLineDash([3, 4]);
-        orreryCtx.beginPath();
-        orreryCtx.moveTo(state.shipPos.x, state.shipPos.y);
-        orreryCtx.lineTo(lockedPos.x, lockedPos.y);
-        orreryCtx.stroke();
-        orreryCtx.restore();
-      }
-
-      // Ship diamond icon
-      orreryCtx.save();
-      orreryCtx.translate(state.shipPos.x, state.shipPos.y);
-      orreryCtx.fillStyle = "#ffffff";
-      orreryCtx.strokeStyle = "#7dd8eb";
-      orreryCtx.lineWidth = 1.3;
-      orreryCtx.beginPath();
-      orreryCtx.moveTo(0, -5);
-      orreryCtx.lineTo(4, 0);
-      orreryCtx.lineTo(0, 5);
-      orreryCtx.lineTo(-4, 0);
-      orreryCtx.closePath();
-      orreryCtx.fill();
-      orreryCtx.stroke();
-      orreryCtx.restore();
-    }
-
-    function drawScope(t) {
-      if (!scopeCanvas || !scopeCtx) return;
-      const rect = scopeCanvas.getBoundingClientRect();
-      const w = rect.width;
-      const h = rect.height;
-      if (w < 10 || h < 10) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (scopeCanvas.width !== Math.floor(w * dpr) || scopeCanvas.height !== Math.floor(h * dpr)) {
-        scopeCanvas.width = Math.floor(w * dpr);
-        scopeCanvas.height = Math.floor(h * dpr);
-      }
-      scopeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      scopeCtx.clearRect(0, 0, w, h);
-
-      // Subtle oscilloscope grid
-      scopeCtx.strokeStyle = "rgba(232, 184, 125, 0.08)";
-      scopeCtx.lineWidth = 1;
-      for (let gx = 1; gx < 8; gx++) {
-        const x = (w / 8) * gx;
-        scopeCtx.beginPath();
-        scopeCtx.moveTo(x, 0);
-        scopeCtx.lineTo(x, h);
-        scopeCtx.stroke();
-      }
-      scopeCtx.beginPath();
-      scopeCtx.moveTo(0, h * 0.5);
-      scopeCtx.lineTo(w, h * 0.5);
-      scopeCtx.stroke();
-
-      const midY = h * 0.5;
-      const beatPulse = 0.85 + 0.15 * Math.sin(t * Math.PI * 3); // 90 BPM = 1.5 Hz
-
-      if (state.chorusMode) {
-        // 6-voice golden polyphonic chorus wave
-        PRIMARY_PLANETS.forEach((p, idx) => {
-          scopeCtx.beginPath();
-          scopeCtx.strokeStyle = p.color;
-          scopeCtx.globalAlpha = 0.62;
-          scopeCtx.lineWidth = 1.5;
-          for (let x = 0; x <= w; x += 3) {
-            const nx = x / w;
-            const env = Math.sin(nx * Math.PI);
-            const y = midY +
-              Math.sin(nx * Math.PI * (4 + idx * 1.4) + t * (2.2 + idx * 0.45)) *
-              (h * 0.24) * env * beatPulse;
-            if (x === 0) scopeCtx.moveTo(x, y);
-            else scopeCtx.lineTo(x, y);
-          }
-          scopeCtx.stroke();
-        });
-        scopeCtx.globalAlpha = 1;
-        return;
-      }
-
-      const strength = state.strength;
-      const planet = state.lockedPlanet;
-      const noiseAmt = (1 - strength) * (h * 0.24);
-      const color = planet ? planet.color : "#7dd8eb";
-      const harmonics = planet ? planet.harmonics : [1, 2.3];
-      const spd = planet ? planet.waveSpeed : 1.5;
-
-      // Secondary ghost harmonic trace
-      scopeCtx.beginPath();
-      scopeCtx.strokeStyle = color;
-      scopeCtx.globalAlpha = 0.25;
-      scopeCtx.lineWidth = 1.2;
-      for (let x = 0; x <= w; x += 3) {
-        const nx = x / w;
-        const env = Math.sin(nx * Math.PI);
-        const y = midY + Math.sin(nx * Math.PI * 8 - t * spd * 2.1) * (h * 0.19) * strength * env;
-        if (x === 0) scopeCtx.moveTo(x, y);
-        else scopeCtx.lineTo(x, y);
-      }
-      scopeCtx.stroke();
-      scopeCtx.globalAlpha = 1;
-
-      // Primary glowing waveform
-      scopeCtx.beginPath();
-      scopeCtx.strokeStyle = color;
-      scopeCtx.shadowColor = color;
-      scopeCtx.shadowBlur = strength > 0.6 ? 12 : 4;
-      scopeCtx.lineWidth = 2.0;
-
-      for (let x = 0; x <= w; x += 2.5) {
-        const nx = x / w;
-        const env = Math.pow(Math.sin(nx * Math.PI), 0.75);
-        let harmonicSum = 0;
-        for (let k = 0; k < harmonics.length; k++) {
-          const mult = harmonics[k];
-          harmonicSum += Math.sin(nx * Math.PI * 5 * mult + t * spd * (1.8 + k * 0.7)) / (k + 1);
-        }
-        const jitter = (Math.sin(x * 0.73 + t * 37) * Math.cos(x * 0.29 - t * 23)) * noiseAmt;
-        const y = midY + harmonicSum * (h * 0.25) * strength * env * beatPulse + jitter * (0.4 + env * 0.6);
-        if (x === 0) scopeCtx.moveTo(x, y);
-        else scopeCtx.lineTo(x, y);
-      }
-      scopeCtx.stroke();
-      scopeCtx.shadowBlur = 0;
-    }
-
-    function tick(ts) {
-      if (!lastTs) lastTs = ts;
-      const dt = Math.min(0.05, (ts - lastTs) * 0.001);
-      lastTs = ts;
-      state.simTime += dt;
-
-      // Smooth dial glide when clicking presets / planets, snapping cleanly to exact target
-      const diff = state.targetFreq - state.freq;
-      if (Math.abs(diff) > 0.12) {
-        const next = state.freq + diff * Math.min(1, dt * 13);
-        applyFrequency(next, false);
-      } else if (Math.abs(diff) > 0.001) {
-        applyFrequency(state.targetFreq, false);
-      }
-
-      drawOrrery(state.simTime);
-      drawScope(state.simTime);
-      requestAnimationFrame(tick);
-    }
-
-    // Initialize default locked state on B-612 Rose
-    updateCollectionUI();
-    applyFrequency(420.0, false);
-    requestAnimationFrame(tick);
   }
 
   /* =========================================================================
-     6. Flight Manual Card Deck Tabs (Hand / Controller / Keyboard)
+     8. Bare-Hand Poetic Monograph Ledger Switcher
      ========================================================================= */
-  const MANUAL_DECKS = {
+  const LEDGERS = {
     hand: [
       {
-        badge: "LEFT HAND · 6DoF THRUST",
+        num: "01",
         title: "左手捏合 · 动态空中锚点",
-        trigger: "空中任意位置捏合 + 3D 拖动，松手惯性滑行",
-        detail: "捏合瞬间记录原点 anchorPos，上下前后左右位移映射为 6 向推进力，彻底告别遮挡视野的虚拟操纵杆。",
-        param: "DEADZONE 2.0 cm · FULL 12.0 cm · CURVE x^1.8"
+        gesture: "L’Ancre d’Air — 随处一捏即原点，松手即牛顿滑行",
+        body: "双手自然垂放于膝上或扶手旁，无需抬臂寻找任何虚拟推杆。左手任意位置捏合即刻锚定三维空间原点，轻轻拖动施加六向推进力；松开手指，飞船在无阻力真空里安静滑向群星。",
+        spec: "DEADZONE 2.0 CM · FULL TRAVEL 12.0 CM · CURVE X^1.8 · 120 HZ EULER"
       },
       {
-        badge: "LEFT FIST · MATCH VELOCITY",
-        title: "左手握拳 · 一键匹配速度",
-        trigger: "持续握紧左拳，反推火箭自动抵消相对速度",
-        detail: "进入星球轨道或准备降落时的救命手势：物理反推自动对齐目标天体公转速度，归零瞬间触发轻柔刹停反馈。",
-        param: "FIST < 5.5 cm · DWELL 0.08 s · a_max 22.0 m/s²"
+        num: "02",
+        title: "左手握拳 · 速度匹配悬停",
+        gesture: "Match Velocity — 反推火箭抹平星际相对速度",
+        body: "掠过高速公转的微缩星球时，只需持续握紧左拳，推进器便沿相对速度反方向全力制动，直至与目标天体同步悬停于璀璨日光之下。",
+        spec: "FIST < 5.5 CM · DWELL 0.08 S · A_MAX 22.0 M/S²"
       },
       {
-        badge: "RIGHT HAND · ATTITUDE + ROLL",
-        title: "右手捏合 · 俯仰偏航与拧腕滚转",
-        trigger: "平面拖动控制 Pitch / Yaw，同步拧转手腕控制 Roll",
-        detail: "利用指关节轴实时解算有符号手腕扭转角，单手完成完整三轴星际姿态调校；追踪丢失 > 0.20s 自动归零护航。",
-        param: "ROLL DEADZONE ±20° · FULL ±65° · STALE 0.20 s"
+        num: "03",
+        title: "右手捏合拧腕 · 三轴姿态与自动驾驶",
+        gesture: "Attitude & Autopilot — 俯仰、偏航与手腕滚转",
+        body: "右手捏合平面拖动调校机头俯仰与偏航，同步旋转手腕即可细腻控制机身滚转；望向星球轻捏一次锁定目标，0.4 秒内连捏两次开启「对齐—加速—反推」三阶段物理巡航。",
+        spec: "WRIST ROLL ±20°–65° · GAZE CONE 18° · SOLAR INTERCEPT VETO"
       },
       {
-        badge: "GAZE + PINCH · LOCK & AUTO",
-        title: "注视轻捏 · 锁定与三阶段自动驾驶",
-        trigger: "轻捏一次锁定目标；0.4s 内连捏两次启动自动驾驶",
-        detail: "自动驾驶全程由物理推进器驱动（姿态对齐 → 加速巡航 → 反推制动），随时手动捏合立即无痛接管。",
-        param: "LOCK CONE 18° · TAP < 0.28 s · STANDOFF +22 m"
-      },
-      {
-        badge: "LEFT PALM FLIP · MICRO MENU",
-        title: "翻起左掌 · 随身微菜单与折叠三窗",
-        trigger: "翻转左手面向双眼超过 0.25s 呼出掌心微菜单",
-        detail: "零常驻遮挡：按需一键开关降落辅助、飞船大灯、进出舱门，或展开 520×600 dp 原生 SpatialUI 三窗与信号画册。",
-        param: "PALM DOT > 0.72 · HOLD 0.25 s · +6 cm FLOAT"
-      },
-      {
-        badge: "SURFACE · SPHERICAL TELEPORT",
-        title: "星球地表 · 球面选点闪现与共鸣",
-        trigger: "右手捏住投射金色抛物线落点，松开瞬移并自动对齐法线",
-        detail: "踏上微缩星球后默认球面选点闪现 + 0.15s 舒适暗场，杜绝微型球体行走眩晕；可在设置切换 3.5 m/s 平滑漫步。",
-        param: "MAX RANGE 10.0 m · BLINK 0.15 s · COLLECT ≤ 3.6 m"
+        num: "04",
+        title: "翻掌微菜单与球面闪现漫步",
+        gesture: "La Paume & La Marche — 零常驻遮挡的空间界面",
+        body: "翻转左掌朝向双眼 0.25 秒，微菜单轻盈浮现于掌心上方 6 厘米，按需展开折叠三窗、脚下圆窗降落辅助或 MR 现实透视；踏上星球后右手捏住拉出金色弧线，松手闪现并自动贴合球面重力法线。",
+        spec: "PALM DOT > 0.72 · SPHERICAL TELEPORT ≤ 10 M · COMFORT BLINK 0.15 S"
       }
     ],
     controller: [
       {
-        badge: "LEFT STICK & TRIGGERS",
-        title: "6DoF 平移与垂直升降",
-        trigger: "左摇杆水平推进 · 右扳机上升 / 左扳机下降",
-        detail: "即插即用原生 PICO 双手柄映射，与裸手共享统一 UnifiedFlightInput 状态层，保持纯牛顿无阻力滑行手感。",
-        param: "UNIFIED 6DoF · MAX SPEED 160 m/s"
+        num: "01",
+        title: "左摇杆与双扳机 · 六自由度推进",
+        gesture: "Translation — 水平推进与垂直升降",
+        body: "左摇杆负责前后左右平移推力，右扳机点火上升、左扳机柔和缓降，与裸手手势共用同一套 UnifiedFlightInput 物理积分管线。",
+        spec: "MAX SPEED 160 M/S · ZERO ATMOSPHERIC DRAG"
       },
       {
-        badge: "RIGHT STICK & GRIP",
-        title: "三轴姿态与滚转切换",
-        trigger: "右摇杆俯仰偏航 · 短按握把切滚转 / 长按临时滚转",
-        detail: "短按握把（< 0.35s）锁定横轴滚转模式，长按（≥ 0.35s）松手即复原；左右握把均可组合功能快捷键。",
-        param: "TURN RATE 1.1 rad/s · DAMPING 0.90/frame"
+        num: "02",
+        title: "右摇杆与侧握把 · 姿态与滚转切换",
+        gesture: "Rotation — 短按切滚转，长按临时横滚",
+        body: "右摇杆控制俯仰与偏航；短按任意握把（< 0.35s）切换横轴滚转模式，长按（≥ 0.35s）实现松手即复原的灵巧侧倾。",
+        spec: "TURN RATE 1.1 RAD/S · ANGULAR DAMPING 0.90"
       },
       {
-        badge: "MATCH & AUTOPILOT",
-        title: "目标锁定、匹配速度与自动驾驶",
-        trigger: "握把+右摇杆按下锁定 · 按住右 A 匹配速度 · 右摇杆按下自动驾驶",
-        detail: "飞行中望向星球即可锁定，极细青色锁环实时提示径向速度与切向漂移箭头，按住右 A 瞬间稳稳悬停。",
-        param: "BRAKE MARGIN 0.75 · SOLAR VETO ACTIVE"
+        num: "03",
+        title: "锁定、匹配速度与三阶段巡航",
+        gesture: "Guidance — 握把+右摇杆锁定 · 右 A 匹配 · 右摇杆巡航",
+        body: "按住右 A 键持续抵消相对速度；按下右摇杆交由三阶段物理自动驾驶接管，推拉任意摇杆即可瞬间无痛重掌舵权。",
+        spec: "STANDOFF +22 M · BRAKE RESERVE 0.75"
       },
       {
-        badge: "LANDING & BOARDING",
-        title: "进出舱与脚下圆窗降落模式",
-        trigger: "左 X 登船/下船或飞行中开启降落辅助",
-        detail: "开启降落辅助不切视角，自动对齐星球重力法线并点亮脚下透明圆形观察窗，稳稳将四组减震滑橇落在微缩地表。",
-        param: "SAFE TOUCHDOWN ≤ 7.5 m/s · 4 SKID RIG"
-      },
-      {
-        badge: "SYSTEM PANEL & HEADLIGHTS",
-        title: "按需展开三窗与座舱大灯",
-        trigger: "按下左摇杆展开/收起系统三窗 · 握把+左摇杆按下切换大灯",
-        detail: "左窗控制 MR 透视与辅助开关，中窗检视姿态仪表，右窗切换声波雷达、信号画册与探索设置。",
-        param: "WINDOW 520×600 dp · SUBWINDOW ±360 dp"
-      },
-      {
-        badge: "ON-FOOT LOCOMOTION",
-        title: "微缩星球漫步与低重力跳跃",
-        trigger: "左摇杆前推松开选点闪现 · 平滑模式下右扳机跳跃",
-        detail: "在 0.25g 的点灯人星与 1.0g 的撒哈拉母星之间体验截然不同的抛物线跃起滞空，靠近地标自动收录信号。",
-        param: "WALK 3.5 m/s · SNAP 30° / SMOOTH"
+        num: "04",
+        title: "脚下透明圆窗着陆与低重力跳跃",
+        gesture: "Landing & Surface — 左 X 降落辅助 · 左摇杆按下展开三窗",
+        body: "飞行中按左 X 开启球面法线扶正与脚下观察窗，将四组油气减震滑橇稳稳落在微缩地表；下船后支持选点闪现或带低重力跳跃的平滑行走。",
+        spec: "SAFE TOUCHDOWN ≤ 7.5 M/S · 0.25G TO 1.0G"
       }
     ],
     keyboard: [
       {
-        badge: "EMULATOR · TRANSLATION",
-        title: "键盘六向推力与升空",
-        trigger: "W / A / S / D 水平推力 · E 上升 · Q 下降",
-        detail: "在 PICO OS 6 模拟器无头显环境下实现 100% 等效的 120 Hz 物理飞行体验，按住 E 即可从母星栈桥垂直离地。",
-        param: "120 Hz FIXED SUBSTEP · SEMI-IMPLICIT EULER"
+        num: "01",
+        title: "W A S D 与 E / Q · 模拟器六向推力",
+        gesture: "Emulator Thrusters — 无头显全物理飞行",
+        body: "在 PICO OS 6 模拟器中按住 E 即可从撒哈拉木栈桥垂直升空，W A S D 施加水平推力，松键后忠实保留深空牛顿漂移。",
+        spec: "1/120 S FIXED SUBSTEP · PICO_EMULATOR_6_3"
       },
       {
-        badge: "EMULATOR · ATTITUDE",
-        title: "方向键旋转与滚转模式",
-        trigger: "方向键 ↑↓←→ 俯仰偏航 · R 切换滚转横轴",
-        detail: "与头显姿态追踪自然叠加，方便开发调试与星际轨道微调。",
-        param: "HEAD POSE + KEYBOARD FUSION"
+        num: "02",
+        title: "方向键、Tab、P 与 Space · 导航全闭环",
+        gesture: "Navigation — Tab 锁定 · P 自动驾驶 · Space 匹配速度",
+        body: "方向键控制姿态，R 切换滚转；近地 35 米内且相对速度低于 5 m/s 时按 H 即可发射星辰共鸣光束采集信号。",
+        spec: "H RESONANCE COLLECT · N STAR-SEA FINALE"
       },
       {
-        badge: "EMULATOR · GUIDANCE",
-        title: "锁定、自动驾驶与匹配速度",
-        trigger: "Tab 锁定/解锁 · P 启停自动驾驶 · 按住 Space 匹配速度",
-        detail: "完美复现三阶段物理巡航与反推制动，进入近地 35 m 且相对速度 < 5 m/s 时也可按 H 发射共鸣采集光束。",
-        param: "H RESONANCE BEAM · N FINALE SYMPHONY"
+        num: "03",
+        title: "F 牵引光束进出舱与 L 降落辅助",
+        gesture: "Boarding & Touchdown — 保持全程第一人称",
+        body: "按 F 经船底牵引光束升入座舱或开舱落回地表；接近星球按 L 自动水平扶正，透过脚下圆窗按 Q 缓降触地。",
+        spec: "BOARD 1.60 S · DISEMBARK 1.55 S"
       },
       {
-        badge: "EMULATOR · HATCH & LAND",
-        title: "牵引光束登船与降落辅助",
-        trigger: "F / Enter 登船与下船（G 亦可下船） · L 降落辅助模式",
-        detail: "从栈桥走进光束或按 F 经 1.6s 顺滑升入座舱，降落停稳后再按 F 打开底舱门落出船外。",
-        param: "BOARD 1.60 s · DISEMBARK 1.55 s"
-      },
-      {
-        badge: "EMULATOR · WINDOWS & MR",
-        title: "系统三窗、画册与 MR 透视",
-        trigger: "M 展开三窗 · O 直达信号画册 · Y 切换 MR 透视 · C 开关大灯",
-        detail: "按 X 可随时安全返回撒哈拉母星木栈桥泊位，且完整保留已收集的信号画册进度。",
-        param: "V MOVE MODE · B SNAP TURN · X RETURN PAD"
-      },
-      {
-        badge: "EMULATOR · DEMO TELEPORT",
-        title: "演示模式快捷航点（1–8 / 0）",
-        trigger: "演示模式下按 1–6 直达主星 · 7–8 探访彩蛋 · 0 恢复原存档",
-        detail: "演示状态与正式本地存档完全隔离，支持 ./tools/emulator.sh launch <模式> 一键直达任意天体或终章合奏。",
-        param: "ISOLATED DEMO STATE · 96 JUNIT TESTS"
+        num: "04",
+        title: "M 三窗、Y 混合现实与 1–8 隔离演示航点",
+        gesture: "Windows & Tour — 演示状态与真实存档完全隔离",
+        body: "M 展开 SpatialUI 三窗，O 直达信号画册，Y 切换 MR 透视，C 开关座舱大灯；演示模式下按 1–6 直达六星、7–8 探访秘境、0 恢复原存档。",
+        spec: "96/96 JUNIT TESTS · ISOLATED DEMO TOUR"
       }
     ]
   };
 
-  function initManualDeck() {
-    const deckEl = document.getElementById("gesture-deck");
-    const tabs = Array.from(document.querySelectorAll(".manual-tab[data-manual]"));
-    if (!deckEl || !tabs.length) return;
+  function initMonographLedger() {
+    const container = document.getElementById("poetic-ledger");
+    const tabs = Array.from(document.querySelectorAll(".mode-link[data-ledger]"));
+    if (!container || !tabs.length) return;
 
-    function render(key) {
-      const items = MANUAL_DECKS[key] || MANUAL_DECKS.hand;
-      deckEl.innerHTML = items.map((item, idx) => `
-        <article class="gesture-card">
-          <div class="gesture-head">
-            <span class="gesture-badge">${item.badge}</span>
-            <span class="gesture-hand-icon" aria-hidden="true">0${idx + 1}</span>
+    function render(mode) {
+      const list = LEDGERS[mode] || LEDGERS.hand;
+      container.innerHTML = list.map((row) => `
+        <article class="ledger-row">
+          <div class="ledger-num">${row.num}</div>
+          <div class="ledger-body">
+            <h3>${row.title}</h3>
+            <div class="ledger-gesture">${row.gesture}</div>
+            <p>${row.body}</p>
+            <div class="ledger-spec">${row.spec}</div>
           </div>
-          <h3>${item.title}</h3>
-          <div class="gesture-trigger">${item.trigger}</div>
-          <p class="gesture-detail">${item.detail}</p>
-          <div class="gesture-param">${item.param}</div>
         </article>
       `).join("");
     }
 
-    tabs.forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const key = tab.getAttribute("data-manual");
-        tabs.forEach((t) => {
-          const active = t === tab;
-          t.classList.toggle("is-active", active);
-          t.setAttribute("aria-selected", String(active));
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-ledger");
+        tabs.forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-selected", String(active));
         });
         render(key);
       });
@@ -1654,85 +1474,93 @@
   }
 
   /* =========================================================================
-     7. Filterable Gallery & Keyboard-Accessible Lightbox
+     9. Museum Prints & 35mm Contact Filmstrip Lightbox
      ========================================================================= */
-  function initGalleryAndLightbox() {
-    const filterBtns = Array.from(document.querySelectorAll(".filter-btn[data-filter]"));
-    const items = Array.from(document.querySelectorAll(".gallery-item[data-category]"));
+  function initFilmstripAndLightbox() {
+    const filters = Array.from(document.querySelectorAll(".strip-filter[data-strip-filter]"));
+    const stripFrames = Array.from(document.querySelectorAll(".film-frame[data-strip-cat]"));
+    const allZoomables = Array.from(document.querySelectorAll("[data-lightbox-src]"));
+
     const lightbox = document.getElementById("lightbox");
     const lbImg = document.getElementById("lightbox-img");
+    const lbCounter = document.getElementById("lightbox-counter");
     const lbTitle = document.getElementById("lightbox-title");
     const lbSub = document.getElementById("lightbox-sub");
-    const lbClose = document.getElementById("lightbox-close");
     const lbPrev = document.getElementById("lightbox-prev");
     const lbNext = document.getElementById("lightbox-next");
+    const lbClose = document.getElementById("lightbox-close");
 
-    let activeList = items;
-    let currentIndex = 0;
+    let activePool = allZoomables;
+    let currentIdx = 0;
 
-    filterBtns.forEach((btn) => {
+    filters.forEach((btn) => {
       btn.addEventListener("click", () => {
-        const cat = btn.getAttribute("data-filter");
-        filterBtns.forEach((b) => b.classList.toggle("is-active", b === btn));
-        items.forEach((item) => {
-          const match = cat === "all" || item.getAttribute("data-category") === cat;
-          item.classList.toggle("is-hidden", !match);
+        const cat = btn.getAttribute("data-strip-filter");
+        filters.forEach((f) => f.classList.toggle("is-active", f === btn));
+        stripFrames.forEach((frame) => {
+          const match = cat === "all" || frame.getAttribute("data-strip-cat") === cat;
+          frame.classList.toggle("is-hidden", !match);
         });
-        activeList = items.filter((item) => !item.classList.contains("is-hidden"));
       });
     });
 
-    function showLightboxAt(idx) {
-      if (!activeList.length || !lightbox) return;
-      currentIndex = (idx + activeList.length) % activeList.length;
-      const el = activeList[currentIndex];
-      const img = el.querySelector("img");
-      lbImg.setAttribute("src", el.getAttribute("data-full") || img.getAttribute("src"));
-      lbImg.setAttribute("alt", img.getAttribute("alt") || "");
-      lbTitle.textContent = el.getAttribute("data-title") || "";
-      lbSub.textContent = `${el.getAttribute("data-sub") || ""}  ·  ${currentIndex + 1} / ${activeList.length}`;
+    function openAt(index) {
+      activePool = allZoomables.filter((el) => !el.classList.contains("is-hidden"));
+      if (!activePool.length || !lightbox) return;
+      currentIdx = (index + activePool.length) % activePool.length;
+      const item = activePool[currentIdx];
+      const src = item.getAttribute("data-lightbox-src");
+      const title = item.getAttribute("data-lightbox-title") || "";
+      const sub = item.getAttribute("data-lightbox-sub") || "";
+      lbImg.setAttribute("src", src);
+      lbImg.setAttribute("alt", title);
+      if (lbCounter) lbCounter.textContent = `PLATE ${String(currentIdx + 1).padStart(2, "0")} / ${String(activePool.length).padStart(2, "0")}`;
+      if (lbTitle) lbTitle.textContent = title;
+      if (lbSub) lbSub.textContent = sub;
       lightbox.classList.add("is-open");
       lightbox.setAttribute("aria-hidden", "false");
     }
 
-    function closeLightbox() {
+    function closeLb() {
       if (!lightbox) return;
       lightbox.classList.remove("is-open");
       lightbox.setAttribute("aria-hidden", "true");
     }
 
-    items.forEach((item) => {
-      item.addEventListener("click", () => {
-        activeList = items.filter((it) => !it.classList.contains("is-hidden"));
-        const idx = activeList.indexOf(item);
-        showLightboxAt(idx >= 0 ? idx : 0);
+    allZoomables.forEach((el) => {
+      el.addEventListener("click", () => {
+        activePool = allZoomables.filter((node) => !node.classList.contains("is-hidden"));
+        const idx = activePool.indexOf(el);
+        openAt(idx >= 0 ? idx : 0);
       });
     });
 
-    if (lbClose) lbClose.addEventListener("click", closeLightbox);
-    if (lbPrev) lbPrev.addEventListener("click", () => showLightboxAt(currentIndex - 1));
-    if (lbNext) lbNext.addEventListener("click", () => showLightboxAt(currentIndex + 1));
-
+    if (lbClose) lbClose.addEventListener("click", closeLb);
+    if (lbPrev) lbPrev.addEventListener("click", () => openAt(currentIdx - 1));
+    if (lbNext) lbNext.addEventListener("click", () => openAt(currentIdx + 1));
     if (lightbox) {
       lightbox.addEventListener("click", (e) => {
-        if (e.target === lightbox) closeLightbox();
+        if (e.target === lightbox || e.target.classList.contains("lightbox-stage")) {
+          closeLb();
+        }
       });
     }
 
     window.addEventListener("keydown", (e) => {
       if (!lightbox || !lightbox.classList.contains("is-open")) return;
-      if (e.key === "Escape") closeLightbox();
-      else if (e.key === "ArrowLeft") showLightboxAt(currentIndex - 1);
-      else if (e.key === "ArrowRight") showLightboxAt(currentIndex + 1);
+      if (e.key === "Escape") closeLb();
+      else if (e.key === "ArrowLeft") openAt(currentIdx - 1);
+      else if (e.key === "ArrowRight") openAt(currentIdx + 1);
     });
   }
 
   /* =========================================================================
-     8. Boot
+     10. Boot
      ========================================================================= */
   document.addEventListener("DOMContentLoaded", () => {
-    initRadioConsole();
-    initManualDeck();
-    initGalleryAndLightbox();
+    initDrawer();
+    initCinemaVoyage();
+    initMonographLedger();
+    initFilmstripAndLightbox();
   });
 })();

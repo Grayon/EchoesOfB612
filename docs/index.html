@@ -3,803 +3,593 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>B-612 信号 · Echoes of B-612 — PICO OS 6 原生空间星际探索</title>
-  <meta name="description" content="登全景气泡飞船「沙漠号」，以纯牛顿 6DoF 惯性与无杆裸手动态锚点，穿梭六颗写实微缩星球与两处隐藏秘境，唤醒 90 BPM 六声部 3D 空间星海合奏。PICO Space Program 2026 原生开源作品。" />
+  <title>B-612 信号 · Echoes of B-612 — PICO OS 6 空间星际诗篇</title>
+  <meta name="description" content="登全景气泡飞船「沙漠号」，以纯牛顿 6DoF 惯性与无杆裸手动态锚点，穿梭六颗写实微缩星球与两处隐藏秘境，唤醒 90 BPM 六声部 3D 空间星海合奏。" />
   <meta property="og:title" content="B-612 信号 · Echoes of B-612" />
-  <meta property="og:description" content="登全景飞船，赴六星之约，听整片星海为你合奏 — PICO OS 6 / PICO Spatial SDK 6.3.4 原生空间探索作品。" />
+  <meta property="og:description" content="登全景飞船，赴六星之约，听整片星海为你合奏 — PICO Space Program 2026 原生空间探索作品。" />
   <meta property="og:image" content="https://grayon.github.io/EchoesOfB612/showcase/media/cover.jpg" />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/png" href="./references/01_app_icon/app_icon_2048x2048.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Noto+Serif+SC:wght@300;400;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./pages/styles.css" />
 </head>
 <body>
-  <!-- Full-bleed 6DoF Bubble-Cockpit Starfield Canvas -->
-  <canvas id="sky-canvas" aria-hidden="true"></canvas>
+  <!-- Continuous Ambient Darkroom Aura -->
+  <div class="ambient-backdrop" aria-hidden="true"></div>
 
-  <div class="page-shell">
-    <!-- Trilogy Cross-Navigation Bar -->
-    <aside class="trilogy-bar" aria-label="Grayon × PICO Space Program 2026 三部曲导航">
-      <div class="container trilogy-inner">
-        <span class="trilogy-label">
-          <span class="trilogy-star" aria-hidden="true"></span>
-          Grayon × PICO Space Program 2026 三部曲
-        </span>
-        <nav class="trilogy-links" aria-label="三部曲作品直达">
-          <a class="trilogy-link" href="https://grayon.github.io/GenesisLab/">
-            <span class="dot" aria-hidden="true"></span>
-            创世实验台 · Genesis Lab
-          </a>
-          <a class="trilogy-link is-current" href="https://grayon.github.io/EchoesOfB612/" aria-current="page">
-            <span class="dot" aria-hidden="true"></span>
-            B-612 信号 · Echoes of B-612
-          </a>
-          <a class="trilogy-link" href="https://grayon.github.io/aetherwake/">
-            <span class="dot" aria-hidden="true"></span>
-            逐鲸 · Aetherwake
-          </a>
-        </nav>
-      </div>
-    </aside>
+  <!-- Sahara Gold Dust & 0.5px Antique Brass Meridian Canvas -->
+  <canvas id="dust-canvas" aria-hidden="true"></canvas>
 
-    <!-- Primary Site Navigation -->
-    <header class="site-nav">
-      <div class="container site-nav-inner">
-        <a class="brand" href="#top">
-          <img class="brand-icon" src="./references/01_app_icon/app_icon_2048x2048.png" alt="B-612 信号应用图标" width="38" height="38" />
-          <span class="brand-title">
-            <strong>B-612 信号</strong>
-            <span>Echoes of B-612</span>
-          </span>
-        </a>
-        <nav class="nav-links" aria-label="页面章节">
-          <a href="#radio-tuner">深空调频台</a>
-          <a href="#cinema">2K 演示</a>
-          <a href="#worlds">六星与秘境</a>
-          <a href="#flight-manual">裸手飞行手册</a>
-          <a href="#gallery">实机画廊</a>
-          <a href="#architecture">空间架构</a>
-        </nav>
-        <div class="nav-actions">
-          <a class="btn btn-sm" href="https://github.com/Grayon/EchoesOfB612" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
-          <a class="btn btn-primary btn-sm" href="#radio-tuner">调频监听</a>
-        </div>
-      </div>
-    </header>
-
-    <main id="top">
-      <!-- =================================================================
-           HERO SECTION
-           ================================================================= -->
-      <section class="hero">
-        <div class="container hero-grid">
-          <div>
-            <div class="hero-eyebrow">PICO OS 6 · 原生混合现实与深空探索</div>
-            <h1 class="hero-title">B-612 信号</h1>
-            <p class="hero-subtitle-en">Echoes of B-612 · The Desert Bubble-Ship</p>
-
-            <blockquote class="hero-quote">
-              “夜晚，当你仰望星空，既然我住在其中一颗上，对你来说，就好像所有的星星都在笑。”
-            </blockquote>
-
-            <p class="hero-lead">
-              从金黄的撒哈拉母星木栈桥步入金色牵引光束，落座 360° 全景气泡穹顶飞船「沙漠号」。
-              以纯牛顿 6DoF 惯性与无杆裸手动态锚点，穿梭于公转中的六颗写实 PBR 微缩星球与两处隐藏秘境，
-              循着 90 BPM 同相 3D 空间乐声着陆漫步，最终唤醒整片星海的浪漫合奏。
-            </p>
-
-            <div class="hero-pills">
-              <span class="spec-pill"><strong>PICO Spatial SDK</strong> 6.3.4</span>
-              <span class="spec-pill"><strong>纯牛顿 6DoF</strong> 120 Hz</span>
-              <span class="spec-pill"><strong>无杆裸手</strong> 动态空中锚点</span>
-              <span class="spec-pill"><strong>六声部合鸣</strong> 90 BPM / 16s</span>
-              <span class="spec-pill"><strong>一键 MR 透视</strong> 100% 离线开源</span>
-            </div>
-
-            <div class="hero-cta">
-              <a class="btn btn-primary" href="#radio-tuner">✦ 启动深空无线电调频台</a>
-              <a class="btn btn-cyan" href="#cinema">▶ 观看 56s 2K 演示片</a>
-              <a class="btn" href="https://github.com/Grayon/EchoesOfB612" target="_blank" rel="noopener noreferrer">开源仓库 &amp; 构建</a>
-            </div>
-          </div>
-
-          <div class="hero-frame">
-            <div class="hero-crest-float" title="B-612 信号 · Echoes of B-612">
-              <img src="./references/01_app_icon/app_icon_2048x2048.png" alt="B-612 玫瑰星与沙漠号飞船立体徽标" width="72" height="72" />
-            </div>
-            <div class="hero-frame-inner">
-              <img class="hero-cover" src="./references/02_spaceship_and_cockpit/01_spaceship_exterior_sun_b612.jpg" alt="B-612 信号主视觉：全景气泡飞船「沙漠号」航行于炽热巨阳与释放无线电波的 B-612 玫瑰星之间" />
-              <div class="hero-hud-strip">
-                <span class="hud-tag">VESSEL: THE DESERT · 360° BUBBLE CANOPY</span>
-                <span class="hud-gold">6 PRIMARY WORLDS + 2 HIDDEN SECRETS</span>
-                <span>96/96 JUNIT PASS</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           SIGNATURE CREATIVE INTERACTIVE FEATURE:
-           B-612 Deep-Space Radio Tuner & 6DoF Bubble-Ship Star Chart
-           ================================================================= -->
-      <section class="band" id="radio-tuner">
-        <div class="container">
-          <div class="band-divider">
-            <span class="num">01 / INTERACTIVE ASTRONOMICAL INSTRUMENT</span>
-            <span class="line"></span>
-          </div>
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">B-612 深空无线电调频台 &amp; 气泡飞船星图仪</h2>
-              <p class="section-desc">
-                每颗星球都以其真实公转轨道半径（178–990 m）作为深空载波频率。转动黄铜微调旋钮、拖动频段滑杆，或直接点击星图仪中实时公转的天体，
-                即可锁定信号、观赏实时示波器共振波形；点击右上角可开启 90 BPM 六声部实时 Web Audio 合成监听（默认静音）。
-              </p>
-            </div>
-          </div>
-
-          <div class="instrument-console">
-            <!-- Console Top Telemetry Bar -->
-            <div class="console-topbar">
-              <div class="console-id">
-                <span class="status-beacon" id="status-beacon" aria-hidden="true"></span>
-                <span>SAHARA RECEIVER MK-VI · 170–1000 kHz ORBITAL BAND</span>
-              </div>
-              <div class="console-controls-top">
-                <button type="button" class="audio-toggle" id="audio-toggle" aria-pressed="false">
-                  🔇 开启声波监听 · 90 BPM 合成器
-                </button>
-                <button type="button" class="headlight-toggle" id="headlight-toggle" aria-pressed="false">
-                  ✧ 开启飞船大灯 · 探测隐藏频段
-                </button>
-                <button type="button" class="chorus-btn" id="chorus-toggle" aria-pressed="false">
-                  ♫ 触发 6/6 星海合鸣
-                </button>
-              </div>
-            </div>
-
-            <!-- Main 2-Column Instrument Deck -->
-            <div class="console-body">
-              <!-- Left: Live Solar System Orrery Star Chart -->
-              <div class="orrery-pane">
-                <div class="orrery-stage">
-                  <canvas id="orrery-canvas" aria-label="实时公转微型太阳系星图仪，可点击星球直接调频"></canvas>
-                  <div class="orrery-overlay-tl">SOLAR ORRERY · CLICK ANY BODY TO LOCK</div>
-                  <div class="orrery-overlay-br" id="orrery-hud">LOCK: B-612 | ORBIT 420m | R 22m</div>
-                </div>
-
-                <div class="collection-meter">
-                  <div class="collection-dots" aria-label="六颗主星信号收录进度">
-                    <span class="collection-pip" data-pip-id="planet_home" title="SAHARA · 启航星火"></span>
-                    <span class="collection-pip" data-pip-id="planet_rose" title="B-612 · 玫瑰星露"></span>
-                    <span class="collection-pip" data-pip-id="planet_twilight" title="AST-329 · 黄昏灯芯"></span>
-                    <span class="collection-pip" data-pip-id="planet_ring" title="RING-04 · 星尘韵律"></span>
-                    <span class="collection-pip" data-pip-id="planet_well" title="WELL-05 · 狐狸星铃"></span>
-                    <span class="collection-pip" data-pip-id="planet_ridge" title="RIDGE-06 · 远航坐标"></span>
-                  </div>
-                  <div class="collection-text">
-                    星辰旋律收录：<strong id="collection-count">1 / 6</strong> · 集齐六星即可唤醒星海合鸣
-                  </div>
-                </div>
-              </div>
-
-              <!-- Right: Oscilloscope + Brass Vernier Tuner + Planet Lore Card -->
-              <div class="tuner-pane">
-                <div class="scope-deck">
-                  <div class="scope-header">
-                    <div class="freq-readout">
-                      <span class="freq-value" id="freq-value">420.0</span>
-                      <span class="freq-unit">kHz / m</span>
-                    </div>
-                    <span class="lock-badge is-locked" id="lock-badge">LOCKED · B-612 玫瑰星露</span>
-                  </div>
-                  <canvas id="scope-canvas" aria-label="实时无线电示波器波形"></canvas>
-                  <div class="signal-metrics">
-                    <span>RESONANCE <strong id="signal-pct">100%</strong></span>
-                    <div class="signal-bar-track" aria-hidden="true">
-                      <div class="signal-bar-fill" id="signal-bar-fill"></div>
-                    </div>
-                    <span id="snr-value">SNR +26.0 dB</span>
-                  </div>
-                </div>
-
-                <!-- Rotary Dial + Linear Frequency Band -->
-                <div class="tuner-controls">
-                  <div class="dial-wrap">
-                    <div class="rotary-dial" id="rotary-dial" role="slider" aria-label="黄铜调频旋钮" tabindex="0">
-                      <div class="dial-needle" id="dial-needle"></div>
-                    </div>
-                    <span class="dial-caption">DRAG DIAL</span>
-                  </div>
-
-                  <div class="slider-column">
-                    <div class="band-scale">
-                      <input type="range" id="freq-slider" class="freq-slider" min="170" max="1000" step="0.5" value="420" aria-label="深空频率微调滑杆 (170 至 1000 kHz)" />
-                      <div class="band-ticks">
-                        <span>178</span>
-                        <span>310</span>
-                        <span>420</span>
-                        <span>510</span>
-                        <span>620</span>
-                        <span>740</span>
-                        <span>880</span>
-                        <span>990</span>
-                      </div>
-                    </div>
-
-                    <!-- 6 Primary Planet Quick-Tune Presets -->
-                    <div class="preset-grid" role="group" aria-label="六颗主星快捷频率预设">
-                      <button type="button" class="preset-btn" data-planet-id="planet_home">
-                        <span class="p-freq">310.0 kHz</span>
-                        <span class="p-name">撒哈拉母星</span>
-                        <span class="p-inst">弦乐 · 启航星火</span>
-                      </button>
-                      <button type="button" class="preset-btn is-active" data-planet-id="planet_rose">
-                        <span class="p-freq">420.0 kHz</span>
-                        <span class="p-name">B-612 玫瑰星</span>
-                        <span class="p-inst">八音盒 · 玫瑰星露</span>
-                      </button>
-                      <button type="button" class="preset-btn" data-planet-id="planet_twilight">
-                        <span class="p-freq">510.0 kHz</span>
-                        <span class="p-name">329 点灯人星</span>
-                        <span class="p-inst">口琴 · 黄昏灯芯</span>
-                      </button>
-                      <button type="button" class="preset-btn" data-planet-id="planet_ring">
-                        <span class="p-freq">620.0 kHz</span>
-                        <span class="p-name">328 碎星环</span>
-                        <span class="p-inst">竖琴 · 星尘韵律</span>
-                      </button>
-                      <button type="button" class="preset-btn" data-planet-id="planet_well">
-                        <span class="p-freq">740.0 kHz</span>
-                        <span class="p-name">麦田深井星</span>
-                        <span class="p-inst">吉他 · 狐狸星铃</span>
-                      </button>
-                      <button type="button" class="preset-btn" data-planet-id="planet_ridge">
-                        <span class="p-freq">880.0 kHz</span>
-                        <span class="p-name">330 苍蓝外星</span>
-                        <span class="p-inst">大提琴 · 远航坐标</span>
-                      </button>
-                    </div>
-
-                    <!-- 2 Hidden Easter Egg Frequencies (revealed when Headlights ON) -->
-                    <div class="secret-presets" id="secret-presets" role="group" aria-label="隐藏秘境频段">
-                      <button type="button" class="preset-btn is-secret" data-planet-id="station_sun">
-                        <span class="p-freq">178.0 kHz · 隐藏彩蛋</span>
-                        <span class="p-name">SUN-44 第 44 次日落站</span>
-                        <span class="p-inst">六轨留声机 · 禁自动驾驶</span>
-                      </button>
-                      <button type="button" class="preset-btn is-secret" data-planet-id="planet_shadow">
-                        <span class="p-freq">990.0 kHz · 隐藏彩蛋</span>
-                        <span class="p-name">B-613 暗影星</span>
-                        <span class="p-inst">外星本影 · 金色围巾</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Live Received Lore Card + SignalAlbum.kt Ink Study -->
-                <article class="lore-card" aria-live="polite">
-                  <div class="lore-media">
-                    <img id="lore-img" src="./references/03_planets_full_sphere/02_planet_rose_b612_sphere.jpg" alt="B-612 玫瑰星 — 玻璃罩玫瑰" />
-                    <button type="button" class="lore-media-toggle" id="lore-media-toggle">切换实机抓帧</button>
-                  </div>
-                  <div class="lore-content">
-                    <div class="lore-head">
-                      <div>
-                        <div class="lore-code" id="lore-code">B-612 · 420.0 kHz · 八音盒 · Celesta</div>
-                        <h3 class="lore-title" id="lore-title">B-612 玫瑰星 · 【玫瑰星露】</h3>
-                      </div>
-                      <div class="lore-ink-badge" id="lore-ink" title="SignalAlbum.kt 原生手绘明信片线稿"></div>
-                    </div>
-                    <p class="lore-quote" id="lore-quote">“有些花朵之所以独一无二，只因为有人曾为她耗费过时间。”</p>
-                    <p class="lore-summary" id="lore-summary">赤陶色微型小行星，三座齐膝小火山、净空 ≥ 12 m 的猴面包树根拱门，以及山巅玻璃罩下独一无二的红玫瑰。</p>
-                    <div class="lore-warning" id="lore-warning" hidden></div>
-                    <div class="lore-stats" id="lore-stats"></div>
-                  </div>
-                </article>
-              </div>
-            </div>
-
-            <!-- Star-Sea Chorus Banner -->
-            <div class="chorus-banner" id="chorus-banner">
-              <p>“夜晚，当你仰望星空，既然我住在其中一颗上，对你来说，就好像所有的星星都在笑。”</p>
-              <span>FINALE SYMPHONY ACTIVE · SIX-VOICE 90 BPM SPATIAL ENSEMBLE (25s RING SURROUND)</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           56s 2K DEMO VIDEO CINEMA
-           ================================================================= -->
-      <section class="band" id="cinema">
-        <div class="container">
-          <div class="band-divider">
-            <span class="num">02 / 56s 2K OFFICIAL DEMO</span>
-            <span class="line"></span>
-          </div>
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">56 秒 2K 实机航程演示 · 含六声部立体声混音</h2>
-              <p class="section-desc">
-                完整记录从撒哈拉木栈桥踏入牵引光束、点火升空直面沸腾巨阳、三阶段物理巡航、脚下圆窗低空着陆 B-612 玫瑰星，到唤醒六星合奏的全流程。
-              </p>
-            </div>
-          </div>
-
-          <div class="cinema-card">
-            <div class="cinema-video-wrap">
-              <video class="cinema-video" controls preload="metadata" poster="./showcase/media/cover.jpg">
-                <source src="https://github.com/Grayon/EchoesOfB612/releases/download/v1.0.0/EchoesOfB612_Demo_56s_2K.mp4" type="video/mp4" />
-                您的浏览器暂不支持内嵌视频，请直接点击下方链接下载观看 2K MP4 演示片。
-              </video>
-            </div>
-            <div class="cinema-meta">
-              <div class="cinema-meta-text">
-                <strong>EchoesOfB612_Demo_56s_2K.mp4</strong> · 2560 × 1440 · 90 BPM 六声部立体声混音（Release v1.0.0）
-              </div>
-              <div class="cinema-links">
-                <a class="btn btn-sm btn-primary" href="https://github.com/Grayon/EchoesOfB612/releases/download/v1.0.0/EchoesOfB612_Demo_56s_2K.mp4" target="_blank" rel="noopener noreferrer">下载 2K 原版 MP4</a>
-                <a class="btn btn-sm" href="./design/preview.html">SpatialUI 交互设计稿</a>
-                <a class="btn btn-sm" href="./showcase/B612.html">仓库内置离线展厅</a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           SIX MINIATURE WORLDS + TWO HIDDEN SECRETS ATLAS
-           ================================================================= -->
-      <section class="band" id="worlds">
-        <div class="container">
-          <div class="band-divider">
-            <span class="num">03 / THE MINIATURE SOLAR SYSTEM</span>
-            <span class="line"></span>
-          </div>
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">六颗主星与两处星海秘境</h2>
-              <p class="section-desc">
-                围绕中心巨阳（R 140 m / SOI 260 m / 18.0 m/s²）独立公转与自转，每颗天体拥有真实球形重力影响域（SOI）与写实 PBR 烘焙地表。点击任意天体卡片立即在调频台锁定。
-              </p>
-            </div>
-          </div>
-
-          <div class="worlds-grid">
-            <article class="world-card">
-              <div class="world-thumb">
-                <img src="./references/03_planets_full_sphere/01_planet_home_sahara_sphere.jpg" alt="撒哈拉母星全景" />
-                <span class="world-freq-tag">310.0 kHz · 1.0g</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>SAHARA</span><span>R 55 m · T 240s</span></div>
-                <h3 class="world-name">撒哈拉母星</h3>
-                <div class="world-signal-line">弦乐 · 启航星火 · 泊位罗盘</div>
-                <p class="world-desc">起点沙丘与木石栈桥；150s 自转快于 240s 公转，令巨阳缓缓升落于沙海地平线之上。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="planet_home">调频锁定 →</button>
-              </div>
-            </article>
-
-            <article class="world-card">
-              <div class="world-thumb">
-                <img src="./references/03_planets_full_sphere/02_planet_rose_b612_sphere.jpg" alt="B-612 玫瑰星全景" />
-                <span class="world-freq-tag">420.0 kHz · 0.4g</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>B-612</span><span>R 22 m · T 300s</span></div>
-                <h3 class="world-name">B-612 玫瑰星</h3>
-                <div class="world-signal-line">八音盒 · 玫瑰星露 · 玻璃罩玫瑰</div>
-                <p class="world-desc">三座冒烟小火山与天然猴面包树拱门（净空 ≥ 12 m），山巅守护着玻璃罩红玫瑰。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="planet_rose">调频锁定 →</button>
-              </div>
-            </article>
-
-            <article class="world-card">
-              <div class="world-thumb">
-                <img src="./references/03_planets_full_sphere/03_planet_twilight_329_sphere.jpg" alt="329 号点灯人星全景" />
-                <span class="world-freq-tag">510.0 kHz · 0.25g</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>AST-329</span><span>R 15 m · 自转 25s</span></div>
-                <h3 class="world-name">329 号点灯人星</h3>
-                <div class="world-signal-line">口琴 · 黄昏灯芯 · 山巅路灯</div>
-                <p class="world-desc">全星系最小微星，每 25 秒昼夜轮回一次；老式铸铁路灯在赤道三道星光环间长明。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="planet_twilight">调频锁定 →</button>
-              </div>
-            </article>
-
-            <article class="world-card">
-              <div class="world-thumb">
-                <img src="./references/03_planets_full_sphere/04_planet_ring_328_sphere.jpg" alt="328 号碎星环商星全景" />
-                <span class="world-freq-tag">620.0 kHz · 0.5g</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>RING-04</span><span>R 28 m · T 400s</span></div>
-                <h3 class="world-name">328 号碎星环</h3>
-                <div class="world-signal-line">竖琴 · 星尘韵律 · 黄铜星秤</div>
-                <p class="world-desc">25° 倾角星环满载金脉陨石与数字星尘，穿环接近地面散落的黄铜星秤与发光星晶。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="planet_ring">调频锁定 →</button>
-              </div>
-            </article>
-
-            <article class="world-card">
-              <div class="world-thumb">
-                <img src="./references/03_planets_full_sphere/05_planet_well_wheat_sphere.jpg" alt="麦田深井星全景" />
-                <span class="world-freq-tag">740.0 kHz · 0.7g</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>WELL-05</span><span>R 40 m · T 460s</span></div>
-                <h3 class="world-name">麦田深井星</h3>
-                <div class="world-signal-line">尼龙吉他 · 狐狸星铃 · 水镜留声机</div>
-                <p class="world-desc">金色麦浪环抱直径 ≥ 14 m 的发光石砌古井，直抵刻有绵羊涂鸦与小狐狸的水镜洞窟。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="planet_well">调频锁定 →</button>
-              </div>
-            </article>
-
-            <article class="world-card">
-              <div class="world-thumb">
-                <img src="./references/03_planets_full_sphere/06_planet_ridge_330_sphere.jpg" alt="330 号苍蓝观测星全景" />
-                <span class="world-freq-tag">880.0 kHz · 0.9g</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>RIDGE-06</span><span>R 48 m · T 540s</span></div>
-                <h3 class="world-name">330 号苍蓝观测星</h3>
-                <div class="world-signal-line">大提琴 · 远航坐标 · 青铜浑天仪</div>
-                <p class="world-desc">星系最外缘的冰川高脊与锈铜天文台，巨型青铜浑天仪指针默默暗示着背后隐藏星域。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="planet_ridge">调频锁定 →</button>
-              </div>
-            </article>
-
-            <article class="world-card is-secret-card">
-              <div class="world-thumb">
-                <img src="./references/06_easter_eggs/01_station_sun_44th_sunset.jpg" alt="第 44 次日落太阳站隐藏彩蛋" />
-                <span class="world-freq-tag">178.0 kHz · 秘境 A</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>SUN-44</span><span>极近轨 178 m · T 95s</span></div>
-                <h3 class="world-name">第 44 次日落站</h3>
-                <div class="world-signal-line">六轨合奏 · 露台留声机与孤椅</div>
-                <p class="world-desc">距太阳耀斑仅 38 m，强磁场禁用自动驾驶；纯手动切向靠泊后在烈日露台聆听完整星海合奏。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="station_sun">手动探测 →</button>
-              </div>
-            </article>
-
-            <article class="world-card is-secret-card">
-              <div class="world-thumb">
-                <img src="./references/06_easter_eggs/02_hidden_asteroid_boa_fox.jpg" alt="B-613 暗影星蛇吞象与金色围巾彩蛋" />
-                <span class="world-freq-tag">990.0 kHz · 秘境 B</span>
-              </div>
-              <div class="world-body">
-                <div class="world-code-row"><span>B-613</span><span>外星本影 990 m · 0.2g</span></div>
-                <h3 class="world-name">B-613 暗影星</h3>
-                <div class="world-signal-line">星海里的围巾 · 蛇吞象与双翼机</div>
-                <p class="world-desc">永远藏在 330 号外星本影锥中；打开座舱大灯破开深黑，照亮发光蓝星草与金色围巾。</p>
-                <button type="button" class="world-tune-btn" data-tune-planet="planet_shadow">开灯探测 →</button>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           BARE-HAND GESTURE FLIGHT MANUAL CARD DECK
-           ================================================================= -->
-      <section class="band" id="flight-manual">
-        <div class="container">
-          <div class="band-divider">
-            <span class="num">04 / PILOT FLIGHT MANUAL</span>
-            <span class="line"></span>
-          </div>
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">无杆裸手「动态空中锚点」飞行手册</h2>
-              <p class="section-desc">
-                彻底摒弃遮挡视野的座舱虚拟操纵杆。双手自然垂放腿上即可在空中任意位置捏合建立 6DoF 原点，同时与 PICO 双手柄、模拟器键盘共用 100% 一致的物理控制管线。
-              </p>
-            </div>
-            <div class="manual-tabs" role="tablist" aria-label="操控方式切换">
-              <button type="button" class="manual-tab is-active" data-manual="hand" role="tab" aria-selected="true">无杆裸手手势</button>
-              <button type="button" class="manual-tab" data-manual="controller" role="tab" aria-selected="false">PICO 双手柄</button>
-              <button type="button" class="manual-tab" data-manual="keyboard" role="tab" aria-selected="false">模拟器键盘</button>
-            </div>
-          </div>
-
-          <div class="gesture-deck" id="gesture-deck"></div>
-
-          <div class="flight-steps" aria-label="首次飞行五步流程">
-            <div class="flight-step">
-              <div class="step-no">STEP 01</div>
-              <h4>牵引光束登船</h4>
-              <p>从撒哈拉木栈桥步入船底金色光束，1.6s 无缝直入全景驾驶位。</p>
-            </div>
-            <div class="flight-step">
-              <div class="step-no">STEP 02</div>
-              <h4>注视锁定目标</h4>
-              <p>18° 视锥锁定主星，青色锁环实时显示径向速度与切向侧漂箭头。</p>
-            </div>
-            <div class="flight-step">
-              <div class="step-no">STEP 03</div>
-              <h4>三阶段物理巡航</h4>
-              <p>自动完成对齐—加速—反推制动；随时手动干预或握拳匹配速度。</p>
-            </div>
-            <div class="flight-step">
-              <div class="step-no">STEP 04</div>
-              <h4>脚下圆窗 VR 着陆</h4>
-              <p>不切视角防眩晕：法线自动扶正，透过脚下透明圆窗稳落四组滑橇。</p>
-            </div>
-            <div class="flight-step">
-              <div class="step-no">STEP 05</div>
-              <h4>闪现漫步与合鸣</h4>
-              <p>开舱下船靠近地标收录信号，集齐 6/6 飞近巨阳唤醒星海合奏。</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           AUTHENTIC GALLERY & LIGHTBOX
-           ================================================================= -->
-      <section class="band" id="gallery">
-        <div class="container">
-          <div class="band-divider">
-            <span class="num">05 / VISUAL &amp; EMULATOR ARCHIVE</span>
-            <span class="line"></span>
-          </div>
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">实机视觉、模拟器抓帧与 SpatialUI 空间界面</h2>
-              <p class="section-desc">
-                全部画面来自 PICO OS 6 模拟器（Pico_Emulator_6_3）与项目原生渲染资产。点击任意画面可展开高分辨率灯箱并支持方向键浏览。
-              </p>
-            </div>
-            <div class="gallery-filters" role="group" aria-label="画廊分类筛选">
-              <button type="button" class="filter-btn is-active" data-filter="all">全部画面</button>
-              <button type="button" class="filter-btn" data-filter="key">沉浸视觉</button>
-              <button type="button" class="filter-btn" data-filter="emulator">PICO 实机抓帧</button>
-              <button type="button" class="filter-btn" data-filter="ui">SpatialUI 空间界面</button>
-            </div>
-          </div>
-
-          <div class="gallery-grid" id="gallery-grid">
-            <!-- Key Visuals (5) -->
-            <button type="button" class="gallery-item" data-category="key" data-full="./showcase/media/plate_01_sahara.jpg" data-title="撒哈拉母星启航 · Board The Desert" data-sub="从撒哈拉木栈桥步入金色牵引光束，一键登船直面沸腾巨阳">
-              <div class="gallery-img-wrap"><img src="./showcase/media/plate_01_sahara.jpg" alt="撒哈拉母星木栈桥与金色牵引光束" /></div>
-              <div class="gallery-caption"><strong>撒哈拉启航与牵引光束</strong><span>KEY VISUAL</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="key" data-full="./showcase/media/plate_02_solar_system.jpg" data-title="360° 全景气泡座舱自由巡航" data-sub="纯牛顿 6DoF 惯性飞越巨阳与六颗公转微缩星球">
-              <div class="gallery-img-wrap"><img src="./showcase/media/plate_02_solar_system.jpg" alt="全景气泡座舱飞越太阳与六颗微缩星球" /></div>
-              <div class="gallery-caption"><strong>360° 全景气泡座舱巡航</strong><span>KEY VISUAL</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="key" data-full="./showcase/media/plate_03_b612_surface.jpg" data-title="漫步 B-612 玫瑰星地表" data-sub="开舱下船球面闪现或平滑漫步，在猴面包树拱门下收录玻璃罩红玫瑰旋律">
-              <div class="gallery-img-wrap"><img src="./showcase/media/plate_03_b612_surface.jpg" alt="B-612 玫瑰星地表玻璃罩红玫瑰与猴面包树拱门" /></div>
-              <div class="gallery-caption"><strong>漫步 B-612 玻璃罩红玫瑰</strong><span>KEY VISUAL</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="key" data-full="./showcase/media/plate_04_sunset_station.jpg" data-title="极近轨第 44 次日落太阳站" data-sub="距太阳耀斑仅 38 米的木石黄铜悬空露台，手动靠泊聆听六轨合奏">
-              <div class="gallery-img-wrap"><img src="./showcase/media/plate_04_sunset_station.jpg" alt="极近轨第 44 次日落太阳站与巨型太阳日冕" /></div>
-              <div class="gallery-caption"><strong>第 44 次日落太阳站秘境</strong><span>KEY VISUAL</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="key" data-full="./showcase/media/plate_05_mr_livingroom.jpg" data-title="一键 MR 混合现实透视模式" data-sub="在左翼面板一键切换透视，将炽热巨阳与公转微型太阳系搬进真实客厅">
-              <div class="gallery-img-wrap"><img src="./showcase/media/plate_05_mr_livingroom.jpg" alt="MR 混合现实透视将太阳系融入真实客厅" /></div>
-              <div class="gallery-caption"><strong>一键 MR 混合现实客厅透视</strong><span>MIXED REALITY</span></div>
-            </button>
-
-            <!-- Emulator Captures (10 from docs/design/assets/) -->
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/pier.jpg" data-title="PICO 模拟器实机 · 母星木栈桥起点" data-sub="沙漠号停泊于撒哈拉母星起飞平台，底部牵引光束就绪">
-              <div class="gallery-img-wrap"><img src="./design/assets/pier.jpg" alt="模拟器实机：母星木栈桥和飞船" /></div>
-              <div class="gallery-caption"><strong>实机 · 撒哈拉木栈桥起点</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/cockpit.jpg" data-title="PICO 模拟器实机 · 全景气泡驾驶位" data-sub="腰部以下低矮 OLED 控制台与 3D 六向推力十字架，>90% 纯净前视">
-              <div class="gallery-img-wrap"><img src="./design/assets/cockpit.jpg" alt="模拟器实机：低位控制台与太阳" /></div>
-              <div class="gallery-caption"><strong>实机 · 气泡穹顶驾驶位</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/brake.jpg" data-title="PICO 模拟器实机 · 目标锁定与反推制动" data-sub="青色锁环实时指示径向速度与切向侧漂，进入第三阶段反推制动">
-              <div class="gallery-img-wrap"><img src="./design/assets/brake.jpg" alt="模拟器实机：目标锁定与反推制动" /></div>
-              <div class="gallery-caption"><strong>实机 · 目标锁定与反推制动</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/cruise.jpg" data-title="PICO 模拟器实机 · 深空解锁自由巡航" data-sub="深空无阻力惯性滑行，远望微缩星系与太阳耀斑">
-              <div class="gallery-img-wrap"><img src="./design/assets/cruise.jpg" alt="模拟器实机：深空解锁自由巡航" /></div>
-              <div class="gallery-caption"><strong>实机 · 深空无阻巡航</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/rose.jpg" data-title="PICO 模拟器实机 · B-612 玫瑰星地表" data-sub="走近山巅玻璃罩红玫瑰触发八音盒信号【玫瑰星露】">
-              <div class="gallery-img-wrap"><img src="./design/assets/rose.jpg" alt="模拟器实机：B-612 玻璃罩里的玫瑰" /></div>
-              <div class="gallery-caption"><strong>实机 · 玻璃罩里的红玫瑰</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/well.jpg" data-title="PICO 模拟器实机 · 麦田深井水镜洞窟" data-sub="古井深处水镜留声机回荡着尼龙吉他【狐狸星铃】">
-              <div class="gallery-img-wrap"><img src="./design/assets/well.jpg" alt="模拟器实机：麦田深井水镜洞窟" /></div>
-              <div class="gallery-caption"><strong>实机 · 麦田古井水镜洞窟</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/station.jpg" data-title="PICO 模拟器实机 · 第 44 次日落太阳站" data-sub="极近轨木石悬空露台与面向巨阳的独椅">
-              <div class="gallery-img-wrap"><img src="./design/assets/station.jpg" alt="模拟器实机：第 44 次日落太阳站" /></div>
-              <div class="gallery-caption"><strong>实机 · 第 44 次日落太阳站</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/shadow.jpg" data-title="PICO 模拟器实机 · B-613 暗影星大灯显形" data-sub="开启飞船大灯照亮外星本影中的蛇吞象地貌与金色围巾">
-              <div class="gallery-img-wrap"><img src="./design/assets/shadow.jpg" alt="模拟器实机：B-613 暗影星彩蛋" /></div>
-              <div class="gallery-caption"><strong>实机 · B-613 暗影星大灯</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/mixed.jpg" data-title="PICO 模拟器实机 · MR 透视模式" data-sub="DefaultStage Mixed 模式将微缩太阳系无缝叠加至现实空间">
-              <div class="gallery-img-wrap"><img src="./design/assets/mixed.jpg" alt="模拟器实机：MR 透视模式" /></div>
-              <div class="gallery-caption"><strong>实机 · MR 透视实机画面</strong><span>EMULATOR</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="emulator" data-full="./design/assets/album.jpg" data-title="PICO 模拟器实机 · 折叠三窗与信号画册" data-sub="原生 SpatialUI 三窗按需展开，查阅手绘卡片与分轨试听">
-              <div class="gallery-img-wrap"><img src="./design/assets/album.jpg" alt="模拟器实机：三窗与信号画册" /></div>
-              <div class="gallery-caption"><strong>实机 · 按需三窗与画册</strong><span>EMULATOR</span></div>
-            </button>
-
-            <!-- SpatialUI Screens (12 from docs/design/screenshots/) -->
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/flight.png" data-title="SpatialUI · 飞行与三阶段反推三窗" data-sub="520×600 dp 中央仪表窗 + 左右 360 dp 副窗，采用 PicoTheme 深海蓝磨砂材质">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/flight.png" alt="SpatialUI 飞行与反推界面" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 飞行与反推三窗</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/landing.png" data-title="SpatialUI · 降落辅助与共鸣采集" data-sub="近地悬停开启降落模式并触发共鸣采集信号">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/landing.png" alt="SpatialUI 降落与采集界面" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 降落与采集</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/surface.png" data-title="SpatialUI · 地表探索与一键登船" data-sub="星球地表状态切换左翼登船/返泊位操作与距离导引">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/surface.png" alt="SpatialUI 地表与登船界面" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 地表与登船</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/palm.png" data-title="SpatialUI · 左手掌心随身微菜单" data-sub="翻掌面对双眼 0.25s 浮现于掌心上方 6 cm，零常驻视野遮挡">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/palm.png" alt="SpatialUI 左手掌心微菜单" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 左手掌心微菜单</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/ready.png" data-title="SpatialUI · 近地掌心降落菜单" data-sub="靠近星球地表时掌心微菜单自动点亮降落模式指令">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/ready.png" alt="SpatialUI 近地掌心菜单" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 近地掌心菜单</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/unlocked.png" data-title="SpatialUI · 解锁巡航态" data-sub="取消目标锁定后的清爽自由航行仪表状态">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/unlocked.png" alt="SpatialUI 解除锁定界面" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 解除锁定巡航</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/collected.png" data-title="SpatialUI · 降落中采集完成" data-sub="实时解锁星辰手记并同步更新空间乐声进度">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/collected.png" alt="SpatialUI 降落中采集完成" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 信号收录瞬间</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/album.png" data-title="SpatialUI · 六段信号画册与单轨试听" data-sub="手绘钢笔明信片、凝练中文短手记与原生单轨试听控制">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/album.png" alt="SpatialUI 六段信号画册" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 六段信号画册</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/secrets.png" data-title="SpatialUI · 隐藏彩蛋画册收录" data-sub="发现第 44 次日落站与 B-613 暗影星后自动追加至画册">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/secrets.png" alt="SpatialUI 可选彩蛋画册" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 秘境彩蛋收录</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/finale.png" data-title="SpatialUI · 星海合鸣终章结语" data-sub="六声部环绕合奏 25 秒间，舷窗前缓缓浮现原著浪漫结语">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/finale.png" alt="SpatialUI 星海合鸣终章结语" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 星海合鸣终章</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/settings.png" data-title="SpatialUI · 舒适度与演示航点设置" data-sub="自由切换选点闪现/平滑移动、30°分段转向与存档隔离演示航点">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/settings.png" alt="SpatialUI 探索与舒适度设置" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 舒适度与航点设置</strong><span>SPATIAL UI</span></div>
-            </button>
-            <button type="button" class="gallery-item" data-category="ui" data-full="./design/screenshots/closed.png" data-title="SpatialUI · 默认收窗全景纯净视野" data-sub="收起三窗后仅保留座舱极窄 OLED 与星际锁定环，视野通透率 >90%">
-              <div class="gallery-img-wrap"><img src="./design/screenshots/closed.png" alt="SpatialUI 默认收窗全景视图" /></div>
-              <div class="gallery-caption"><strong>SpatialUI · 默认收窗全景</strong><span>SPATIAL UI</span></div>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           TECHNICAL ARCHITECTURE HIGHLIGHTS
-           ================================================================= -->
-      <section class="band" id="architecture">
-        <div class="container">
-          <div class="band-divider">
-            <span class="num">06 / NATIVE SPATIAL ARCHITECTURE</span>
-            <span class="line"></span>
-          </div>
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">原生 PICO OS 6 空间工程架构</h2>
-              <p class="section-desc">
-                以纯 Kotlin 2.1.20 与 PICO Spatial SDK 6.3.4 构建，兼顾严苛的 120 Hz 牛顿仿真精度、零漂移多轨空间音频同步、SpatialUI 原生多窗口与 100% 离线开源可复现管线。
-              </p>
-            </div>
-          </div>
-
-          <div class="arch-grid">
-            <article class="arch-card">
-              <div class="arch-card-head">
-                <span class="arch-tag">SPATIAL CONTAINERS &amp; UI</span>
-                <span class="arch-metric">SDK 6.3.4 · API 35</span>
-              </div>
-              <h3>Mixed DefaultStage + 按需折叠三窗</h3>
-              <p>主舞台在全沉浸深空与 MR 现实透视之间一键无损切换；系统面板默认折叠收纳，确保 360° 气泡穹顶 >90% 无遮挡视野。</p>
-              <ul class="arch-list">
-                <li><code>Main.kt</code> 注册 Mixed <code>DefaultStage</code> 与 520×600 dp <code>WindowContainer</code> 及左右 360 dp 副窗</li>
-                <li>100% 采用 PICO <code>SpatialUI</code> + <code>PicoTheme</code>，零 Material 混用</li>
-                <li><code>SignalAlbum.kt</code> 用纯矢量路径绘制 8 张星辰明信片线稿</li>
-              </ul>
-            </article>
-
-            <article class="arch-card">
-              <div class="arch-card-head">
-                <span class="arch-tag">NEWTONIAN 6DoF PHYSICS</span>
-                <span class="arch-metric">120 Hz SUBSTEPS</span>
-              </div>
-              <h3>多天体 SOI 引力与三阶段物理自动驾驶</h3>
-              <p>所有平移与旋转采用固定 <code>1/120 s</code> 半隐式欧拉积分与真实四元数姿态解算，绝无轨道脚本或瞬移作弊。</p>
-              <ul class="arch-list">
-                <li><code>ShipFlightPhysics.kt</code> &amp; <code>SphericalGravityField.kt</code>：反平方 SOI 重力与 <code>160 m/s</code> 惯性航行</li>
-                <li><code>AutopilotController.kt</code>：含太阳轨迹截断防护（<code>solarIntercept</code> 能量守恒判据）的三阶段自动驾驶</li>
-                <li><code>SaharaRig.kt</code>：四组油气减震滑橇（2.95 m → 1.43 m 触地压缩 → 0.172 m 飞行收拢）</li>
-              </ul>
-            </article>
-
-            <article class="arch-card">
-              <div class="arch-card-head">
-                <span class="arch-tag">SPATIAL SYMPHONY ENGINE</span>
-                <span class="arch-metric">90 BPM · 16.0 s SYNC</span>
-              </div>
-              <h3>九声源并行预加载与零跑拍相位时钟</h3>
-              <p>六颗主星的 16.0 秒同调式分轨与三处局部星球环境音在首帧同步起播，靠朝向余弦对齐与距离增益自然浮现。</p>
-              <ul class="arch-list">
-                <li><code>SpatialSymphonyEngine.kt</code> 驱动 6 条音乐对象声源 + 3 条环境声源，集齐 6/6 后切换 360° 环绕合鸣</li>
-                <li><code>SignalMix.MusicClock</code> 使用环形中值相位滤波，音频可闻后以 ≤ 0.6% 速率微调消除解码器时钟漂移</li>
-                <li><code>tools/music/</code> 附带全部乐谱与 CC0 1.0 管弦采样离线合成脚本</li>
-              </ul>
-            </article>
-
-            <article class="arch-card">
-              <div class="arch-card-head">
-                <span class="arch-tag">OFFLINE ASSET &amp; QA PIPELINE</span>
-                <span class="arch-metric">96/96 JUNIT PASS</span>
-              </div>
-              <h3>100% 离线开源 PBR 管线与端到端校验</h3>
-              <p>零云端 API Key、零网络下载依赖；全部 3D 飞船与 8 个天体模型、碰撞高度图及自动化验收脚本均随仓开源。</p>
-              <ul class="arch-list">
-                <li><code>tools/ship/</code> &amp; <code>tools/worlds/</code>：Blender Python PBR 烘焙与 <code>518,784</code> 点球面碰撞图谱 <code>surfaces.bin</code></li>
-                <li><code>app/src/test/</code>：7 套共 96 项 JVM 单元测试，覆盖 0/6→6/6 全通关与 30/30 主星轨道转移</li>
-                <li><code>tools/verify_demo.py</code>：在 PICO 模拟器按事件时序自动核验登船、巡航、着陆、闪现与 25s 合奏</li>
-              </ul>
-            </article>
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <!-- =================================================================
-         FOOTER
-         ================================================================= -->
-    <footer class="site-footer">
-      <div class="container">
-        <p class="footer-quote">
-          “驾驶「沙漠号」，去听六颗星的声音。<br />当你再次仰望夜空，每一颗星星都会像五亿个小铃铛般为你轻笑。”
-        </p>
-
-        <div class="footer-grid">
-          <div>
-            © 2026 Grayon · <strong>B-612 信号（Echoes of B-612）</strong> · Released under MIT License
-          </div>
-          <div class="footer-links">
-            <a href="https://grayon.github.io/GenesisLab/">创世实验台 · Genesis Lab</a>
-            <a href="https://grayon.github.io/EchoesOfB612/">B-612 信号</a>
-            <a href="https://grayon.github.io/aetherwake/">逐鲸 · Aetherwake</a>
-            <a href="https://github.com/Grayon/EchoesOfB612" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
-            <a href="https://github.com/Grayon/EchoesOfB612/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">Release v1.0.0</a>
-            <a href="./design/preview.html">SpatialUI 预览</a>
-          </div>
-        </div>
-      </div>
-    </footer>
+  <!-- Subtle Animated 35mm SVG Film-Grain Overlay (opacity 0.045) -->
+  <div class="film-grain" aria-hidden="true">
+    <svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+      <filter id="b612-film-grain">
+        <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" stitchTiles="stitch" seed="2">
+          <animate attributeName="seed" values="2;7;13;19;29;2" dur="1.4s" repeatCount="indefinite" />
+        </feTurbulence>
+        <feColorMatrix type="saturate" values="0" />
+      </filter>
+      <rect width="100%" height="100%" filter="url(#b612-film-grain)" />
+    </svg>
   </div>
 
-  <!-- Lightbox Modal -->
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-label="画廊图片灯箱预览">
-    <div class="lightbox-dialog">
-      <div class="lightbox-img-box">
-        <img id="lightbox-img" src="./showcase/media/cover.jpg" alt="画廊预览图" />
+  <!-- Ultra-Minimal Floating Corner Marks -->
+  <a class="corner-mark corner-tl" href="#top" aria-label="返回顶部 B-612 信号">
+    <span class="corner-brand">B-612</span>
+    <span class="corner-sub">Le Signal · PICO OS 6</span>
+  </a>
+
+  <nav class="corner-mark corner-tr" aria-label="深空调频与三部曲索引">
+    <a class="corner-link" id="corner-chapter-btn" href="#act-voyage">01 / 06 · 调频</a>
+    <span class="corner-sep" aria-hidden="true"></span>
+    <button type="button" class="corner-link" id="corner-audio-btn">声波 · 静音</button>
+    <span class="corner-sep" aria-hidden="true"></span>
+    <button type="button" class="corner-link" id="open-drawer-btn" aria-haspopup="dialog" aria-controls="trilogy-drawer">三部曲</button>
+  </nav>
+
+  <!-- Slide-Over Trilogy & Chapter Monograph Drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop" aria-hidden="true"></div>
+  <aside class="trilogy-drawer" id="trilogy-drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="PICO Space Program 2026 三部曲与航程章节">
+    <div>
+      <div class="drawer-top">
+        <span class="drawer-kicker">Grayon × PICO Space Program 2026</span>
+        <button type="button" class="drawer-close" id="close-drawer-btn">关闭 ×</button>
       </div>
-      <div class="lightbox-bar">
+
+      <div class="drawer-section-label">Trilogy · 空间计算三部曲</div>
+      <nav class="drawer-trilogy-list" aria-label="三部曲网站导航">
+        <a class="drawer-trilogy-item" href="https://grayon.github.io/GenesisLab/">
+          <span class="drawer-num">01</span>
+          <span class="drawer-name">创世实验台</span>
+          <span class="drawer-en">Genesis Lab</span>
+        </a>
+        <a class="drawer-trilogy-item is-current" href="https://grayon.github.io/EchoesOfB612/" aria-current="page">
+          <span class="drawer-num">02</span>
+          <span class="drawer-name">B-612 信号</span>
+          <span class="drawer-en">Echoes of B-612</span>
+        </a>
+        <a class="drawer-trilogy-item" href="https://grayon.github.io/aetherwake/">
+          <span class="drawer-num">03</span>
+          <span class="drawer-name">逐鲸</span>
+          <span class="drawer-en">Aetherwake</span>
+        </a>
+      </nav>
+
+      <div class="drawer-section-label">Six Worlds · 六颗主星直达</div>
+      <div class="drawer-chapters">
+        <a class="drawer-chapter-link" href="#act-voyage" data-jump-planet="0">I · 撒哈拉母星 310 kHz</a>
+        <a class="drawer-chapter-link" href="#act-voyage" data-jump-planet="1">II · B-612 玫瑰星 420 kHz</a>
+        <a class="drawer-chapter-link" href="#act-voyage" data-jump-planet="2">III · 329 点灯人星 510 kHz</a>
+        <a class="drawer-chapter-link" href="#act-voyage" data-jump-planet="3">IV · 328 碎星环 620 kHz</a>
+        <a class="drawer-chapter-link" href="#act-voyage" data-jump-planet="4">V · 麦田深井星 740 kHz</a>
+        <a class="drawer-chapter-link" href="#act-voyage" data-jump-planet="5">VI · 330 苍蓝外星 880 kHz</a>
+      </div>
+
+      <div class="drawer-section-label">Monograph · 胶片与专著章节</div>
+      <div class="drawer-chapters">
+        <a class="drawer-chapter-link" href="#act-monograph">56s 2K 航程放映</a>
+        <a class="drawer-chapter-link" href="#bare-hand-ledger">无杆裸手飞行手记</a>
+        <a class="drawer-chapter-link" href="#act-filmstrip">暗房实机印相集</a>
+        <a class="drawer-chapter-link" href="./design/preview.html">SpatialUI 交互原稿</a>
+      </div>
+    </div>
+
+    <div class="drawer-foot">
+      <a href="https://github.com/Grayon/EchoesOfB612" target="_blank" rel="noopener noreferrer">GitHub 开源仓库 ↗</a>
+      <a href="https://github.com/Grayon/EchoesOfB612/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">Release v1.0.0 ↗</a>
+    </div>
+  </aside>
+
+  <main class="cinema-world" id="top">
+    <!-- ===================================================================
+         MOVEMENT I — 2.35:1 Cinema Widescreen Opening
+         Scroll seamlessly opens the anamorphic letterbox into the voyage
+         =================================================================== -->
+    <section class="act-opening" id="act-opening" aria-label="序幕：沙漠号全景座舱">
+      <div class="opening-sticky">
+        <div class="letterbox-mask" id="letterbox-mask">
+          <img
+            class="letterbox-img"
+            id="opening-img-primary"
+            src="./design/assets/cockpit.jpg"
+            alt="沙漠号气泡座舱面向撒哈拉沙丘与沸腾巨阳的实机视野"
+          />
+          <img
+            class="letterbox-img is-secondary"
+            id="opening-img-secondary"
+            src="./references/02_spaceship_and_cockpit/03_cockpit_fpv_b612_landing.jpg"
+            alt="沙漠号第一人称抵近 B-612 猴面包树拱门与玻璃罩红玫瑰"
+          />
+          <div class="letterbox-vignette" aria-hidden="true"></div>
+        </div>
+
+        <div class="aperture-hairline-top" id="aperture-hairline-top" aria-hidden="true"></div>
+        <div class="aperture-hairline-bottom" id="aperture-hairline-bottom" aria-hidden="true"></div>
+
+        <div class="opening-copy">
+          <div class="opening-title-group" id="opening-title-group">
+            <p class="astro-coords">PICO Space Program 2026 · 6DoF Newtonian Spatial Voyage · 310 — 880 kHz</p>
+            <h1 class="monument-title">
+              <span class="cn">B-612 信号</span>
+              <span class="en">Echoes of B-612</span>
+            </h1>
+          </div>
+
+          <div class="opening-epigraph" id="opening-epigraph">
+            <blockquote>
+              “夜晚，当你仰望星空，既然我住在其中一颗上，<br />对你来说，就好像所有的星星都在笑。”
+            </blockquote>
+            <cite>— Le Petit Prince · 驾驶「沙漠号」，去听六颗星的声音</cite>
+          </div>
+
+          <div class="opening-bottom-whisper" id="opening-bottom">
+            <p class="opening-tagline">登 360° 无框气泡穹顶飞船 · 赴六颗微缩星球之约 · 唤醒 90 BPM 星海合奏</p>
+            <div class="scroll-thread" aria-hidden="true">
+              <span>Scroll to Unfold</span>
+              <span class="scroll-thread-line"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         MOVEMENT II — Sticky 6-Planet Orbital Drift & Antique Brass Arc Dial
+         =================================================================== -->
+    <section class="act-voyage" id="act-voyage" aria-label="六星轨道漂流与黄铜弧形调频台">
+      <div class="voyage-sticky">
+        <div class="voyage-stage">
+          <!-- Left: Poetic Literary Planet Lore (Zero Boxes) -->
+          <div class="voyage-editorial" id="voyage-editorial" aria-live="polite">
+            <div class="planet-header-meta">
+              <span class="planet-roman" id="planet-roman">I</span>
+              <span class="planet-ink-seal" id="planet-ink-seal" title="SignalAlbum.kt 原生手绘星辰线稿"></span>
+            </div>
+            <div class="planet-coords" id="planet-coords">310.0 KHZ · ORBIT 310 M · R 55 M · 9.8 M/S² (1.0G)</div>
+            <h2 class="planet-title-cn" id="planet-title-cn">撒哈拉母星</h2>
+            <p class="planet-subtitle-fr" id="planet-subtitle-fr">Le Désert Natal · 弦乐 · 启航星火</p>
+            <blockquote class="planet-quote" id="planet-quote">
+              “发动机重新轰鸣的那一刻，沙漠的风又吹向了群星。”
+            </blockquote>
+            <p class="planet-prose" id="planet-prose">
+              温暖金黄沙丘、篝火与木石起飞栈桥。自转（150s）快于公转（240s），巨阳自沙海地平线缓缓升落；步入船底金色牵引光束，1.6 秒直入全景气泡座舱。
+            </p>
+            <p class="planet-notice" id="planet-notice" hidden></p>
+            <div class="planet-plate-actions">
+              <button type="button" class="text-action" id="toggle-capture-view">切换 PICO OS 6 实机画面</button>
+              <span id="tuner-freq-inline">310.0 kHz · SAHARA</span>
+            </div>
+          </div>
+
+          <!-- Right: Radial Iris Astronomical Plate + 0.5px Rotating Astrolabe -->
+          <div class="voyage-plate-stage">
+            <div class="astrolabe-frame">
+              <svg class="astrolabe-ring-svg" id="astrolabe-ring" viewBox="0 0 500 500" aria-hidden="true">
+                <circle cx="250" cy="250" r="242" fill="none" stroke="rgba(201,157,102,0.28)" stroke-width="0.6" />
+                <circle cx="250" cy="250" r="230" fill="none" stroke="rgba(201,157,102,0.16)" stroke-width="0.5" stroke-dasharray="2 6" />
+                <line x1="250" y1="0" x2="250" y2="20" stroke="rgba(201,157,102,0.45)" stroke-width="0.7" />
+                <line x1="250" y1="480" x2="250" y2="500" stroke="rgba(201,157,102,0.45)" stroke-width="0.7" />
+                <line x1="0" y1="250" x2="20" y2="250" stroke="rgba(201,157,102,0.45)" stroke-width="0.7" />
+                <line x1="480" y1="250" x2="500" y2="250" stroke="rgba(201,157,102,0.45)" stroke-width="0.7" />
+                <line x1="74" y1="74" x2="86" y2="86" stroke="rgba(201,157,102,0.32)" stroke-width="0.6" />
+                <line x1="426" y1="74" x2="414" y2="86" stroke="rgba(201,157,102,0.32)" stroke-width="0.6" />
+                <line x1="74" y1="426" x2="86" y2="414" stroke="rgba(201,157,102,0.32)" stroke-width="0.6" />
+                <line x1="426" y1="426" x2="414" y2="414" stroke="rgba(201,157,102,0.32)" stroke-width="0.6" />
+              </svg>
+
+              <div class="iris-aperture">
+                <div class="iris-layer is-base" data-world-id="planet_home">
+                  <img src="./references/05_planets_wide_panorama/01_planet_home_sahara_panorama.jpg" alt="撒哈拉母星金黄沙丘与木栈桥全景" />
+                </div>
+                <div class="iris-layer" data-world-id="planet_rose">
+                  <img src="./references/05_planets_wide_panorama/02_planet_rose_b612_panorama.jpg" alt="B-612 玫瑰星玻璃罩红玫瑰与猴面包树拱门全景" />
+                </div>
+                <div class="iris-layer" data-world-id="planet_twilight">
+                  <img src="./references/05_planets_wide_panorama/03_planet_twilight_329_panorama.jpg" alt="329 号点灯人星山巅铸铁路灯全景" />
+                </div>
+                <div class="iris-layer" data-world-id="planet_ring">
+                  <img src="./references/05_planets_wide_panorama/04_planet_ring_328_panorama.jpg" alt="328 号碎星环金色陨石带与黄铜星秤全景" />
+                </div>
+                <div class="iris-layer" data-world-id="planet_well">
+                  <img src="./references/05_planets_wide_panorama/05_planet_well_wheat_panorama.jpg" alt="麦田深井星金色麦浪与古井全景" />
+                </div>
+                <div class="iris-layer" data-world-id="planet_ridge">
+                  <img src="./references/05_planets_wide_panorama/06_planet_ridge_330_panorama.jpg" alt="330 号苍蓝观测星雪脊与青铜浑天仪全景" />
+                </div>
+                <div class="iris-layer" data-world-id="station_sun">
+                  <img src="./references/06_easter_eggs/01_station_sun_44th_sunset.jpg" alt="第 44 次日落太阳站极近轨木石露台" />
+                </div>
+                <div class="iris-layer" data-world-id="planet_shadow">
+                  <img src="./references/06_easter_eggs/02_hidden_asteroid_boa_fox.jpg" alt="B-613 暗影星蛇吞象山脊与金色围巾" />
+                </div>
+              </div>
+
+              <div class="plate-degree-caption" id="plate-degree-caption">SAHARA · 泊位罗盘与木栈桥 · 公转 240s</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Whisper-Thin Antique Brass Arc Frequency Dial + Live Sine Thread -->
+        <div class="arc-tuner-dock">
+          <div class="chorus-epigraph-bar" id="chorus-epigraph-bar">
+            “六段 90 BPM 星辰分轨同相齐鸣——整片夜空的星星，正像五亿个小铃铛般轻笑。”
+          </div>
+
+          <canvas id="sine-thread-canvas" aria-label="90 BPM 实时星辰正弦声波细线"></canvas>
+
+          <div class="arc-dial-wrap" id="arc-dial-wrap" role="slider" aria-label="古董黄铜弧形深空调频仪 (178 至 990 kHz，可拖动或点击天体刻度)" tabindex="0">
+            <svg class="arc-dial-svg" viewBox="0 0 860 72">
+              <!-- Delicate 0.5px convex celestial brass arc -->
+              <path d="M 54 42 Q 430 -2 806 42" fill="none" stroke="rgba(201,157,102,0.34)" stroke-width="0.8" />
+              <path d="M 54 47 Q 430 3 806 47" fill="none" stroke="rgba(201,157,102,0.14)" stroke-width="0.5" stroke-dasharray="1.5 5" />
+
+              <!-- 8 Astronomical Frequency Ticks (6 Primary + 2 Hidden Fringes) -->
+              <g class="arc-tick-group" data-world-id="station_sun">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.2" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">178 · 日落站</text>
+              </g>
+              <g class="arc-tick-group is-active" data-world-id="planet_home">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.8" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">310 · 母星</text>
+              </g>
+              <g class="arc-tick-group" data-world-id="planet_rose">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.8" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">420 · B-612</text>
+              </g>
+              <g class="arc-tick-group" data-world-id="planet_twilight">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.8" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">510 · 329</text>
+              </g>
+              <g class="arc-tick-group" data-world-id="planet_ring">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.8" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">620 · 碎星环</text>
+              </g>
+              <g class="arc-tick-group" data-world-id="planet_well">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.8" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">740 · 深井</text>
+              </g>
+              <g class="arc-tick-group" data-world-id="planet_ridge">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.8" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">880 · 330</text>
+              </g>
+              <g class="arc-tick-group" data-world-id="planet_shadow">
+                <circle class="arc-tick-dot" cx="0" cy="0" r="2.2" />
+                <text class="arc-tick-label" x="0" y="21" text-anchor="middle">990 · B-613</text>
+              </g>
+
+              <!-- Antique Brass Tuning Needle -->
+              <g id="arc-needle-group" transform="translate(176, 28)">
+                <line x1="0" y1="-14" x2="0" y2="10" stroke="#efe6d5" stroke-width="1.2" />
+                <circle cx="0" cy="-15" r="2.4" fill="#c99d66" />
+                <circle cx="0" cy="0" r="5.5" fill="none" stroke="#c99d66" stroke-width="0.8" />
+              </g>
+            </svg>
+          </div>
+
+          <div class="tuner-whispers">
+            <div class="tuner-whispers-group">
+              <button type="button" class="whisper-btn" id="whisper-audio-btn">开启 90 BPM 声波监听</button>
+              <button type="button" class="whisper-btn" id="whisper-chorus-btn">唤醒六星合鸣</button>
+            </div>
+            <div class="tuner-whispers-group">
+              <button type="button" class="whisper-btn" data-secret-tune="station_sun">秘境 I · 第 44 次日落 (178 kHz)</button>
+              <button type="button" class="whisper-btn" data-secret-tune="planet_shadow">秘境 II · B-613 暗影星 (990 kHz)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         MOVEMENT III — 56s 2K Widescreen Screening & Bare-Hand Monograph
+         =================================================================== -->
+    <section class="editorial-flow" id="act-monograph" aria-label="航程影像与裸手飞行手记">
+      <div class="cinema-plate">
+        <div class="monograph-heading">
+          <p class="monograph-kicker">Cinématographe · 56s 2K Spatial Film</p>
+          <h2 class="monograph-title">五十六秒星海胶片<em>La Traversée</em></h2>
+          <p class="monograph-lead">
+            自撒哈拉木栈桥步入船底金色光束，点火升空直面沸腾巨阳，以纯牛顿六自由度惯性掠过公转微星、透过脚下透明圆窗降落玫瑰星地表，直至六声部星海合奏在座舱四周缓缓绽放。
+          </p>
+        </div>
+
+        <div class="cinema-frame">
+          <video class="cinema-video-el plate-grade" controls preload="metadata" poster="./showcase/media/cover.jpg">
+            <source src="https://github.com/Grayon/EchoesOfB612/releases/download/v1.0.0/EchoesOfB612_Demo_56s_2K.mp4" type="video/mp4" />
+            您的浏览器暂不支持内嵌视频，请直接通过下方链接观看 2K MP4 航程短片。
+          </video>
+        </div>
+
+        <div class="cinema-colophon">
+          <span>2560 × 1440 · 90 BPM SIX-STEM SPATIAL MIX · RELEASE V1.0.0</span>
+          <div class="cinema-colophon-links">
+            <a href="https://github.com/Grayon/EchoesOfB612/releases/download/v1.0.0/EchoesOfB612_Demo_56s_2K.mp4" target="_blank" rel="noopener noreferrer">下载 2K 原版影片 ↗</a>
+            <a href="./design/preview.html">SpatialUI 交互设计原稿 →</a>
+            <a href="./showcase/B612.html">仓库内置离线展厅 →</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bare-Hand Poetic Sequence & Ship Three-View Monograph -->
+      <div class="monograph-spread" id="bare-hand-ledger">
+        <figure class="blueprint-figure">
+          <p class="monograph-kicker">Planche Technique · Le Vaisseau « Le Désert »</p>
+          <h2 class="monograph-title">无框气泡座舱与无杆飞行<em>L’Ancre d’Air</em></h2>
+          <p class="monograph-lead" style="margin-bottom: 28px;">
+            座舱内彻底移除了任何遮挡星空的虚拟摇杆与走廊步行。铆接氧化铜铁机身之下，四组油气减震滑橇（2.95 m → 1.43 m 触地压缩）与脚下透明着陆圆窗守护每一次低重力降落。
+          </p>
+          <div class="blueprint-img-wrap">
+            <img src="./references/02_spaceship_and_cockpit/04_spaceship_three_view_the_desert.jpg" alt="沙漠号气泡穹顶飞船正视、侧视与顶视三视图手稿" />
+          </div>
+          <figcaption class="fig-caption">
+            <strong>PLANCHE I</strong> — THE DESERT · 360° BUBBLE CANOPY &amp; OLEO-PNEUMATIC SKIDS
+          </figcaption>
+        </figure>
+
         <div>
-          <div class="lightbox-title" id="lightbox-title">B-612 信号</div>
-          <div class="lightbox-sub" id="lightbox-sub"></div>
+          <div class="manual-mode-strip" role="tablist" aria-label="飞行操控体系切换">
+            <button type="button" class="mode-link is-active" data-ledger="hand" role="tab" aria-selected="true">无杆裸手 · Air-Anchor</button>
+            <button type="button" class="mode-link" data-ledger="controller" role="tab" aria-selected="false">PICO 双手柄</button>
+            <button type="button" class="mode-link" data-ledger="keyboard" role="tab" aria-selected="false">模拟器键盘</button>
+          </div>
+          <div class="poetic-ledger" id="poetic-ledger"></div>
         </div>
-        <div class="lightbox-actions">
-          <button type="button" class="btn btn-sm" id="lightbox-prev">‹ 上一张</button>
-          <button type="button" class="btn btn-sm" id="lightbox-next">下一张 ›</button>
-          <button type="button" class="btn btn-sm btn-primary" id="lightbox-close">关闭 (Esc)</button>
+      </div>
+
+      <!-- Hairline Technical Colophon Notes -->
+      <div class="colophon-columns">
+        <div class="colophon-note">
+          <h4>I · 120 Hz Newtonian Mechanics</h4>
+          <p>
+            基于固定 1/120 秒半隐式欧拉积分与多天体反平方引力影响域（SOI）；三阶段物理自动驾驶内置太阳角动量能量守恒防擦日判据，绝无脚本瞬移。
+          </p>
         </div>
+        <div class="colophon-note">
+          <h4>II · Zero-Drift 90 BPM Symphony</h4>
+          <p>
+            六颗主星等长 16.0 秒同调式分轨与三处环境声源首帧同步循环；环形中值相位滤波器以 ≤ 0.6% 微速率纠偏消除解码器漂移，集齐后化作 25 秒环绕合奏。
+          </p>
+        </div>
+        <div class="colophon-note">
+          <h4>III · Native PICO OS 6 &amp; Open Pipeline</h4>
+          <p>
+            Kotlin 2.1.20 + PICO Spatial SDK 6.3.4 原生构建，支持 Mixed DefaultStage 一键客厅 MR 透视与折叠三窗；含 518,784 点碰撞高度图与 96 项通过的 JUnit 单测。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         MOVEMENT IV — Asymmetric Museum Prints & 35mm Darkroom Filmstrip
+         =================================================================== -->
+    <section class="museum-gallery" id="act-filmstrip" aria-label="暗房实机印相与胶片接触印样">
+      <div class="monograph-heading">
+        <p class="monograph-kicker">Tirages d’Art · Photography &amp; Spatial UI Archive</p>
+        <h2 class="monograph-title">暗房印相与空间界面底片<em>Les Planches</em></h2>
+        <p class="monograph-lead">
+          采自 PICO OS 6 模拟器（Pico_Emulator_6_3）与原生 PBR 场景渲染。轻触任意印相即可进入全屏暗房检视。
+        </p>
+      </div>
+
+      <!-- 6 Staggered Asymmetric Museum Prints (Edge-to-Edge, Zero Boxes) -->
+      <div class="asymmetric-prints">
+        <figure class="museum-print print-p1" data-lightbox-src="./showcase/media/plate_01_sahara.jpg" data-lightbox-title="FIG. 01 — 撒哈拉木栈桥与金色牵引光束" data-lightbox-sub="沙漠号停泊于母星沙丘栈桥，步入船底光束一键落座全景驾驶位">
+          <div class="museum-print-img">
+            <img class="plate-grade" src="./showcase/media/plate_01_sahara.jpg" alt="撒哈拉母星木栈桥与飞船金色牵引光束" />
+          </div>
+          <figcaption class="fig-caption"><strong>FIG. 01</strong> — SAHARA HARBOR PIER &amp; TRACTOR BEAM</figcaption>
+        </figure>
+
+        <figure class="museum-print print-p2" data-lightbox-src="./design/assets/rose.jpg" data-lightbox-title="FIG. 02 — B-612 山巅玻璃罩红玫瑰" data-lightbox-sub="PICO OS 6 模拟器实机：走近红玫瑰收录八音盒旋律【玫瑰星露】">
+          <div class="museum-print-img">
+            <img class="plate-grade" src="./design/assets/rose.jpg" alt="模拟器实机：B-612 玻璃罩红玫瑰" />
+          </div>
+          <figcaption class="fig-caption"><strong>FIG. 02</strong> — LA ROSE SOUS GLOBE · EMULATOR</figcaption>
+        </figure>
+
+        <figure class="museum-print print-p3" data-lightbox-src="./design/assets/station.jpg" data-lightbox-title="FIG. 03 — 第 44 次日落太阳站实机" data-lightbox-sub="极近轨 178 m 木石黄铜露台与直面巨阳的孤椅">
+          <div class="museum-print-img">
+            <img class="plate-grade" src="./design/assets/station.jpg" alt="模拟器实机：第 44 次日落太阳站" />
+          </div>
+          <figcaption class="fig-caption"><strong>FIG. 03</strong> — THE 44TH SUNSET TERRACE</figcaption>
+        </figure>
+
+        <figure class="museum-print print-p4" data-lightbox-src="./showcase/media/plate_03_b612_surface.jpg" data-lightbox-title="FIG. 04 — 猴面包树拱门下的玫瑰星地表" data-lightbox-sub="净空逾 12 米的天然树根拱门、冒烟小火山与微缩童话地表">
+          <div class="museum-print-img">
+            <img class="plate-grade" src="./showcase/media/plate_03_b612_surface.jpg" alt="B-612 玫瑰星猴面包树拱门与红玫瑰全景" />
+          </div>
+          <figcaption class="fig-caption"><strong>FIG. 04</strong> — BAOBAB ARCH OF ASTEROID B-612</figcaption>
+        </figure>
+
+        <figure class="museum-print print-p5" data-lightbox-src="./showcase/media/plate_05_mr_livingroom.jpg" data-lightbox-title="FIG. 05 — 混合现实（MR）客厅星系透视" data-lightbox-sub="一键开启 DefaultStage Mixed 透视，让沸腾巨阳与六颗公转微星悬浮于真实房间">
+          <div class="museum-print-img">
+            <img class="plate-grade" src="./showcase/media/plate_05_mr_livingroom.jpg" alt="混合现实透视将微缩太阳系融入真实客厅" />
+          </div>
+          <figcaption class="fig-caption"><strong>FIG. 05</strong> — MIXED REALITY LIVING ROOM PASSTHROUGH</figcaption>
+        </figure>
+
+        <figure class="museum-print print-p6" data-lightbox-src="./design/assets/shadow.jpg" data-lightbox-title="FIG. 06 — 外星本影中的 B-613 暗影星" data-lightbox-sub="开启座舱大灯破开 330 号外星背阳阴影，显现蛇吞象山脊与金色围巾">
+          <div class="museum-print-img">
+            <img class="plate-grade" src="./design/assets/shadow.jpg" alt="模拟器实机：B-613 暗影星大灯显形" />
+          </div>
+          <figcaption class="fig-caption"><strong>FIG. 06</strong> — UMBRA OF B-613 · HEADLIGHT REVEAL</figcaption>
+        </figure>
+      </div>
+
+      <!-- 35mm Contact-Sheet Horizontal Filmstrip (All Remaining Authentic Captures & SpatialUI States) -->
+      <div class="filmstrip-section">
+        <div class="filmstrip-header">
+          <span class="filmstrip-title">35mm Contact Sheet · Complete Simulator &amp; SpatialUI Plates (07 — 27)</span>
+          <div class="filmstrip-filters" role="group" aria-label="底片分类过滤">
+            <button type="button" class="strip-filter is-active" data-strip-filter="all">全部底片 (21)</button>
+            <button type="button" class="strip-filter" data-strip-filter="emulator">实机与视觉 (9)</button>
+            <button type="button" class="strip-filter" data-strip-filter="ui">SpatialUI 界面 (12)</button>
+          </div>
+        </div>
+
+        <div class="filmstrip-rail">
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./showcase/media/plate_02_solar_system.jpg" data-lightbox-title="PLATE 07 — 飞越微缩太阳系" data-lightbox-sub="360° 全景无遮挡驾驶与目标锁定巡航">
+            <div class="film-frame-img"><img class="plate-grade" src="./showcase/media/plate_02_solar_system.jpg" alt="飞越微缩太阳系全景座舱" /></div>
+            <div class="film-frame-cap"><span>NO. 07</span><span>SOLAR FLIGHT</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./showcase/media/plate_04_sunset_station.jpg" data-lightbox-title="PLATE 08 — 日冕边缘的第 44 次日落站" data-lightbox-sub="距太阳耀斑层仅 38 米的木石黄铜空间站">
+            <div class="film-frame-img"><img class="plate-grade" src="./showcase/media/plate_04_sunset_station.jpg" alt="极近轨第 44 次日落太阳站" /></div>
+            <div class="film-frame-cap"><span>NO. 08</span><span>CORONA STATION</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./design/assets/pier.jpg" data-lightbox-title="PLATE 09 — 撒哈拉木栈桥实机起点" data-lightbox-sub="PICO OS 6 模拟器实机抓帧：母星泊位与沙漠号">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/assets/pier.jpg" alt="模拟器实机：母星木栈桥起点" /></div>
+            <div class="film-frame-cap"><span>NO. 09</span><span>PIER START</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./design/assets/brake.jpg" data-lightbox-title="PLATE 10 — 目标锁定与反推制动实机" data-lightbox-sub="PICO OS 6 模拟器实机抓帧：第三阶段反推减速">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/assets/brake.jpg" alt="模拟器实机：目标锁定与反推制动" /></div>
+            <div class="film-frame-cap"><span>NO. 10</span><span>RETRO BRAKE</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./design/assets/cruise.jpg" data-lightbox-title="PLATE 11 — 深空自由滑行实机" data-lightbox-sub="PICO OS 6 模拟器实机抓帧：牛顿无阻力惯性巡航">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/assets/cruise.jpg" alt="模拟器实机：深空解锁巡航" /></div>
+            <div class="film-frame-cap"><span>NO. 11</span><span>FREE CRUISE</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./design/assets/well.jpg" data-lightbox-title="PLATE 12 — 麦田古井水镜洞窟实机" data-lightbox-sub="PICO OS 6 模拟器实机抓帧：井底水镜与黄铜留声机">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/assets/well.jpg" alt="模拟器实机：麦田古井水镜洞窟" /></div>
+            <div class="film-frame-cap"><span>NO. 12</span><span>WELL MIRROR</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./design/assets/mixed.jpg" data-lightbox-title="PLATE 13 — 模拟器 MR 透视实机" data-lightbox-sub="PICO OS 6 模拟器实机抓帧：混合现实透视环境">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/assets/mixed.jpg" alt="模拟器实机：MR 透视模式" /></div>
+            <div class="film-frame-cap"><span>NO. 13</span><span>MR PASSTHROUGH</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./design/assets/album.jpg" data-lightbox-title="PLATE 14 — 实机折叠三窗与信号画册" data-lightbox-sub="PICO OS 6 模拟器实机抓帧：按需展开三窗与手绘明信片">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/assets/album.jpg" alt="模拟器实机：折叠三窗与画册" /></div>
+            <div class="film-frame-cap"><span>NO. 14</span><span>SIGNAL ALBUM</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="emulator" data-lightbox-src="./references/02_spaceship_and_cockpit/01_spaceship_exterior_sun_b612.jpg" data-lightbox-title="PLATE 15 — 沙漠号飞越巨阳与 B-612" data-lightbox-sub="铆接氧化铜铁机身、全景气泡穹顶与玫瑰星声波涟漪">
+            <div class="film-frame-img"><img class="plate-grade" src="./references/02_spaceship_and_cockpit/01_spaceship_exterior_sun_b612.jpg" alt="沙漠号外观与巨阳及 B-612 玫瑰星" /></div>
+            <div class="film-frame-cap"><span>NO. 15</span><span>THE DESERT</span></div>
+          </button>
+
+          <!-- 12 SpatialUI Screens (docs/design/screenshots/*) -->
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/flight.png" data-lightbox-title="PLATE 16 — SpatialUI 飞行与反推三窗" data-lightbox-sub="520×600 dp 中央主窗与左右 360 dp 副窗">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/flight.png" alt="SpatialUI 飞行与反推三窗" /></div>
+            <div class="film-frame-cap"><span>NO. 16</span><span>UI · FLIGHT</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/landing.png" data-lightbox-title="PLATE 17 — SpatialUI 降落辅助与共鸣采集" data-lightbox-sub="近地悬停开启降落模式与星辰共鸣采集">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/landing.png" alt="SpatialUI 降落与采集" /></div>
+            <div class="film-frame-cap"><span>NO. 17</span><span>UI · LANDING</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/surface.png" data-lightbox-title="PLATE 18 — SpatialUI 星球地表与登船" data-lightbox-sub="地表探索状态下的进出舱与返泊位动作">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/surface.png" alt="SpatialUI 地表与登船" /></div>
+            <div class="film-frame-cap"><span>NO. 18</span><span>UI · SURFACE</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/palm.png" data-lightbox-title="PLATE 19 — SpatialUI 左手掌心随身微菜单" data-lightbox-sub="翻掌朝向双眼 0.25s 呼出，零常驻视野遮挡">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/palm.png" alt="SpatialUI 左手掌心微菜单" /></div>
+            <div class="film-frame-cap"><span>NO. 19</span><span>UI · PALM MENU</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/ready.png" data-lightbox-title="PLATE 20 — SpatialUI 近地掌心降落就绪" data-lightbox-sub="接近星球表面时掌心菜单自动激活降落指令">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/ready.png" alt="SpatialUI 近地掌心菜单" /></div>
+            <div class="film-frame-cap"><span>NO. 20</span><span>UI · READY</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/unlocked.png" data-lightbox-title="PLATE 21 — SpatialUI 解除锁定自由航行" data-lightbox-sub="解锁目标后的纯净仪表读数">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/unlocked.png" alt="SpatialUI 解除锁定" /></div>
+            <div class="film-frame-cap"><span>NO. 21</span><span>UI · UNLOCKED</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/collected.png" data-lightbox-title="PLATE 22 — SpatialUI 信号采集完成" data-lightbox-sub="收录星辰旋律并即时写入信号画册">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/collected.png" alt="SpatialUI 信号采集完成" /></div>
+            <div class="film-frame-cap"><span>NO. 22</span><span>UI · COLLECTED</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/album.png" data-lightbox-title="PLATE 23 — SpatialUI 六段信号画册与试听" data-lightbox-sub="手绘钢笔明信片、中文短手记与单轨试听">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/album.png" alt="SpatialUI 六段信号画册" /></div>
+            <div class="film-frame-cap"><span>NO. 23</span><span>UI · ALBUM</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/secrets.png" data-lightbox-title="PLATE 24 — SpatialUI 两大隐藏秘境画册" data-lightbox-sub="收录第 44 次日落站与 B-613 暗影星手记">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/secrets.png" alt="SpatialUI 隐藏彩蛋画册" /></div>
+            <div class="film-frame-cap"><span>NO. 24</span><span>UI · SECRETS</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/finale.png" data-lightbox-title="PLATE 25 — SpatialUI 星海合鸣终章结语" data-lightbox-sub="25 秒六声部环绕合奏与原著浪漫结语">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/finale.png" alt="SpatialUI 星海合鸣终章" /></div>
+            <div class="film-frame-cap"><span>NO. 25</span><span>UI · FINALE</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/settings.png" data-lightbox-title="PLATE 26 — SpatialUI 探索舒适度与演示航点" data-lightbox-sub="球面闪现/平滑行走、分段转向与隔离存档演示入口">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/settings.png" alt="SpatialUI 探索设置" /></div>
+            <div class="film-frame-cap"><span>NO. 26</span><span>UI · SETTINGS</span></div>
+          </button>
+          <button type="button" class="film-frame" data-strip-cat="ui" data-lightbox-src="./design/screenshots/closed.png" data-lightbox-title="PLATE 27 — SpatialUI 默认收窗全景视野" data-lightbox-sub="收起三窗后保持 >90% 无遮挡深空视野">
+            <div class="film-frame-img"><img class="plate-grade" src="./design/screenshots/closed.png" alt="SpatialUI 默认收窗全景" /></div>
+            <div class="film-frame-cap"><span>NO. 27</span><span>UI · CANOPY</span></div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         MOVEMENT V — Full-Bleed Closing Curtain ("Next Experience → 03 · 逐鲸")
+         =================================================================== -->
+    <footer class="closing-curtain" id="act-curtain">
+      <div class="curtain-poem">
+        <img class="curtain-crest" src="./references/01_app_icon/app_icon_2048x2048.png" alt="B-612 信号圆形印记" width="52" height="52" />
+        <p>
+          “所有永恒的地图，最终都指向那片会笑的星空。<br />
+          当你再次抬头，五亿颗小铃铛已在夜色里替你守候。”
+        </p>
+      </div>
+
+      <div class="next-experience-block">
+        <span class="next-kicker">Next Experience · PICO Space Program 2026 Trilogy</span>
+        <a class="next-curtain-link" href="https://grayon.github.io/aetherwake/">
+          <span class="next-num">03 ·</span>
+          <span class="next-cn">逐鲸</span>
+          <span class="next-en">Aetherwake →</span>
+        </a>
+      </div>
+
+      <div class="curtain-footer">
+        <div>© 2026 Grayon · B-612 信号（Echoes of B-612） · MIT License</div>
+        <nav class="curtain-trilogy-nav" aria-label="三部曲页脚直达">
+          <a href="https://grayon.github.io/GenesisLab/">01 · 创世实验台 Genesis Lab</a>
+          <a class="is-current" href="https://grayon.github.io/EchoesOfB612/">02 · B-612 信号 Echoes of B-612</a>
+          <a href="https://grayon.github.io/aetherwake/">03 · 逐鲸 Aetherwake</a>
+          <a href="https://github.com/Grayon/EchoesOfB612" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </nav>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Frameless Darkroom Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-label="暗房印相全屏检视">
+    <div class="lightbox-top">
+      <span id="lightbox-counter">PLATE 01 / 27</span>
+      <button type="button" id="lightbox-close">关闭 (ESC) ×</button>
+    </div>
+    <div class="lightbox-stage">
+      <img id="lightbox-img" src="./showcase/media/cover.jpg" alt="暗房印相预览" />
+    </div>
+    <div class="lightbox-bottom">
+      <div>
+        <span class="lightbox-caption-title" id="lightbox-title">B-612 信号</span>
+        <span class="lightbox-caption-sub" id="lightbox-sub"></span>
+      </div>
+      <div class="lightbox-controls">
+        <button type="button" id="lightbox-prev">← Prev</button>
+        <button type="button" id="lightbox-next">Next →</button>
       </div>
     </div>
   </div>
