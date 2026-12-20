@@ -35,6 +35,7 @@ import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.AnchorComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.EnvironmentLightingSettingsComponent
 import com.pico.spatial.core.ecs.anchor.AnchorTarget
 import com.pico.spatial.core.ecs.event.SceneEvents
 import com.pico.spatial.core.lifecycle.Cancellable
@@ -281,11 +282,13 @@ internal class FlightScene(
             root.enabled = false
             root.setName("SeatedOrigin")
             root.components.set(AnchorComponent(AnchorTarget.createCameraTarget(), AnchorComponent.TrackingMode.ONCE))
+            val envLighting = EnvironmentLightingSettingsComponent(SpaceLighting.targetIblScale(simulation.state))
+            root.components.set(envLighting)
 
             progress(StartupStage.WORLDS)
             val symphony = SpatialSymphonyEngine()
             cleanup.onClose(symphony::close)
-            val exterior = SolarSystemScene(root, targetLabel, closingLine)
+            val exterior = SolarSystemScene(root, targetLabel, closingLine, envLighting)
             cleanup.onClose(exterior::close)
             val ship = CockpitBuilder(root)
             cleanup.onClose(ship::close)
@@ -298,11 +301,14 @@ internal class FlightScene(
                     System.nanoTime() - began
                 }
                 try {
-                    exterior.build(verbose)
+                    exterior.build(verbose, mixedReality = simulation.state.settings.mixedReality)
                     ensureCurrent(token)
                     val worldsReady = System.nanoTime()
                     progress(StartupStage.SHIP)
-                    ship.build(oledPanel, promptPanel, palmPanel, exterior.homePadAnchor, verbose)
+                    ship.build(
+                        oledPanel, promptPanel, palmPanel, exterior.homePadAnchor, verbose,
+                        registerSpaceIblReceivers = exterior::registerSpaceIblReceivers,
+                    )
                     ensureCurrent(token)
                     val shipReady = System.nanoTime()
                     progress(StartupStage.AUDIO)
@@ -327,7 +333,7 @@ internal class FlightScene(
             val emptyHands = HandGestureOutput()
             lastControl = FlightInputState()
             exterior.draw(state, initialLock, reading)
-            ship.draw(state, lastControl, emptyHands)
+            ship.draw(state, lastControl, emptyHands, lighting = exterior.lighting)
             publishTelemetry(state, lastControl, emptyHands, initialLock, reading, force = true)
             if (verbose && holdBoardingPreview) {
                 Log.i("B612", "BOARDING_BEAM preview held at ${state.player.localPosition}")
@@ -423,7 +429,7 @@ internal class FlightScene(
             val state = simulation.advance(dt, control)
             val lock = AutopilotController.locked(state)
             val reading = Signals.reading(state)
-            exterior.draw(state, lock, reading)
+            exterior.draw(state, lock, reading, dt)
             val blinking = state.time - state.player.blinkStart <= PlayerSurfaceLocomotion.BLINK_SECONDS
             val walking = state.phase == GamePhase.ON_FOOT_SURFACE
             val headRotation = handRotation ?: if (head != null && (walking || blinking)) {
@@ -432,7 +438,7 @@ internal class FlightScene(
             val blinkPosition = if (head != null && blinking) {
                 handPosition ?: root.convertPositionFrom(head.position, null).vec()
             } else Vec.ZERO
-            ship.draw(state, control, handOut, blinkPosition, headRotation)
+            ship.draw(state, control, handOut, blinkPosition, headRotation, exterior.lighting)
             if (state.systems.impactTime > prev.systems.impactTime) audio.touchdown(state.systems.impactSpeed)
             if (prev.journal !== state.journal || prev.settings != state.settings || prev.demo != state.demo) {
                 if (state.journal.discovered.size > prev.journal.discovered.size && prev.demo == state.demo) audio.chime()

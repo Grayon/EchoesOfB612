@@ -43,7 +43,7 @@ class FlightDemonstration(private var waitForPilot: Boolean = false) {
                 else -> advance(Cue.SEAT)
             }
             Cue.SEAT -> if (seated && age > 3.0) advance(Cue.LAUNCH) else idle
-            Cue.LAUNCH -> if (age < 4.0) ASCEND else {
+            Cue.LAUNCH -> if (age < 2.2) ASCEND else {
                 val rose = state.bodies.first { it.body == Solar.rose }
                 val sightline = state.ship.orientation.inverse().rotate((rose.center - state.ship.position).unit())
                 advance(Cue.LOCK, FlightInputState(toggleLock = true, aim = sightline))

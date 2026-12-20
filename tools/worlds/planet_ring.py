@@ -110,7 +110,7 @@ def merchant_world():
                   + padded[pad-step:pad-step+rows] + padded[pad+step:pad+step+rows]) * .25
         horizon += np.clip((nearby-disp)*(64/step),0,.22)
     ao = np.clip(1 - horizon - .31*pit - .29*dark - .14*fracture,.23,1)
-    albedo *= (.82+.18*ao)[...,None]
+    albedo *= (.72+.28*ao)[...,None]
     height = .096*steps*cap + 1.9*disp + .19*strata + .18*chip + .058*grit - .12*fracture - .092*dark + .084*gold
     # Integrate thin veins over a whole normal/ORM texel. A point sample loses
     # the forked tips and creates flickering highlights as the planet rotates.
@@ -118,8 +118,8 @@ def merchant_world():
         return field.reshape(512,2,1024,2).mean(axis=(1,3))
 
     seam = half(gold)
-    metal = .90*seam
-    rough = (.81+.038*half(mass))*(1-seam) + .24*seam
+    metal = .94*seam
+    rough = (.83+.045*half(mass))*(1-seam) + .19*seam
     normal = height_to_normal(half(height), lat[::2,::2], strength=3.7)
     rock_mat = make_planet_material("RingAurum", "PlanetRing", albedo, rough, normal, metallic=metal)
     packed = CACHE / "PlanetRing_ORM.png"
@@ -158,7 +158,7 @@ def printed_material(name, pixels, glow=None):
     dy = np.roll(relief, -1, 0)-np.roll(relief, 1, 0)
     normal = np.dstack((128-np.rint(scale*dx), 128+np.rint(scale*dy), np.full_like(dx, 255)))
     return make_planet_material(name, name, pixels, gloss, normal, albedo_jpg=False,
-        emissive=emission, emissive_strength=1.28*strength, emissive_jpg=False,
+        emissive=emission, emissive_strength=1.42*strength, emissive_jpg=False,
         alpha_mode="BLEND" if dust else "OPAQUE", double_sided=True)
 
 

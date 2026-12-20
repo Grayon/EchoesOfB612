@@ -265,7 +265,7 @@ def make_planet_material(
         ao = np.clip(ao, 0.0, 1.0)
         # Preserve alpha and leave the caller's arrays untouched, including uint8 inputs.
         albedo = albedo.astype(np.float32, copy=True)
-        albedo[..., :3] *= 0.82 + 0.18 * ao[..., None]
+        albedo[..., :3] *= 0.72 + 0.28 * ao[..., None]
     r_ch = np.clip(rough * 255.0, 5 if alpha_mode == "BLEND" else 20, 255)
     m_ch = np.zeros_like(rough) if metallic is None else metallic * 255.0
     orm = np.dstack((ao * 255.0, r_ch, m_ch))
@@ -357,8 +357,8 @@ def add_glass_mat(name, tint=(0.86, 0.94, 1.0), rough=0.08, alpha=0.22, ior=1.45
     mat = optical_material(name, tint, rough=rough, alpha=alpha, frost=frost, emit_strength=emit_strength)
     inputs = mat.node_tree.nodes["Principled BSDF"].inputs
     inputs["IOR"].default_value = ior
-    # A slight specular reduction lets Blender export KHR_materials_ior with KHR_materials_specular.
-    inputs["Specular IOR Level"].default_value = 0.48
+    # A slight specular tweak lets Blender export KHR_materials_ior with KHR_materials_specular.
+    inputs["Specular IOR Level"].default_value = 0.56
     return mat
 
 
@@ -392,48 +392,52 @@ def textured_prop_mat(
         joint = np.exp(-np.square(np.sin(v * 3) * 12))
         pattern = 0.39 + 0.38 * field + 0.28 * rings + 0.12 * fiber + 0.1 * grit + 0.45 * joint
         bump = 0.16 * field - 0.10 * rings - 0.044 * fiber - 0.38 * joint
+        rough = rough + 0.11 * joint + 0.06 * rings - 0.05 * field
     elif grain == "corrugated":
         wave = 0.5 + 0.5 * np.cos(u * 14)
         rust = np.clip(0.25 + 1.35 * field + 0.24 * grit + 0.25 * (1 - wave), 0, 1)
         pattern = rust
         bump = 0.88 * wave + 0.12 * rust
-        metal = metal_base * (1 - 0.85 * rust)
-        rough += 0.26 * rust
+        metal = metal_base * (1 - 0.88 * rust)
+        rough = rough + 0.32 * rust - 0.08 * wave
     elif grain == "metal":
-        # Brushed grooves broken up by patches of tarnish.
+        # Brushed grooves broken up by patches of tarnish and bright edge scratches.
         brush = value_noise3(tx * 2, ty * 2, tz * 48, seed + 9)
         scratch = np.clip((brush - 0.45) * 3.5, 0, 1)
-        pattern += 0.12 * brush + 0.12 * scratch
-        bump = 0.15 * field + 0.05 * brush - 0.12 * scratch
-        rough += 0.10 * brush
+        pattern += 0.12 * brush + 0.14 * scratch
+        bump = 0.15 * field + 0.055 * brush - 0.13 * scratch
+        rough = rough + 0.12 * brush - 0.14 * scratch
+        metal = metal_base + (0.96 - metal_base) * 0.35 * scratch
     elif grain == "bark":
         fold = np.abs(np.sin(13 * u + 3.4 * field + np.sin(4 * v)))
         fissure = (1 - fold) ** 3
         pattern += 0.36 * fissure
         bump = 0.33 * field + 0.25 * fold - 0.43 * fissure
+        rough = rough + 0.12 * fissure - 0.06 * fold
     elif grain == "copper_verdigris":
         patina = np.clip((field + 0.07 * grit - 0.02) * 4 + 0.4, 0, 1)
         pattern = patina
         bump = 0.13 * field + patina * (0.14 + 0.13 * grit)
         metal = metal_base * (1 - 0.95 * patina)
-        rough += 0.33 * patina
+        rough = rough + 0.38 * patina - 0.08 * (1 - patina)
     elif grain == "fabric":
         warp, weft = np.cos(24 * u), np.cos(24 * v)
         over = 0.5 + 0.5 * warp * weft
         weave = over * warp ** 2 + (1 - over) * weft ** 2
         pattern += 0.22 * (weave - 0.5)
         bump = 0.23 * weave + 0.13 * field
+        rough = rough + 0.08 * (1 - weave)
     elif grain in {"gold_ore", "ice"}:
         vein = np.clip(1 - np.abs(field + 0.04 * grit) * 16, 0, 1)
         if grain == "gold_ore":
             pattern = np.clip(vein * 1.6 + 0.16 * grit, 0, 1)
             metal = metal_base + (0.96 - metal_base) * pattern
-            rough = rough_base * (1 - pattern) + 0.24 * pattern
+            rough = rough_base * (1 - pattern) + 0.18 * pattern
             bump = 0.45 * field + 0.18 * pattern + 0.12 * grit
         else:
             pattern = 0.30 + 0.55 * field + 0.62 * vein
             bump = 0.14 * field - 0.20 * vein
-            rough += 0.12 * vein
+            rough = rough + 0.18 * vein - 0.06 * (1 - vein)
     elif grain == "fur":
         hairs = np.sin(83 * u + 6 * field + 2 * np.sin(3 * v))
         locks = np.sin(20 * u + 3 * field + 1.4 * np.sin(3 * v))
@@ -443,18 +447,20 @@ def textured_prop_mat(
         chips = np.clip((field + 0.18 * grit - 0.27) * 12, 0, 1)
         pattern = 0.12 + 0.18 * field + 0.85 * chips
         bump = 0.07 * field - 0.21 * chips
-        metal = metal_base * 0.08 + 0.88 * chips
-        rough -= 0.18 * chips
+        metal = metal_base * 0.08 + 0.90 * chips
+        rough = rough - 0.22 * chips
     elif grain == "slate":
         strata = np.sin(12 * v + 2 * u + 4 * field)
         ledge = np.tanh(5 * strata)
         pattern += 0.18 * ledge
         bump = 0.18 * ledge + 0.28 * field + 0.09 * grit
+        rough = rough + 0.08 * np.abs(ledge) - 0.04 * field
     else:  # "stone", legacy "rock", and the generic mineral fallback
         ridge = ridged3(tx, ty, tz, freq=3.5, octaves=3, seed=seed + 3)
         pores = np.clip((-grit - 0.45) * 3, 0, 1)
         pattern += 0.21 * pores - 0.15 * ridge
         bump = 0.53 * ridge + 0.32 * field - 0.23 * pores
+        rough = rough + 0.10 * pores - 0.06 * ridge
 
     # Estimate recessed areas at two scales. Wrap every filter across the tile
     # boundary so cavity, specular response and tangent normals agree there.
@@ -464,14 +470,14 @@ def textured_prop_mat(
         around = sum(np.roll(bump, d, axis) for axis in (0, 1) for d in (-step, step)) * 0.25
         cavity += weight * np.maximum(around - bump, 0)
     cavity = np.clip(cavity, 0, 1)
-    ao = 1 - 0.38 * cavity
+    ao = np.clip(1 - 0.48 * cavity, 0.28, 1.0)
     pattern = np.clip(pattern, 0, 1)
     c0, c1 = np.asarray((base_rgb, var_rgb), dtype=np.float32) * 255
     albedo = c0 + (c1 - c0) * pattern[..., None]
-    rough = np.clip(rough + 0.14 * (pattern - 0.5) + 0.13 * cavity + 0.05 * grit, 0.08, 0.98)
-    metal = np.clip(metal * (1 - 0.14 * cavity), 0, 1)
+    rough = np.clip(rough + 0.18 * (pattern - 0.5) + 0.16 * cavity + 0.07 * grit, 0.08, 0.98)
+    metal = np.clip(metal * (1 - 0.22 * cavity), 0, 1)
 
-    dy, dx = [(np.roll(bump, -1, axis) - np.roll(bump, 1, axis)) * (1.3 * size / 384) for axis in (0, 1)]
+    dy, dx = [(np.roll(bump, -1, axis) - np.roll(bump, 1, axis)) * (1.50 * size / 384) for axis in (0, 1)]
     nrm = np.dstack((-dx, dy, np.ones_like(bump)))
     nrm /= np.linalg.norm(nrm, axis=2, keepdims=True)
     return make_planet_material(name, prefix, albedo, rough, (nrm + 1) * 127.5, metallic=metal, ao=ao)

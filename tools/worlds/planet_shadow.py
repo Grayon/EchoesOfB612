@@ -255,7 +255,7 @@ def bake_rock(bm):
 # Eight finishes including glass and luminous filaments. Small hardware, paint,
 # enamel and tanned leather share a weathered trim sheet with independent ORM.
 TRIM = {
-    "brass": ((149,103,52),.52,.71), "steel": ((77,76,75),.55,.73),
+    "brass": ((162,110,54),.38,.84), "steel": ((80,81,82),.42,.82),
     "ink": ((29,21,18),.25,.06), "tire": ((42,36,32),.84,0),
     "red": ((120,43,26),.78,.05), "ivory": ((151,135,98),.79,.03),
     "hide": ((84,40,20),.69,0), "chalk": ((192,168,130),.66,0),
@@ -326,9 +326,9 @@ def materials():
     # A warm core tapering to amber at the outer edges of the chimney.
     y,x = np.mgrid[:32,:32].astype('f')/32
     heat = np.sin(pi*x)*np.sin(pi*y)
-    glow = np.dstack((np.ones_like(x),.412+.31*heat,.082+.27*heat))*255
-    mats["glow"] = make_planet_material("Shadow flame","ShadowFlame",glow*.71,.42+0*x,
-                    np.dstack((x*0+128,x*0+128,x*0+255)),emissive=glow,emissive_strength=.32)
+    glow = np.dstack((np.ones_like(x),.48+.36*heat,.10+.34*heat))*255
+    mats["glow"] = make_planet_material("Shadow flame","ShadowFlame",glow*.78,.36+0*x,
+                    np.dstack((x*0+128,x*0+128,x*0+255)),emissive=glow,emissive_strength=2.4)
     return mats
 
 
@@ -869,8 +869,8 @@ def wind_marker(camp):
     mat = make_planet_material(
         "Embroidered wool and star grass", "ShadowWeave", np.where(cloth, gold, blue),
         rough, (normal+1)*127.5, ao=.95+weave*.025,
-        emissive=np.where(cloth, gold*.39, blue*fire[..., None]),
-        emissive_strength=1.24, albedo_jpg=False, emissive_jpg=False,
+        emissive=np.where(cloth, gold*.44, blue*fire[..., None]),
+        emissive_strength=1.45, albedo_jpg=False, emissive_jpg=False,
     )
     mat.use_backface_culling = False
 

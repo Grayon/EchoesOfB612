@@ -160,7 +160,7 @@ def wheat_material():
     alb = mix(np.array([110, 64, 21], 'f'), np.array([255, 212, 116], 'f'), sat(t*1.24 + strand))
     normal = height_to_normal(.18*veins + .16*grains, np.zeros_like(t), .93)
     return make_planet_material("WellGoldenAwn", "WellAwn", alb, np.full_like(t, .62), normal,
-                                ao=.59 + .41*sat(t*1.6), emissive=alb, emissive_strength=.06,
+                                ao=.59 + .41*sat(t*1.6), emissive=alb, emissive_strength=.075,
                                 double_sided=True)
 
 
@@ -177,9 +177,9 @@ def water_material():
         tint = (255,185,73) if gen.random() < .48 else (128,208,255)
         stars += np.exp(-(dx*dx + dy*dy)/gen.uniform(.000062, .00043))[...,None]*tint
     return make_planet_material("WellStarPool", "WellPool", alb + stars,
-                                np.full_like(r, .19), height_to_normal(wave, np.zeros_like(r), .12),
-                                metallic=np.full_like(r, .19), ao=.51 + .49*light,
-                                emissive=.88*alb + stars*1.45, emissive_strength=.58,
+                                np.full_like(r, .14), height_to_normal(wave, np.zeros_like(r), .12),
+                                metallic=np.full_like(r, .24), ao=.51 + .49*light,
+                                emissive=.92*alb + stars*1.75, emissive_strength=.78,
                                 emissive_jpg=False)
 
 
@@ -535,7 +535,7 @@ def wet_masonry():
     glow = glyph[...,None]*[253,176,90]
     stone = make_planet_material("Shaft", "WellShaft", tint+glow*.55, sat(.76-.47*v+.13*grain),
                     height_to_normal(relief,v*0,1.1), ao=.58+.37*sat(relief),
-                    emissive=glow,emissive_strength=2.4,emissive_jpg=False)
+                    emissive=glow,emissive_strength=3.1,emissive_jpg=False)
     stone.use_backface_culling = False
     shell = bmesh.new()
     uv = shell.loops.layers.uv.new('UVMap')

@@ -12,11 +12,24 @@ import com.b612.echoes.physics.ShipFlightPhysics
 import com.b612.echoes.physics.TargetLock
 import com.b612.echoes.physics.Vec
 import com.pico.spatial.core.ecs.DirectionalLightComponent
+import com.pico.spatial.core.ecs.DynamicShadowComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.EnvironmentLightingSettingsComponent
+import com.pico.spatial.core.ecs.ImageBasedLightComponent
+import com.pico.spatial.core.ecs.ImageBasedLightSource
+import com.pico.spatial.core.ecs.LoadType
 import com.pico.spatial.core.ecs.ModelEntity
+import com.pico.spatial.core.ecs.PointLightComponent
+import com.pico.spatial.core.ecs.light.ShadowProjectionType
 import com.pico.spatial.core.ecs.resource.BlendingMode
+import com.pico.spatial.core.ecs.resource.ImageBasedLightingGenerationOption
+import com.pico.spatial.core.ecs.resource.ImageBasedLightingSampleQuality
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.TextureColorSpace
+import com.pico.spatial.core.ecs.resource.TextureEncoding
+import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
+import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +38,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -35,26 +49,524 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
+/** Pure-Kotlin, JVM-testable sRGB channels in `[0, 1]`, matching [Color4] before SDK linearization. */
+internal data class RgbColor(val r: Float, val g: Float, val b: Float) {
+    fun lerp(other: RgbColor, t: Float): RgbColor {
+        if (t <= 0f) return this
+        if (t >= 1f) return other
+        return RgbColor(r + (other.r - r) * t, g + (other.g - g) * t, b + (other.b - b) * t)
+    }
+
+    fun maxDelta(other: RgbColor): Float =
+        maxOf(abs(r - other.r), abs(g - other.g), abs(b - other.b))
+
+    companion object {
+        fun fromHex(hex: Int): RgbColor {
+            fun channel(offset: Int) = ((hex shr offset) and 255) / 255f
+            return RgbColor(channel(16), channel(8), channel(0))
+        }
+    }
+}
+
+internal fun RgbColor.toColor4(intensity: Float = 1f, alpha: Float = 1f) =
+    Color4(r * intensity, g * intensity, b * intensity, alpha)
+
+internal data class LandmarkLightSample(
+    val bodyId: String,
+    val worldPosition: Vec,
+    val color: RgbColor,
+    val intensity: Float,
+    val attenuationRadius: Float,
+)
+
+internal data class SpaceLightingProfile(
+    val keyColor: RgbColor,
+    val keyIntensity: Float,
+    val rimColor: RgbColor,
+    val rimIntensity: Float,
+    val fillColor: RgbColor,
+    val fillIntensity: Float,
+    val fillBounceWeight: Float,
+    val fillBounceDirection: Vec?,
+    val targetIblScale: Float,
+    val spaceIblExponent: Float,
+    val useSpaceIbl: Boolean,
+    val solarProximity: Float,
+    val eclipseFactor: Float,
+    val nearestPlanetId: String?,
+    val landmarkLight: LandmarkLightSample?,
+) {
+    fun envIblScale(spaceIblAvailable: Boolean): Float =
+        if (useSpaceIbl && !spaceIblAvailable) SpaceLighting.IBL_VR_FALLBACK else targetIblScale
+}
+
+internal data class CockpitLightingProfile(
+    val cabinColor: RgbColor,
+    val cabinIntensity: Float,
+    val consoleColor: RgbColor,
+    val consoleIntensity: Float,
+    val headlightColor: RgbColor,
+    val headlightIntensity: Float,
+)
+
+/**
+ * Pure-Kotlin regional lighting curves for filmic deep-space key/rim contrast, solar proximity glow,
+ * B-613 eclipse umbra dimming, per-world surface bounce fill, proximity-gated landmark point lights,
+ * VR/MR IBL scaling, and dynamic cockpit gauge illumination.
+ */
+internal object SpaceLighting {
+    // Warm-white sunlight shifts toward amber near the Sun and cools in eclipse.
+    val KEY_DEFAULT_COLOR = RgbColor.fromHex(0xfff4e6)
+    const val KEY_DEFAULT_INTENSITY = 4200f
+    val KEY_SOLAR_COLOR = RgbColor.fromHex(0xffe0b8)
+    const val KEY_SOLAR_INTENSITY = 5800f
+    val KEY_ECLIPSE_COLOR = RgbColor.fromHex(0x8aa2cf)
+    const val KEY_ECLIPSE_INTENSITY = 450f
+
+    val RIM_DEFAULT_COLOR = RgbColor.fromHex(0x8caee8)
+    const val RIM_DEFAULT_INTENSITY = 680f
+    val RIM_SOLAR_COLOR = RgbColor.fromHex(0x6d7fd6)
+    const val RIM_SOLAR_INTENSITY = 520f
+    val RIM_ECLIPSE_COLOR = RgbColor.fromHex(0x3b60b4)
+    const val RIM_ECLIPSE_INTENSITY = 360f
+
+    val FILL_DEFAULT_COLOR = RgbColor.fromHex(0x9cb0d4)
+    const val FILL_DEFAULT_INTENSITY = 320f
+
+    const val IBL_VR_ENV_SCALE = 0.0f
+    const val IBL_VR_FALLBACK = 0.22f
+    const val IBL_MR_PASSTHROUGH = 1.0f
+    const val SPACE_IBL_EXPONENT_DEFAULT = 0.35f
+    const val SPACE_IBL_EXPONENT_SOLAR = 0.55f
+    const val SPACE_IBL_EXPONENT_ECLIPSE = -0.75f
+    const val IBL_TRANSITION_TAU = 0.22
+
+    const val SOLAR_PROXIMITY_NEAR = 165.0
+    const val SOLAR_PROXIMITY_FAR = 260.0
+
+    const val LANDMARK_LIGHT_FADE_START = 18.0
+    const val LANDMARK_LIGHT_MAX_RANGE = 30.0
+    const val STATION_LIGHT_FADE_START = 36.0
+    const val STATION_LIGHT_MAX_RANGE = 46.0
+
+    val PIER_LAMP_COLOR = RgbColor.fromHex(0xffe2be)
+    const val PIER_LAMP_INTENSITY = 4600f
+    const val PIER_LAMP_RADIUS = 9.0f
+    const val PIER_LAMP_INNER_ANGLE = 28f
+    const val PIER_LAMP_OUTER_ANGLE = 58f
+    val BEAM_LIGHT_COLOR = RgbColor.fromHex(0xffd28c)
+    const val BEAM_LIGHT_INTENSITY = 650f
+    const val BEAM_LIGHT_RADIUS = 4.2f
+
+    val CABIN_BASE_COLOR = RgbColor.fromHex(0xffd29e)
+    const val CABIN_BASE_INTENSITY = 320f
+    val CONSOLE_BASE_COLOR = RgbColor.fromHex(0xffe5c2)
+    const val CONSOLE_BASE_INTENSITY = 155f
+    val HEADLIGHT_COLOR = RgbColor.fromHex(0xfff8ec)
+    const val HEADLIGHT_BASE_INTENSITY = 420_000f
+    const val HEADLIGHT_ECLIPSE_INTENSITY = 820_000f
+
+    private val CONSOLE_SOLAR_TINT = RgbColor.fromHex(0xffb454)
+    private val CONSOLE_ICE_TINT = RgbColor.fromHex(0x8ef2ff)
+    private val CONSOLE_RETRO_TINT = RgbColor.fromHex(0xff8042)
+    private val CONSOLE_AMBER_TINT = RgbColor.fromHex(0xffc85a)
+    private val CABIN_SOLAR_TINT = RgbColor.fromHex(0xffa852)
+    private val CABIN_BEAM_TINT = RgbColor.fromHex(0xffc864)
+
+    val TWILIGHT_LAMP_ANCHOR = Vec(-0.02, 1.232, 0.06)
+    val ROSE_DOME_ANCHOR = Vec(0.0, 1.16, 0.0)
+    val WELL_CURB_ANCHOR = Vec(-0.183, 0.967, 0.104)
+    val STATION_DECK_ANCHOR = Vec(0.02, 0.72, -0.78)
+
+    private data class BounceSpec(val color: RgbColor, val intensity: Float)
+    private data class LandmarkSpec(
+        val body: Body,
+        val anchor: Vec,
+        val color: RgbColor,
+        val peakIntensity: Float,
+        val radius: Float,
+        val fadeStart: Double = LANDMARK_LIGHT_FADE_START,
+        val maxRange: Double = LANDMARK_LIGHT_MAX_RANGE,
+    )
+
+    private val planetBounce = mapOf(
+        Solar.home.id to BounceSpec(RgbColor.fromHex(0xf0d6b4), 460f),      // Sahara warm sand
+        Solar.rose.id to BounceSpec(RgbColor.fromHex(0xc9a086), 340f),      // Rose warm dry terracotta clay
+        Solar.twilight.id to BounceSpec(RgbColor.fromHex(0xa89ad8), 340f),  // Twilight dusk violet
+        Solar.ring.id to BounceSpec(RgbColor.fromHex(0xdcc59b), 350f),      // Ring antique brass
+        Solar.well.id to BounceSpec(RgbColor.fromHex(0xebd8a4), 360f),      // Well golden wheat
+        Solar.ridge.id to BounceSpec(RgbColor.fromHex(0x9ed4f5), 380f),     // Ridge glacial ice-blue
+        Solar.station.id to BounceSpec(RgbColor.fromHex(0xffcf94), 520f),   // Station solar amber
+        Solar.shadow.id to BounceSpec(RgbColor.fromHex(0x556894), 160f),    // B-613 faint eclipse slate
+    )
+
+    private val landmarkSpecs = listOf(
+        LandmarkSpec(Solar.twilight, TWILIGHT_LAMP_ANCHOR, RgbColor.fromHex(0xffbe68), 2400f, 16f),
+        LandmarkSpec(Solar.rose, ROSE_DOME_ANCHOR, RgbColor.fromHex(0xfff0dc), 1350f, 14f),
+        LandmarkSpec(Solar.well, WELL_CURB_ANCHOR, RgbColor.fromHex(0xffe19c), 1600f, 18f),
+        LandmarkSpec(
+            Solar.station,
+            STATION_DECK_ANCHOR,
+            RgbColor.fromHex(0xffd8a4),
+            120_000f,
+            28f,
+            fadeStart = STATION_LIGHT_FADE_START,
+            maxRange = STATION_LIGHT_MAX_RANGE,
+        ),
+    )
+
+    val DEFAULT = SpaceLightingProfile(
+        keyColor = KEY_DEFAULT_COLOR,
+        keyIntensity = KEY_DEFAULT_INTENSITY,
+        rimColor = RIM_DEFAULT_COLOR,
+        rimIntensity = RIM_DEFAULT_INTENSITY,
+        fillColor = FILL_DEFAULT_COLOR,
+        fillIntensity = FILL_DEFAULT_INTENSITY,
+        fillBounceWeight = 0f,
+        fillBounceDirection = null,
+        targetIblScale = IBL_VR_ENV_SCALE,
+        spaceIblExponent = SPACE_IBL_EXPONENT_DEFAULT,
+        useSpaceIbl = true,
+        solarProximity = 0f,
+        eclipseFactor = 0f,
+        nearestPlanetId = null,
+        landmarkLight = null,
+    )
+
+    fun bounceColorFor(bodyId: String): RgbColor = planetBounce[bodyId]?.color ?: FILL_DEFAULT_COLOR
+
+    fun targetIblScale(mixedReality: Boolean): Float =
+        if (mixedReality) IBL_MR_PASSTHROUGH else IBL_VR_ENV_SCALE
+
+    fun targetIblScale(state: GameState): Float = targetIblScale(state.settings.mixedReality)
+
+    fun targetSpaceIblExponent(solarProximity: Float, eclipseFactor: Float): Float {
+        val sunlit = lerp(SPACE_IBL_EXPONENT_DEFAULT, SPACE_IBL_EXPONENT_SOLAR, solarProximity)
+        return lerp(sunlit, SPACE_IBL_EXPONENT_ECLIPSE, eclipseFactor)
+    }
+
+    fun stepIblScale(current: Float, target: Float, dt: Double): Float =
+        stepIbl(current, target, dt).coerceAtLeast(0f)
+
+    fun stepSpaceIblExponent(current: Float, target: Float, dt: Double): Float =
+        stepIbl(current, target, dt)
+
+    private fun stepIbl(current: Float, target: Float, dt: Double): Float {
+        if (current == target || !dt.isFinite() || dt <= 0.0 || !current.isFinite()) return target
+        val next = current + (target - current) * (1.0 - exp(-dt / IBL_TRANSITION_TAU)).toFloat()
+        return if (abs(next - target) <= 0.004f) target else next
+    }
+
+    /** A moving target can snap every frame. Only flush a sub-threshold change once it stops. */
+    class IblWriteGate(initial: Float = Float.NaN) {
+        private var lastApplied = initial
+        private var lastTarget = initial
+
+        fun shouldWrite(next: Float, target: Float, dt: Double): Boolean {
+            val settled = next == target && (target == lastTarget || dt <= 0.0)
+            lastTarget = target
+            if (next == lastApplied || (!settled && abs(next - lastApplied) < 0.01f)) return false
+            lastApplied = next
+            return true
+        }
+    }
+
+    fun shouldRotateSpaceIbl(previous: Vec?, towardSun: Vec): Boolean =
+        towardSun != Vec.ZERO && (previous == null || (previous dot towardSun) < 0.9999)
+
+    fun evaluate(state: GameState): SpaceLightingProfile {
+        val eyePos = state.eyeWorldPosition
+        var sunCenter = Vec.ZERO
+        var ridgeCenter: Vec? = null
+        var shadowCenter: Vec? = null
+        var nearestOrbit: com.b612.echoes.model.OrbitState? = null
+        var nearestSurfaceDist = Double.POSITIVE_INFINITY
+        var bestLandmark: LandmarkLightSample? = null
+        var bestLandmarkDist = Double.POSITIVE_INFINITY
+
+        for (index in state.bodies.indices) {
+            val orbit = state.bodies[index]
+            val body = orbit.body
+            when (body) {
+                Solar.sun -> {
+                    sunCenter = orbit.center
+                    continue
+                }
+                Solar.ridge -> ridgeCenter = orbit.center
+                Solar.shadow -> shadowCenter = orbit.center
+            }
+            val distToCenter = (eyePos - orbit.center).length
+            val surfaceDist = distToCenter - body.radius
+            if (surfaceDist < nearestSurfaceDist) {
+                nearestSurfaceDist = surfaceDist
+                nearestOrbit = orbit
+            }
+
+            // Proximity-gated local point light: only evaluate rotation when within coarse range.
+            if (distToCenter < body.radius + STATION_LIGHT_MAX_RANGE + 18.0) {
+                for (spec in landmarkSpecs) {
+                    if (spec.body != body) continue
+                    val worldPos = orbit.center +
+                        SurfaceGeometry.rotation(body, state.time).rotate(spec.anchor * body.radius)
+                    val dist = (worldPos - eyePos).length
+                    if (dist < spec.maxRange && dist < bestLandmarkDist) {
+                        val fade = (1.0 - smoothStep(spec.fadeStart, spec.maxRange, dist)).toFloat()
+                        if (fade > 0.01f) {
+                            bestLandmarkDist = dist
+                            bestLandmark = LandmarkLightSample(
+                                bodyId = body.id,
+                                worldPosition = worldPos,
+                                color = spec.color,
+                                intensity = spec.peakIntensity * fade,
+                                attenuationRadius = spec.radius,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Solar proximity glow (< 260m from Sun center, peaking near Sun / 44th Sunset Station).
+        val sunDist = (eyePos - sunCenter).length
+        val solarProximity = (1.0 - smoothStep(SOLAR_PROXIMITY_NEAR, SOLAR_PROXIMITY_FAR, sunDist)).toFloat()
+
+        // 2. B-613 Shadow Eclipse Umbra: behind Ridge's anti-solar shadow cone or approaching B-613.
+        var umbra = 0.0
+        if (ridgeCenter != null) {
+            val sunToRidge = ridgeCenter - sunCenter
+            if (sunToRidge.length > 1e-3) {
+                val axis = sunToRidge.unit()
+                val rel = eyePos - ridgeCenter
+                val axial = rel dot axis
+                if (axial > 0.0 && axial < 270.0) {
+                    val perp = (rel - axis * axial).length
+                    val behind = smoothStep(0.0, Solar.ridge.radius * 0.85, axial)
+                    val tail = 1.0 - smoothStep(195.0, 270.0, axial)
+                    val radial = 1.0 - smoothStep(Solar.ridge.radius * 0.72, Solar.ridge.radius * 1.45, perp)
+                    umbra = behind * tail * radial
+                }
+            }
+        }
+        val shadowNear = if (shadowCenter != null) {
+            val shadowSurface = (eyePos - shadowCenter).length - Solar.shadow.radius
+            1.0 - smoothStep(38.0, 88.0, shadowSurface)
+        } else 0.0
+        val eclipseFactor = maxOf(umbra, shadowNear).coerceIn(0.0, 1.0).toFloat()
+
+        // 3. Filmic key & cosmic rim composition.
+        val keyColor = KEY_DEFAULT_COLOR
+            .lerp(KEY_SOLAR_COLOR, solarProximity)
+            .lerp(KEY_ECLIPSE_COLOR, eclipseFactor)
+        val keyIntensity = lerp(
+            lerp(KEY_DEFAULT_INTENSITY, KEY_SOLAR_INTENSITY, solarProximity),
+            KEY_ECLIPSE_INTENSITY,
+            eclipseFactor,
+        )
+        val rimColor = RIM_DEFAULT_COLOR
+            .lerp(RIM_SOLAR_COLOR, solarProximity)
+            .lerp(RIM_ECLIPSE_COLOR, eclipseFactor)
+        val rimIntensity = lerp(
+            lerp(RIM_DEFAULT_INTENSITY, RIM_SOLAR_INTENSITY, solarProximity),
+            RIM_ECLIPSE_INTENSITY,
+            eclipseFactor,
+        )
+
+        // 4. Planetary surface bounce fill (gentle upward ambient tint near/on any world).
+        var bounceWeight = 0f
+        var bounceDir: Vec? = null
+        var fillColor = FILL_DEFAULT_COLOR
+        var fillIntensity = FILL_DEFAULT_INTENSITY
+        val nearest = nearestOrbit
+        if (nearest != null) {
+            val body = nearest.body
+            val reach = if (body.soi > body.radius) (body.soi - body.radius).coerceIn(38.0, 85.0) else 45.0
+            bounceWeight = if (state.landedBodyId == body.id) {
+                1f
+            } else {
+                (1.0 - smoothStep(6.0, reach, nearestSurfaceDist)).toFloat()
+            }
+            if (bounceWeight > 0.001f) {
+                val spec = planetBounce[body.id]
+                if (spec != null) {
+                    fillColor = FILL_DEFAULT_COLOR.lerp(spec.color, bounceWeight)
+                    fillIntensity = lerp(FILL_DEFAULT_INTENSITY, spec.intensity, bounceWeight)
+                }
+                val outward = eyePos - nearest.center
+                if (outward.length > 1e-4) bounceDir = outward.unit()
+            }
+        }
+        if (eclipseFactor > 0f && nearest?.body != Solar.shadow) {
+            fillIntensity *= lerp(1f, 0.55f, eclipseFactor)
+        }
+
+        return SpaceLightingProfile(
+            keyColor = keyColor,
+            keyIntensity = keyIntensity,
+            rimColor = rimColor,
+            rimIntensity = rimIntensity,
+            fillColor = fillColor,
+            fillIntensity = fillIntensity,
+            fillBounceWeight = bounceWeight,
+            fillBounceDirection = bounceDir,
+            targetIblScale = targetIblScale(state),
+            spaceIblExponent = targetSpaceIblExponent(solarProximity, eclipseFactor),
+            useSpaceIbl = !state.settings.mixedReality,
+            solarProximity = solarProximity,
+            eclipseFactor = eclipseFactor,
+            nearestPlanetId = nearest?.body?.id?.takeIf { bounceWeight > 0.01f },
+            landmarkLight = bestLandmark,
+        )
+    }
+
+    fun evaluateCockpit(state: GameState, profile: SpaceLightingProfile): CockpitLightingProfile {
+        val activeFlight = state.phase == GamePhase.COCKPIT_FLIGHT || state.phase == GamePhase.LANDED_IDLE
+        val thrust = if (activeFlight) state.systems.thrust else Vec.ZERO
+        val fore = (-thrust.z).coerceIn(0.0, 1.0).toFloat()
+        val retro = if (activeFlight && state.systems.braking) {
+            maxOf(thrust.z, 0.45).coerceIn(0.0, 1.0).toFloat()
+        } else {
+            thrust.z.coerceIn(0.0, 1.0).toFloat()
+        }
+        val lift = thrust.y.coerceIn(0.0, 1.0).toFloat()
+        val hatch = if (state.phase != GamePhase.COCKPIT_FLIGHT) {
+            state.player.hatchOpen.coerceIn(0.0, 1.0).toFloat()
+        } else 0f
+
+        val consoleColor = CONSOLE_BASE_COLOR
+            .lerp(CONSOLE_SOLAR_TINT, 0.55f * profile.solarProximity)
+            .lerp(CONSOLE_ICE_TINT, 0.24f * fore)
+            .lerp(CONSOLE_RETRO_TINT, 0.36f * retro)
+            .lerp(CONSOLE_AMBER_TINT, 0.22f * lift)
+            .lerp(CONSOLE_AMBER_TINT, 0.30f * hatch)
+        val consoleIntensity = CONSOLE_BASE_INTENSITY +
+            42f * profile.solarProximity +
+            32f * fore +
+            48f * retro +
+            25f * lift +
+            32f * hatch
+
+        val thrustPeak = maxOf(fore, retro, lift)
+        val cabinTintTarget = when {
+            retro >= fore && retro >= lift -> CONSOLE_RETRO_TINT
+            fore > lift -> CONSOLE_ICE_TINT
+            else -> CONSOLE_AMBER_TINT
+        }
+        val cabinColor = CABIN_BASE_COLOR
+            .lerp(CABIN_SOLAR_TINT, 0.35f * profile.solarProximity)
+            .lerp(CABIN_BEAM_TINT, 0.32f * hatch)
+            .lerp(cabinTintTarget, 0.14f * thrustPeak)
+        val cabinIntensity = CABIN_BASE_INTENSITY +
+            25f * profile.solarProximity +
+            40f * profile.eclipseFactor +
+            55f * hatch +
+            20f * thrustPeak
+
+        val headlightIntensity = lerp(HEADLIGHT_BASE_INTENSITY, HEADLIGHT_ECLIPSE_INTENSITY, profile.eclipseFactor)
+        return CockpitLightingProfile(
+            cabinColor = cabinColor,
+            cabinIntensity = cabinIntensity,
+            consoleColor = consoleColor,
+            consoleIntensity = consoleIntensity,
+            headlightColor = HEADLIGHT_COLOR,
+            headlightIntensity = headlightIntensity,
+        )
+    }
+
+    private fun smoothStep(edge0: Double, edge1: Double, x: Double): Double {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float): Float = when {
+        t <= 0f -> a
+        t >= 1f -> b
+        else -> a + (b - a) * t
+    }
+}
+
+/** One local cubemap for all worlds and the ship, independent of the visible sky mesh. */
+private class SpaceIbl(sky: Entity, iblTex: TextureResource, initiallyEnabled: Boolean) {
+    private val source = ImageBasedLightSource.Single(iblTex)
+    private var enabled = initiallyEnabled
+    private var exponent = SpaceLighting.SPACE_IBL_EXPONENT_DEFAULT
+    private val exponentWrites = SpaceLighting.IblWriteGate(exponent)
+    private var lastSunDirection: Vec? = null
+    private val spaceIblComp = ImageBasedLightComponent(
+        if (enabled) source else ImageBasedLightSource.None, exponent,
+    )
+    val node = sky.node("SpaceIblSource").apply { components.set(spaceIblComp) }
+    private val receivers = mutableSetOf<Entity>()
+
+    fun register(targets: List<Entity>) {
+        for (target in targets) {
+            if (receivers.add(target) && enabled) target.setSpaceIblReceiver(node)
+        }
+    }
+
+    fun update(profile: SpaceLightingProfile, dt: Double) {
+        if (enabled != profile.useSpaceIbl) {
+            enabled = profile.useSpaceIbl
+            spaceIblComp.source = if (enabled) source else ImageBasedLightSource.None
+            // A receiver pointing at None can still override the room environment in passthrough.
+            val receiverSource = if (enabled) node else null
+            for (target in receivers) target.setSpaceIblReceiver(receiverSource)
+        }
+        if (!enabled) return
+        val target = profile.spaceIblExponent
+        exponent = SpaceLighting.stepSpaceIblExponent(exponent, target, dt)
+        if (exponentWrites.shouldWrite(exponent, target, dt)) {
+            spaceIblComp.intensityExponent = exponent
+        }
+    }
+
+    fun alignWithSun(towardSun: Vec, facing: Attitude) {
+        if (enabled && SpaceLighting.shouldRotateSpaceIbl(lastSunDirection, towardSun)) {
+            // The equirectangular map's solar lobe points along local -Z.
+            spaceIblComp.rotation = facing.quat()
+            lastSunDirection = towardSun
+        }
+    }
+}
+
 /**
  * Renders the complete living solar system with photorealistic PBR GLB worlds (Sahara Home, B-612 Rose,
  * 329 Lamplighter, 328 Ringed Merchant, Wheat & Well, 330 Azure Observatory, 44th Sunset Station,
  * and Boa-Fox Hidden Asteroid), blazing granulated Sun, warm/cool filmic space rim lighting,
  * Milky Way starfield, detached home harbor, and fine-line cyan target-lock ring.
  */
-internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, closingLine: Entity?) {
+internal class SolarSystemScene(
+    seat: Entity,
+    private val targetLabel: Entity?,
+    closingLine: Entity?,
+    private val envLighting: EnvironmentLightingSettingsComponent? = null,
+) {
     private val cleanup = SceneCleanup()
     private val echoColor = rgb(0xffc966)
     private var lastPadScale = Float.NaN
     private val lastSizes = FloatArray(Solar.bodies.size) { Float.NaN }
+    private val planetShadows = mutableMapOf<Body, List<DynamicShadowComponent>>()
+    private val planetShadowsActive = BooleanArray(Solar.bodies.size)
     private val sky = seat.node("Firmament")
     private val background = sky.node("DeepSpace")
+    private var spaceIbl: SpaceIbl? = null
+    val spaceIblEntity: Entity? get() = spaceIbl?.node
     private val light = sky.node("Sunlight")
     private val rimLight = sky.node("CosmicRimLight")
     private val zenithFill = sky.node("ZenithFill")
+    private lateinit var sunLightComp: DirectionalLightComponent
+    private lateinit var rimLightComp: DirectionalLightComponent
+    private lateinit var zenithFillComp: DirectionalLightComponent
+    private lateinit var landmarkLightNode: Entity
+    private lateinit var landmarkLightComp: PointLightComponent
+    private val galacticFillAttitude = Attitude.axisAngle(Vec.RIGHT, 1.05) * Attitude.axisAngle(Vec.UP, 0.7)
+    private val galacticFillDir = galacticFillAttitude.rotate(Vec.FORWARD)
+    // Offset ~25° yaw + 12° pitch off anti-solar so rim carves edges instead of flattening night sides.
+    private val rimAngleOffset = Attitude.axisAngle(Vec.UP, Math.toRadians(25.0)) *
+        Attitude.axisAngle(Vec.RIGHT, Math.toRadians(12.0))
     private val planets = Solar.bodies.associateWith { sky.node(it.id) }
     private val halos = mutableMapOf<Body, Entity>()
     // Positions in unit-radius glTF space, at the lantern mantle and the shortwave antenna.
-    private val lampOrigin = Vec(-0.02, 1.232, 0.06)
+    private val lampOrigin = SpaceLighting.TWILIGHT_LAMP_ANCHOR
     private val radioOrigin = Vec(0.144, 0.714, -0.056)
     private lateinit var lanternHalo: Entity
     private val roseWaves = planets.getValue(Solar.rose).node("RoseEchoWaves")
@@ -69,14 +581,83 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
     private lateinit var arrow: Entity
     val homePadAnchor: Entity = sky.node("HomeHarborAnchor")
 
-    suspend fun build(verbose: Boolean) {
+    var lighting: SpaceLightingProfile = SpaceLighting.DEFAULT
+        private set
+
+    // Dirty caches to prevent per-frame native light/IBL setter spam.
+    private var lastKeyColor = SpaceLighting.KEY_DEFAULT_COLOR
+    private var lastKeyIntensity = SpaceLighting.KEY_DEFAULT_INTENSITY
+    private var lastRimColor = SpaceLighting.RIM_DEFAULT_COLOR
+    private var lastRimIntensity = SpaceLighting.RIM_DEFAULT_INTENSITY
+    private var lastFillColor = SpaceLighting.FILL_DEFAULT_COLOR
+    private var lastFillIntensity = SpaceLighting.FILL_DEFAULT_INTENSITY
+    private var lastFillDir: Vec? = null
+    private var currentIblScale = Float.NaN
+    private val envScaleWrites = SpaceLighting.IblWriteGate()
+    private var lastLandmarkColor: RgbColor? = null
+    private var lastLandmarkIntensity = Float.NaN
+    private var lastLandmarkRadius = Float.NaN
+
+    private fun buildSpaceIbl(mixedReality: Boolean) {
+        val iblOption = ImageBasedLightingGenerationOption().apply {
+            name = "SpaceIBL"
+            textureEncoding = TextureEncoding.SRGB
+            colorSpace = TextureColorSpace.SRGB
+            desiredCubemapFaceSize = 128L
+            sampleQuality = ImageBasedLightingSampleQuality.NORMAL
+        }
+        fun load(path: String): TextureResource? = runCatching {
+            TextureResource.load(path, LoadType.FROM_ASSETS, iblOption)
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            Log.w("B612", "Cannot generate space IBL from $path: ${error.message}")
+            null
+        }
+
+        val iblTex = load("sahara/space_ibl.jpg") ?: load("sahara/skybox.jpg") ?: return
+        cleanup.onClose(iblTex::close)
+        spaceIbl = SpaceIbl(sky, iblTex, initiallyEnabled = !mixedReality)
+    }
+
+    fun registerSpaceIblReceivers(targets: List<Entity>) {
+        spaceIbl?.register(targets)
+    }
+
+    suspend fun build(verbose: Boolean, mixedReality: Boolean) {
         cleanup.onClose(resonance::close)
         resonance.build()
-        // The key and counter-rim track the Sun. The diffuse bounce stays fixed in galactic space.
-        light.components.set(DirectionalLightComponent(rgb(0xffe8c6), 4600f, false))
-        rimLight.components.set(DirectionalLightComponent(rgb(0x6398f0), 1150f, false))
-        zenithFill.components.set(DirectionalLightComponent(rgb(0x8899c4), 480f, false))
-        zenithFill.pose.quaternion = (Attitude.axisAngle(Vec.RIGHT, 1.05) * Attitude.axisAngle(Vec.UP, 0.7)).quat()
+        buildSpaceIbl(mixedReality)
+        // Primary warm solar key casts real shadows; angled indigo rim & planetary bounce stay shadowless.
+        sunLightComp = DirectionalLightComponent(
+            color = SpaceLighting.KEY_DEFAULT_COLOR.toColor4(),
+            intensity = SpaceLighting.KEY_DEFAULT_INTENSITY,
+            castsShadowEnabled = true,
+        ).apply {
+            shadowDepthBias = 0.0035f
+            shadowProjectionType = ShadowProjectionType.Auto(32f)
+        }
+        rimLightComp = DirectionalLightComponent(
+            color = SpaceLighting.RIM_DEFAULT_COLOR.toColor4(),
+            intensity = SpaceLighting.RIM_DEFAULT_INTENSITY,
+            castsShadowEnabled = false,
+        )
+        zenithFillComp = DirectionalLightComponent(
+            color = SpaceLighting.FILL_DEFAULT_COLOR.toColor4(),
+            intensity = SpaceLighting.FILL_DEFAULT_INTENSITY,
+            castsShadowEnabled = false,
+        )
+        light.components.set(sunLightComp)
+        rimLight.components.set(rimLightComp)
+        zenithFill.components.set(zenithFillComp)
+        zenithFill.pose.quaternion = galacticFillAttitude.quat()
+        lastFillDir = galacticFillDir
+
+        // Reuse one unit-scale point light for the nearest landmark in range.
+        landmarkLightNode = sky.node("LandmarkLocalLight").apply {
+            landmarkLightComp = PointLightComponent(RgbColor.fromHex(0xffbe68).toColor4(), 0f, 16f)
+            components.set(landmarkLightComp)
+            enabled = false
+        }
         background.deepSpace()
 
         // Starfield + inclined Milky Way star band for deep cosmic richness.
@@ -152,6 +733,12 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
             }
             if (glb != null) {
                 glb.setName("Model_${body.id}")
+                registerSpaceIblReceivers(glb.tunePbrMaterials(isTerrain = body != Solar.station))
+                planetShadows[body] = glb.configureDynamicShadows(
+                    casts = false,
+                    receives = false,
+                    excludeAllNames = TRANSPARENT_WORLD_NODES,
+                )
                 if (body == Solar.shadow) scarf = (0..5).mapNotNull { glb.findEntity("Scarf$it") }
                 if (body == Solar.ridge) eclipseNeedle = glb.findEntity("EclipseNeedle")
                 loadedBodies += body
@@ -164,7 +751,7 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
         // Fallback procedural spheres ONLY if a GLB fails to load.
         val palettes = mapOf(
             Solar.home to Triple(0xe0964c, 0xc47335, 0xf2ba75),
-            Solar.rose to Triple(0xd8533b, 0x9c3224, 0xf08558),
+            Solar.rose to Triple(0xc4956e, 0x997050, 0xdcb490),
             Solar.twilight to Triple(0x52468f, 0x342a63, 0x7a6db5),
             Solar.ring to Triple(0x9a756c, 0x6f514b, 0xc7a38e),
             Solar.well to Triple(0xebb84d, 0xc98f32, 0xffdc7d),
@@ -173,7 +760,9 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
         )
         for ((body, colors) in palettes) {
             if (body in loadedBodies) continue
-            globe(planets.getValue(body), body, colors)
+            val surfaces = globe(planets.getValue(body), body, colors)
+            for (surface in surfaces) registerSpaceIblReceivers(surface.tunePbrMaterials(isTerrain = true))
+            planetShadows[body] = surfaces.flatMap { it.configureDynamicShadows(casts = false, receives = false) }
         }
 
         val lamp = planets.getValue(Solar.twilight).node("StreetlampBeam", lampOrigin)
@@ -188,27 +777,33 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
 
         // Fallback ring/deck only if GLBs failed.
         if (Solar.ring !in loadedBodies) {
-            planets.getValue(Solar.ring).batch("PlanetaryRings", 0xe8c488, lit = true, emissive = 0.28f) {
+            val rings = planets.getValue(Solar.ring).batch("PlanetaryRings", 0xe8c488, lit = true, emissive = 0.28f) {
                 arc(Vec.ZERO, 1.44, 0.14, 0.008, segments = 72)
                 arc(Vec.ZERO, 1.72, 0.22, 0.008, segments = 72)
-            }.pose.quaternion = Attitude.axisAngle(Vec.RIGHT, PI / 2).quat()
+            }
+            rings.pose.quaternion = Attitude.axisAngle(Vec.RIGHT, PI / 2).quat()
+            registerSpaceIblReceivers(rings.tunePbrMaterials(isTerrain = true))
         }
         if (Solar.station !in loadedBodies) {
-            planets.getValue(Solar.station).batch("StationDeck", 0xdfb072, lit = true, metal = 0.55f) {
+            val deck = planets.getValue(Solar.station).batch("StationDeck", 0xdfb072, lit = true, metal = 0.55f) {
                 arc(Vec.ZERO, 0.87, 0.26, 0.15, segments = 56)
                 box(Vec.ZERO, Vec(1.65, 0.14, 0.1))
-            }.pose.quaternion = Attitude.axisAngle(Vec.RIGHT, PI / 2).quat()
+            }
+            deck.pose.quaternion = Attitude.axisAngle(Vec.RIGHT, PI / 2).quat()
+            registerSpaceIblReceivers(deck.tunePbrMaterials(isTerrain = false))
         }
 
         // Subtle atmospheric limb halos calibrated to each world's visual palette.
         val haloSpecs = mapOf(
-            Solar.home to 0xffbe73,
-            Solar.rose to 0xff7c54,
-            Solar.well to 0xffd773,
-            Solar.ridge to 0x6cd0ff,
+            Solar.home to (0xffbe73 to 0.95f),
+            Solar.rose to (0xd8b8a4 to 0.50f),
+            Solar.twilight to (0x9b88ff to 0.76f),
+            Solar.ring to (0xe8c47a to 0.72f),
+            Solar.well to (0xffd773 to 0.92f),
+            Solar.ridge to (0x6cd0ff to 0.96f),
         )
-        for ((body, tint) in haloSpecs) {
-            halos[body] = sky.atmosphereHalo("Halo_${body.id}", tint, size = 2.48f)
+        for ((body, spec) in haloSpecs) {
+            halos[body] = sky.atmosphereHalo("Halo_${body.id}", spec.first, size = 2.48f, intensity = spec.second)
         }
 
         // Photorealistic Sun: opaque black core occludes stars behind the disc without blowing out additive sol.png.
@@ -250,8 +845,14 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
                     cleanup.onClose(roseMaterial::close)
                     val radioMaterial = glowMaterial(texture, echoColor.scaled(0.35f, alpha = 0f))
                     cleanup.onClose(radioMaterial::close)
-                    val rose = roseWaves.adopt(ModelEntity(mesh, roseMaterial)).apply { setName("RoseEcho$i") }
-                    val radio = radioWaves.adopt(ModelEntity(mesh, radioMaterial)).apply { setName("RadioEcho$i") }
+                    val rose = roseWaves.adopt(ModelEntity(mesh, roseMaterial)).apply {
+                        setName("RoseEcho$i")
+                        disableShadows()
+                    }
+                    val radio = radioWaves.adopt(ModelEntity(mesh, radioMaterial)).apply {
+                        setName("RadioEcho$i")
+                        disableShadows()
+                    }
                     echoes += EchoPair(rose, roseMaterial, radio, radioMaterial)
                 }
             }
@@ -273,6 +874,7 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
     }
 
     fun close() {
+        spaceIbl = null
         cleanup.close()
         echoes.clear()
     }
@@ -314,15 +916,17 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
         targetReticle.enabled = false
     }
 
-    private suspend fun globe(parent: Entity, body: Body, colors: Triple<Int, Int, Int>) {
+    private suspend fun globe(parent: Entity, body: Body, colors: Triple<Int, Int, Int>): List<Entity> {
         val faces = withContext(Dispatchers.Default) { smoothSurface(body) }
         val list = listOf(colors.first, colors.second, colors.third)
+        val created = mutableListOf<Entity>()
         faces.forEachIndexed { i, face ->
             if (!face.isEmpty()) {
-                parent.model("Surface$i", face.mesh(body.id + i), list[i], lit = true, emissive = 0.14f)
+                created += parent.model("Surface$i", face.mesh(body.id + i), list[i], lit = true, emissive = 0.14f)
             }
         }
         delay(1)
+        return created
     }
 
     private fun smoothSurface(body: Body): List<Facets> {
@@ -355,7 +959,7 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
         return faces
     }
 
-    fun draw(state: GameState, lock: TargetLock?, reading: Signals.Reading?) {
+    fun draw(state: GameState, lock: TargetLock?, reading: Signals.Reading?, dt: Double = 0.0) {
         val eyePos = state.eyeWorldPosition
         val eyeOri = state.eyeWorldOrientation
         val inverseEye = eyeOri.inverse()
@@ -363,6 +967,11 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
         // A Mixed Stage keeps the same tracking origin. Occlude passthrough with
         // the opaque sky mesh by default, expose it on demand without a restart.
         if (background.selfEnabled == state.settings.mixedReality) background.enabled = !state.settings.mixedReality
+
+        // Regional filmic lighting, VR/MR IBL scale, and proximity-gated landmark point light.
+        val profile = SpaceLighting.evaluate(state)
+        lighting = profile
+        applyRegionalLighting(profile, eyePos, dt)
 
         // Keep the wooden harbor & desert dunes glued to planet_home at exact 1:1 scale near the pad.
         val pad = ShipFlightPhysics.padShip(state.time, state.bodies)
@@ -396,7 +1005,28 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
                     if (radioWaves.selfEnabled != showRadio) radioWaves.enabled = showRadio
                     if (showRadio) radioFade = fade
                 }
-                if (!visible) continue
+                if (!visible) {
+                    if (planetShadowsActive[index]) {
+                        planetShadowsActive[index] = false
+                        planetShadows[body]?.forEach {
+                            it.castsShadowEnabled = false
+                            it.receivesShadowEnabled = false
+                        }
+                    }
+                    continue
+                }
+            }
+            if (body != Solar.sun) {
+                val surfaceDist = distance - body.radius
+                val wasActive = planetShadowsActive[index]
+                val wantShadows = if (wasActive) surfaceDist < 54.0 else surfaceDist < 42.0
+                if (wantShadows != wasActive) {
+                    planetShadowsActive[index] = wantShadows
+                    planetShadows[body]?.forEach {
+                        it.castsShadowEnabled = wantShadows
+                        it.receivesShadowEnabled = wantShadows
+                    }
+                }
             }
             val scale = min(1.0, 175.0 / distance)
             val visualRadius = body.radius
@@ -461,9 +1091,10 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
             if (body == Solar.sun) {
                 val towardBody = offset.unit()
                 val facing = facingRotation(towardBody)
-                // Main warm solar directional light shines away from Sun; cosmic indigo rim counter-fills dark sides.
+                spaceIbl?.alignWithSun(towardBody, facing)
+                // Main warm solar key shines away from Sun; deep-indigo rim sits ~25° off anti-solar to sculpt edges.
                 light.pose.quaternion = (facing * Attitude.axisAngle(Vec.UP, PI)).quat()
-                rimLight.pose.quaternion = facing.quat()
+                rimLight.pose.quaternion = (facing * rimAngleOffset).quat()
                 val compressedDist = distance * scale
                 val solarR = body.radius * scale
                 val limbFactor = sqrt((1.0 - (body.radius / distance).let { it * it }).coerceAtLeast(0.08))
@@ -510,6 +1141,79 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
         }
     }
 
+    private fun applyRegionalLighting(profile: SpaceLightingProfile, eyePos: Vec, dt: Double) {
+        if (abs(profile.keyIntensity - lastKeyIntensity) >= 12f) {
+            sunLightComp.intensity = profile.keyIntensity
+            lastKeyIntensity = profile.keyIntensity
+        }
+        if (profile.keyColor.maxDelta(lastKeyColor) >= 0.008f) {
+            sunLightComp.color = profile.keyColor.toColor4()
+            lastKeyColor = profile.keyColor
+        }
+        if (abs(profile.rimIntensity - lastRimIntensity) >= 8f) {
+            rimLightComp.intensity = profile.rimIntensity
+            lastRimIntensity = profile.rimIntensity
+        }
+        if (profile.rimColor.maxDelta(lastRimColor) >= 0.008f) {
+            rimLightComp.color = profile.rimColor.toColor4()
+            lastRimColor = profile.rimColor
+        }
+        if (abs(profile.fillIntensity - lastFillIntensity) >= 4f) {
+            zenithFillComp.intensity = profile.fillIntensity
+            lastFillIntensity = profile.fillIntensity
+        }
+        if (profile.fillColor.maxDelta(lastFillColor) >= 0.008f) {
+            zenithFillComp.color = profile.fillColor.toColor4()
+            lastFillColor = profile.fillColor
+        }
+
+        val bounceDir = profile.fillBounceDirection
+        val desiredFillDir = if (bounceDir != null && profile.fillBounceWeight > 0.01f) {
+            val w = profile.fillBounceWeight.toDouble()
+            val blended = galacticFillDir * (1.0 - w) + bounceDir * w
+            if (blended.length > 1e-4) blended.unit() else galacticFillDir
+        } else {
+            galacticFillDir
+        }
+        val prevDir = lastFillDir
+        if (prevDir == null || (prevDir dot desiredFillDir) < 0.9998) {
+            zenithFill.pose.quaternion = facingRotation(desiredFillDir).quat()
+            lastFillDir = desiredFillDir
+        }
+
+        // Only retain a little room light in VR if both cubemap inputs failed.
+        spaceIbl?.update(profile, dt)
+        envLighting?.let { env ->
+            val target = profile.envIblScale(spaceIblAvailable = spaceIblEntity != null)
+            currentIblScale = SpaceLighting.stepIblScale(currentIblScale, target, dt)
+            if (envScaleWrites.shouldWrite(currentIblScale, target, dt)) {
+                env.scale = currentIblScale
+            }
+        }
+
+        // The station has a longer fade range than the planetary landmarks.
+        val sample = profile.landmarkLight
+        if (sample == null) {
+            if (landmarkLightNode.selfEnabled) landmarkLightNode.enabled = false
+        } else {
+            landmarkLightNode.pose.position = (sample.worldPosition - eyePos).vector()
+            if (lastLandmarkColor == null || sample.color.maxDelta(lastLandmarkColor!!) >= 0.008f) {
+                landmarkLightComp.color = sample.color.toColor4()
+                lastLandmarkColor = sample.color
+            }
+            val intensityThreshold = maxOf(12f, sample.intensity * 0.01f)
+            if (lastLandmarkIntensity.isNaN() || abs(sample.intensity - lastLandmarkIntensity) >= intensityThreshold) {
+                landmarkLightComp.intensity = sample.intensity
+                lastLandmarkIntensity = sample.intensity
+            }
+            if (lastLandmarkRadius.isNaN() || abs(sample.attenuationRadius - lastLandmarkRadius) >= 0.25f) {
+                landmarkLightComp.attenuationRadius = sample.attenuationRadius
+                lastLandmarkRadius = sample.attenuationRadius
+            }
+            if (!landmarkLightNode.selfEnabled) landmarkLightNode.enabled = true
+        }
+    }
+
     private fun uprightFacing(offset: Vec): Attitude {
         val dir = offset.unit()
         return Attitude.axisAngle(Vec.UP, atan2(-dir.x, -dir.z)) *
@@ -524,5 +1228,19 @@ internal class SolarSystemScene(seat: Entity, private val targetLabel: Entity?, 
         } else {
             Attitude.axisAngle(cross, acos(dot))
         }
+    }
+
+    companion object {
+        // Transparent glass, dust, wisps, and self-lit flame nodes must never cast shadows.
+        private val TRANSPARENT_WORLD_NODES = setOf(
+            "ClocheDome",
+            "VentWisps",
+            "LanternGlass",
+            "LanternFlame",
+            "RingDust",
+            "Station glass",
+            "Shadow glass",
+            "Shadow glow",
+        )
     }
 }

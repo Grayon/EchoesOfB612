@@ -124,7 +124,7 @@ def dial_sheet():
     relief[128:256, 384:] = -.46*twist
     rough[128:256, 384:] = .91
     for key, rgb, gloss in (("black",(18,19,23),.24), ("milk",(251,239,215),.16),
-                            ("bronze",(90,64,39),.795),
+                            ("bronze",(102,72,42),.52),
                             ("paint",(134,107,66),.81), ("coffee",(47,20,9),.13)):
         l, t, w, h = SHEET[key]
         color[t:t+h, l:l+w] = rgb
@@ -134,12 +134,16 @@ def dial_sheet():
     color[320:,384:448] *= chip[...,None]
     metal[320:,384:448] = .33*chip
     relief[320:,384:448] = .12*chip
-    metal[256:320,416:448] = .62
+    metal[256:320,416:448] = .76
+    # Subtle warm interior backlight on the grandfather clock face only.
+    emissive = np.zeros_like(color)
+    emissive[:, :384] = color[:, :384] * np.array([.56, .45, .28], 'f')
     dy, dx = np.gradient(relief)
     normal = np.dstack((-dx, dy, np.ones_like(dx)))
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
     return make_planet_material("Station inlays", "StationInlays", color, rough,
-                                (normal+1)*127.5, metallic=metal, albedo_jpg=False)
+                                (normal+1)*127.5, metallic=metal, emissive=emissive,
+                                emissive_strength=.68, albedo_jpg=False)
 
 
 def weathered_finish(mat):
@@ -151,19 +155,19 @@ def weathered_finish(mat):
     rgba = np.empty((height,width,4), 'f')
     orm.pixels.foreach_get(rgba.ravel())
     rgb = np.rint(rgba[::-1,:,:3]*255)
-    rgb[...,1] = np.clip(rgb[...,1],192,234)
+    rgb[...,1] = np.clip(rgb[...,1],184,236)
     save_png(Path(orm.filepath),rgb)
     orm.reload()
 
 
 def materials():
     mats = {"basalt": bake_basalt(), "inlay": dial_sheet(),
-            "glass": add_glass_mat("Station crystal", (.58,.65,.67), rough=.18, alpha=.034)}
+            "glass": add_glass_mat("Station crystal", (.62,.69,.72), rough=.14, alpha=.038)}
     for key, base, wear, rough, metal, grain, size, seed in (
         ("pine", (.295,.213,.149), (.099,.074,.062), .838, 0, "wood", 448, 701),
-        ("walnut", (.419,.235,.141), (.151,.075,.055), .59, 0, "wood", 208, 717),
+        ("walnut", (.419,.235,.141), (.151,.075,.055), .52, 0, "wood", 208, 717),
         ("iron", (.093,.103,.121), (.324,.206,.119), .826, .59, "metal", 256, 737),
-        ("brass", (.802,.588,.294), (.371,.244,.131), .46, .74, "metal", 192, 740),
+        ("brass", (.825,.602,.298), (.371,.244,.131), .34, .86, "metal", 192, 740),
         ("steel", (.238,.241,.25), (.121,.126,.146), .822, .46, "metal", 224, 820),
     ):
         name = "Station"+key.title()

@@ -215,8 +215,8 @@ def bake_world():
     value = (37*fault + 26*(rubble-.55) + 28*flakes + 21*grit + 20*lips + 8*ledge
              - 23*pits - 65*crack - 20*chips - 29*split - 15*ravine - 24*pores
              + 10*joint + 6*shelf + 15*(splinter-.45) + 20*plate - 47*edge)
-    albedo = np.array([161, 78, 51], 'f') + value[..., None]*np.array([1.06,.86,.72], 'f')
-    albedo += (7*bedding + 16*flakes)[..., None]*np.array([.23, .71, .9], 'f')
+    albedo = np.array([176, 118, 92], 'f') + value[..., None]*np.array([0.98, 0.86, 0.78], 'f')
+    albedo += (6*bedding + 12*flakes)[..., None]*np.array([0.84, 0.80, 0.76], 'f')
     ember = np.zeros_like(albedo)
     rough = .86 + .068*flakes + .042*rubble + .022*ledge
     for n, radius in VENTS:
@@ -227,7 +227,7 @@ def bake_world():
         ridge, notch = vent_field(theta, d)
         ash = ramp(1.27, .22, d + .185*ridge + .23*flakes + .088*grit)
         ash = np.maximum(ash, ramp(.64, .27, d))
-        basalt = np.array([52, 45, 43], 'f') + (19*ridge+19*grit+21*flakes)[..., None]
+        basalt = np.array([58, 52, 48], 'f') + (18*ridge+18*grit+20*flakes)[..., None]
         albedo += (basalt-albedo)*ash[..., None]
         detail += ash*(.61*ridge+.24*grit+.18*np.sin(31*theta+6*d))
         throat = d + .014*notch + .005*grit
@@ -235,18 +235,18 @@ def bake_world():
         fissure = np.exp(-np.square((throat-.145)/.024))
         glow = (.52*pool + .66*fissure + .15*ramp(.190,.140,throat))
         glow *= np.clip(.83+.13*grit+.24*ridge-.33*notch, .22, 1.18)
-        ember += glow[..., None]*np.array([255, 70, 6], 'f')
-        ember += (glow**3)[..., None]*np.array([0, 69, 17], 'f')
+        ember += glow[..., None]*np.array([255, 72, 7], 'f')
+        ember += (glow**3)[..., None]*np.array([0, 92, 26], 'f')
         rough -= .15*ash
         ao -= .19*ash + .14*ramp(.27, .05, d)
 
     contact = contact_ao(x, y, z)
-    ao -= .67*contact
-    albedo *= 1-.41*contact[..., None]
+    ao -= .54*contact
+    albedo *= 1-.28*contact[..., None]
 
     # Sample tangent slopes on a non-uniform grid with extra precision near the flat normal.
     metric = np.cos(lat)*(tau/lat.shape[1])/np.abs(np.gradient(lat, axis=0))
-    nm = height_to_normal(detail, np.arccos(np.clip(metric, .40, 1)), strength=1.48)/127.5 - 1
+    nm = height_to_normal(detail, np.arccos(np.clip(metric, .40, 1)), strength=1.05)/127.5 - 1
     slope = nm[..., :2]/np.maximum(.01, nm[..., 2:])
     steps = np.clip(np.rint(5*np.arcsinh(4*slope)/2.7), -5, 5).astype('i')
     normal_id = ((steps[..., 0]+5)*11+steps[..., 1]+5).astype('B')
@@ -262,7 +262,7 @@ def bake_world():
     orm = np.stack((255-28*o, 159+16*r, 0*r), -1).reshape(-1, 3).astype('B')
     mat = make_planet_material("RoseCaldera", "PlanetRose", albedo, orm[orm_id, 1]/255,
                                normals[normal_id], ao=orm[orm_id, 0]/255, emissive=ember,
-                               emissive_strength=3.7, emissive_jpg=False)
+                               emissive_strength=4.5, emissive_jpg=False)
     indexed_png("Normal", normal_id, normals)
     indexed_png("ORM", orm_id, orm)
     return mat
@@ -696,8 +696,10 @@ def bark_material():
     split = np.exp(-np.square(4.6*np.sin(phase)+.65*grain))
     plates = np.exp(-np.square(6*np.sin(6*v+3*u+1.9*wear)+grain))*ramp(-.10, .38, wear)
     fibre = np.cos(4*phase + 2*wear)
-    val = 68*wear + 51*grain - 86*split - 61*plates + 18*fibre + 13*np.cos(2*phase)
-    albedo = np.array([109, 90, 73], 'f') + val[..., None]*np.array([1,.92,.79],'f')
+    val = 66*wear + 49*grain - 82*split - 58*plates + 18*fibre + 13*np.cos(2*phase)
+    albedo = np.array([124, 104, 84], 'f') + val[..., None]*np.array([.98, .92, .82], 'f')
+    moss = ramp(.16, .46, wear - .35*split - .20*plates) * ramp(-.08, .34, grain) * .38
+    albedo += (np.array([96, 110, 68], 'f') - albedo) * moss[..., None]
     height = .56*wear + .18*grain - .49*split - .32*plates + .076*fibre
     dy, dx = [(np.roll(height, -1, i)-np.roll(height, 1, i))*1.23 for i in (0, 1)]
     nm = np.dstack((-dx, dy, np.ones_like(dx)))
@@ -823,7 +825,7 @@ def stone_material():
     fault = np.exp(-np.square(19*(slab+.048*grit+.096*shale)))*ramp(.26,.53,shale)
     pores = ramp(-.40,-.91,grit + .3*slab)
     value = 56*slab + 63*grit + 34*(shale-.5) - 71*fault - 41*pores
-    color = np.array([152,147,141], 'f') + value[..., None]
+    color = np.array([156, 150, 140], 'f') + value[..., None]
     bump = .34*slab + .42*shale + .23*grit - .37*fault - .32*pores
     dy, dx = [(np.roll(bump,-1,i)-np.roll(bump,1,i))*1.55 for i in (0,1)]
     nm = np.dstack((-dx, dy, np.ones_like(dx)))
@@ -849,7 +851,7 @@ def sanctuary():
         for q in plan:
             z = level + rng.uniform(-.0029,.0006)
             vert = blocks.verts.new(q*scale + Z*z)
-            vert[layer] = (1.04*shade, .272*shade, .133*shade, 1)
+            vert[layer] = (.94*shade, .54*shade, .34*shade, 1)
             ring.append(vert)
         if last:
             for i in range(len(ring)):
@@ -874,7 +876,7 @@ def sanctuary():
         for face in [(ring[0],ring[1],b),(ring[1],ring[2],a,b),(ring[2],ring[3],a),
                      (ring[3],ring[4],b,a),(ring[4],ring[0],b)]:
             blocks.faces.new(face)
-    tint_after(blocks, mark, (.86, .24, .115))
+    tint_after(blocks, mark, (.86, .49, .31))
     mark = len(blocks.verts)
     add_lathe(blocks, Z*BASE, Z, [(.067,.003),(.066,.005),(.046,.008),(0,.010)], 24)
     for i in range(22):
@@ -886,7 +888,7 @@ def sanctuary():
             d = rng.uniform(.012,.056)
             p = Z*(BASE+.008) + V((d*cos(a), d*sin(a), 0))
             add_rock(blocks,p,.006,.005,.003,rng,1)
-    tint_after(blocks, mark, (.093, .038, .016))
+    tint_after(blocks, mark, (.15, .080, .042))
     stone = stone_material()
     blocks.normal_update()
     for edge in blocks.edges:
@@ -1030,10 +1032,10 @@ def rose(grasses):
     rim = np.exp(-np.square((t-.957)/.11))
     shine = np.clip(.115+.39*t+.49*rim+.085*np.floor(row)+.048*fibres,0,1)
     albedo = np.dstack((169+79*t, 3+8*t+58*rim, 10+17*t+43*rim))
-    emission = np.dstack((246*shine, 55*shine**4, 64*shine**3))
+    emission = np.dstack((252*shine, 66*shine**3.5, 72*shine**3))
     crimson = make_planet_material("RoseVelvet","RoseVelvet",albedo,.58+.04*fibres,
                  np.dstack((128+7*fibres,128+6*rim,255-0*rim)),emissive=emission,
-                 emissive_strength=.94, double_sided=True)
+                 emissive_strength=1.18, double_sided=True)
     for v in petals.verts:
         v.co = BASE*Z + (v.co-BASE*Z)*(CLOCHE/.354)
     painted_mesh("CrimsonRose", petals, crimson, True, 37)
@@ -1043,7 +1045,9 @@ def rose(grasses):
     profile += [(BELL_RADIUS*cos(a), CLOCHE-BELL_RADIUS*(1-sin(a)))
                 for a in (i*pi/18 for i in range(1,10))]
     add_lathe(glass, BASE*Z, Z, profile, 40)
-    jar = add_glass_mat("Cloche crystal", tint=(.067,.101,.138), rough=.034, alpha=.065)
+    jar = add_glass_mat("Cloche crystal", tint=(0.082, 0.128, 0.175), rough=0.045, alpha=0.055, ior=1.50)
+    jar.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.65
+    jar.use_backface_culling = True
     link_mesh("ClocheDome", glass, jar)
 
 
@@ -1052,6 +1056,29 @@ SPADE_SCALE = SPADE_LENGTH/.248
 
 def spade_point(x, y, z):
     return SPADE + SHOVEL@V((x, y, z))*SPADE_SCALE
+
+
+def preserve_cloche_ior(path):
+    """Blender omits glTF's default IOR of 1.5. Keep it explicit in the shipping material."""
+    raw = path.read_bytes()
+    end = 20 + struct.unpack_from("<I", raw, 12)[0]
+    doc = json.loads(raw[20:end])
+    mat = next(m for m in doc["materials"] if m["name"] == "Cloche crystal")
+    ext = mat["extensions"]
+    if "ior" in ext.get("KHR_materials_ior", {}):
+        return
+    bsdf = bpy.data.materials[mat["name"]].node_tree.nodes["Principled BSDF"]
+    ior = bsdf.inputs["IOR"].default_value
+    assert ior == 1.5, "Only the default IOR may be omitted"
+    ext["KHR_materials_ior"] = {"ior": ior}
+    if "KHR_materials_ior" not in doc["extensionsUsed"]:
+        doc["extensionsUsed"].append("KHR_materials_ior")
+    # Buffer view offsets are relative to BIN. Preserve that whole chunk verbatim.
+    chunk = json.dumps(doc, separators=(",", ":")).encode()
+    chunk += b" " * (-len(chunk) % 4)
+    header = bytearray(raw[:20])
+    struct.pack_into("<II", header, 8, len(raw) - end + 20 + len(chunk), len(chunk))
+    path.write_bytes(header + chunk + raw[end:])
 
 
 def verify_export():
@@ -1084,9 +1111,67 @@ def verify_export():
         assert image["mimeType"] == "image/png" and blob[offset:offset+4] == b"\x89PNG"
         assert struct.unpack_from(">II", blob, offset+16) == (2048, 1024)
     dome = next(m for m in doc["meshes"] if m["name"] == "ClocheDome")
-    positions = doc["accessors"][dome["primitives"][0]["attributes"]["POSITION"]]
+    shell, = dome["primitives"]
+    cloche_mat = doc["materials"][shell["material"]]
+    assert cloche_mat["name"] == "Cloche crystal" and cloche_mat["alphaMode"] == "BLEND"
+    assert not cloche_mat.get("doubleSided", False)
+    ext = cloche_mat["extensions"]
+    assert {"KHR_materials_ior", "KHR_materials_specular"} <= set(doc["extensionsUsed"])
+    ior = ext["KHR_materials_ior"]["ior"]
+    specular = ext["KHR_materials_specular"]
+    # Blender encodes levels above 0.5 as twice the level in specularColorFactor.
+    assert ior == 1.5 and specular.get("specularFactor", 1) == 1
+    assert np.allclose(specular["specularColorFactor"], [1.3, 1.3, 1.3])
+    print(f"[CLOCHE] KHR_materials_ior={ior}, KHR_materials_specular={specular}")
+
+    def texture_channel(binding, channel):
+        # Decode the embedded PNG itself, independent of the source and cache images.
+        image = doc["images"][doc["textures"][binding["index"]]["source"]]
+        assert image["mimeType"] == "image/png"
+        view = doc["bufferViews"][image["bufferView"]]
+        start = view.get("byteOffset", 0)
+        png = blob[start:start + view["byteLength"]]
+        tex = bpy.data.images.new("Cloche verification", width=1, height=1)
+        try:
+            tex.source = "FILE"
+            tex.pack(data=png, data_len=len(png))
+            return np.array(tex.pixels[channel::4], dtype='f')
+        finally:
+            bpy.data.images.remove(tex)
+
+    pbr = cloche_mat["pbrMetallicRoughness"]
+    rough = texture_channel(pbr["metallicRoughnessTexture"], 1)
+    alpha = texture_channel(pbr["baseColorTexture"], 3)
+    assert pbr.get("roughnessFactor", 1) == 1 and pbr.get("baseColorFactor", [1]*4)[3] == 1
+    assert abs(rough.mean() - .045) <= 1/255 and np.all(np.abs(rough - .045) < .018)
+    assert np.allclose(alpha, 14/255)
+    print(f"[CLOCHE] ORM green roughness={rough.mean():.6f} ({rough.min():.6f}..{rough.max():.6f}), "
+          f"baseColorTexture alpha={alpha.mean():.6f} ({alpha.mean()*255:.0f}/255)")
+    positions = doc["accessors"][shell["attributes"]["POSITION"]]
     crown = positions["max"][1]
     assert abs(crown-BASE-CLOCHE) < .0001
+
+    def samples(accessor):
+        view = doc["bufferViews"][accessor["bufferView"]]
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        width = {"SCALAR": 1, "VEC3": 3}[accessor["type"]]
+        dtype = np.dtype({5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[accessor["componentType"]])
+        stride = view.get("byteStride", width*dtype.itemsize)
+        return np.ndarray((accessor["count"], width), dtype, blob, offset, (stride, dtype.itemsize))
+
+    # Check the actual glTF winding in Y-up space. Start with each triangle's
+    # shortest edge to retain the tiny separation of the lathed crown vertices.
+    assert shell.get("mode", 4) == 4
+    indices = samples(doc["accessors"][shell["indices"]]).reshape(-1, 3)
+    faces = samples(positions).astype(np.float64)[indices]
+    edges = np.roll(faces, -1, axis=1) - faces
+    first = np.linalg.norm(edges, axis=2).argmin(axis=1)
+    rows = np.arange(len(faces))
+    normals = np.cross(edges[rows, first], edges[rows, (first+1) % 3])
+    dome_center = (0, BASE+CLOCHE/2, 0)
+    outward = (normals * (faces.mean(axis=1) - dome_center)).sum(axis=1)
+    assert (outward > 0).all(), "ClocheDome has inward or degenerate triangles"
+    print(f"[CLOCHE] single-sided BLEND, {len(faces)} outward triangles")
     print(f"[SCALE] bell above sandstone {crown-BASE:.4f}R, peak {crown:.4f}R")
     print(f"[BUDGET] {triangles} tris, {size} bytes, {len(doc['materials'])} materials")
 
@@ -1113,6 +1198,7 @@ def build():
     bpy.context.view_layer.update()
     bpy.data.objects['RoseBody'].data.materials[0] = bake_world()
     export_glb("PlanetRose")
+    preserve_cloche_ior(WORLDS_ASSETS / "PlanetRose.glb")
     verify_export()
 
 

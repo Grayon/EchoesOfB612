@@ -160,7 +160,7 @@ class FullPlaythroughTest {
         if (Pilot.candidate(state, gaze(body), manual = true)?.orbit?.body != body) return false
         val back = state.ship.position - body.at(state.time).center
         val axis = back.unit()
-        for (second in 0..28) {
+        for (second in 0..42) {
             val t = state.time + second
             val target = body.at(t).center
             for (other in Solar.bodies) {
@@ -202,9 +202,14 @@ class FullPlaythroughTest {
         matchOrbit(body)
         val modes = mutableListOf<FlightSubMode>()
         tick(FlightInputState(toggleAutopilot = true, requireTargetGaze = true, aim = gaze(body)))
-        awaitState("autopilot ${body.id}", 35, {
+        awaitState("autopilot ${body.id}", 45, {
             val nav = state.systems
             check(nav.lockedBodyId == body.id && nav.mode.automatic) { context() }
+            if (nav.mode == FlightSubMode.AUTOPILOT_ACCEL) {
+                val lock = requireNotNull(Pilot.locked(state))
+                assertTrue("cruise speed ${lock.radialSpeed} exceeded cap · ${context()}",
+                    lock.radialSpeed <= Pilot.CRUISE_MAX_SPEED + 1.0)
+            }
             if (modes.lastOrNull() != nav.mode) modes += nav.mode
             nav.mode == FlightSubMode.AUTOPILOT_COMPLETE && nav.velocityMatched
         })

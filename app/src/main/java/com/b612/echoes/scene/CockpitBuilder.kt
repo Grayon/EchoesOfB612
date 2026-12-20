@@ -17,6 +17,7 @@ import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.PointLightComponent
 import com.pico.spatial.core.ecs.SpotLightComponent
+import com.pico.spatial.core.ecs.light.ShadowClippingPlaneType
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MeshModel
 import com.pico.spatial.core.ecs.resource.MeshResource
@@ -25,6 +26,7 @@ import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.sin
@@ -47,6 +49,16 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     private var canopyGlass: Entity? = null
     private var headlights: Entity? = null
     private var pierLight: Entity? = null
+    private var pierSpot: SpotLightComponent? = null
+    private var pierShadowEnabled = true
+    private lateinit var cabinLampComp: PointLightComponent
+    private lateinit var consoleFillComp: PointLightComponent
+    private lateinit var headlightSpotComp: SpotLightComponent
+    private var lastCabinColor = SpaceLighting.CABIN_BASE_COLOR
+    private var lastCabinIntensity = SpaceLighting.CABIN_BASE_INTENSITY
+    private var lastConsoleColor = SpaceLighting.CONSOLE_BASE_COLOR
+    private var lastConsoleIntensity = SpaceLighting.CONSOLE_BASE_INTENSITY
+    private var lastHeadlightIntensity = SpaceLighting.HEADLIGHT_BASE_INTENSITY
     private var tractorBeamRoot: Entity? = null
     private val beamRings = mutableListOf<Entity>()
     private val needles = mutableListOf<Entity>()
@@ -82,6 +94,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     /** Transfer Harbor directly to the planet, without a suspend point while it is detached. */
     suspend fun build(
         oledPanel: Entity?, promptPanel: Entity?, palmPanel: Entity?, homePadAnchor: Entity, verbose: Boolean,
+        registerSpaceIblReceivers: (List<Entity>) -> Unit,
     ) {
         this.promptPanel = promptPanel
         this.palmPanel = palmPanel
@@ -106,18 +119,31 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         checkNotNull(harbor) { "Sahara.glb is missing Harbor" }
         check(harbor.removeFromParent()) { "Cannot detach Harbor from Sahara" }
         homePadAnchor.adopt(harbor)
-        // The inner lamp on the first pair of pier posts grazes the brass
-        // and springs. It belongs to the pier, never to the moving ship.
-        val lamp = Vec(1.585, -3.248, 4.81)
-        pierLight = harbor.node("PierLamp", lamp).apply {
-            val target = SaharaRig.outer(0.0, -.67, 2.12)
-            pose.quaternion = Attitude.between(Vec.FORWARD, (target - lamp).unit()).quat()
-            components.set(
-                SpotLightComponent(
-                    color = rgb(0xffc488), intensity = 3400f,
-                    attenuationRadius = 6.0f, innerAngle = 24f, outerAngle = 49f,
-                )
-            )
+        // Traverse each hierarchy once after the split, before adding unlit instruments and FX.
+        registerSpaceIblReceivers(glb.tunePbrMaterials(isTerrain = false))
+        registerSpaceIblReceivers(harbor.tunePbrMaterials(isTerrain = false))
+        // Real shadows on solid ship structure & harbor planks; exclude transparent CanopyGlass.
+        glb.configureDynamicShadows(casts = true, receives = true, excludeAllNames = setOf("CanopyGlass"))
+        harbor.configureDynamicShadows(casts = true, receives = true)
+        // The inner lamp on the first pair of pier posts grazes the brass and springs.
+        // Offset 14 cm out of the frosted bollard housing so shadow casting never self-occludes.
+        val lampCenter = Vec(1.585, -3.248, 4.81)
+        val target = SaharaRig.outer(0.0, -.67, 2.12)
+        val lampDir = (target - lampCenter).unit()
+        pierLight = harbor.node("PierLamp", lampCenter + lampDir * 0.14).apply {
+            pose.quaternion = Attitude.between(Vec.FORWARD, lampDir).quat()
+            val spot = SpotLightComponent(
+                color = SpaceLighting.PIER_LAMP_COLOR.toColor4(),
+                intensity = SpaceLighting.PIER_LAMP_INTENSITY,
+                attenuationRadius = SpaceLighting.PIER_LAMP_RADIUS,
+                innerAngle = SpaceLighting.PIER_LAMP_INNER_ANGLE,
+                outerAngle = SpaceLighting.PIER_LAMP_OUTER_ANGLE,
+                castsShadowEnabled = true,
+            ).apply {
+                shadowClippingPlaneType = ShadowClippingPlaneType.Fixed(0.20f, SpaceLighting.PIER_LAMP_RADIUS)
+            }
+            pierSpot = spot
+            components.set(spot)
         }
 
         setupLighting()
@@ -142,29 +168,35 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     fun close() = cleanup.close()
 
     private fun setupLighting() {
-        // Warm, short-range reflections on the brass and leather.
-        shipNode.node("CabinLamp", Vec(0.0, 0.65, 0.58)).components.set(
-            PointLightComponent(rgb(0xffb96c), 280f, 4.5f)
+        // Warm, short-range reflections on the brass and leather (dynamically modulated by thrust/sun/beam).
+        cabinLampComp = PointLightComponent(
+            SpaceLighting.CABIN_BASE_COLOR.toColor4(),
+            SpaceLighting.CABIN_BASE_INTENSITY,
+            4.5f,
         )
-        shipNode.node("ConsoleFill", Vec(0.0, -0.34, -0.58)).components.set(
-            PointLightComponent(rgb(0xffd79e), 120f, 2.4f)
+        shipNode.node("CabinLamp", Vec(0.0, 0.65, 0.58)).components.set(cabinLampComp)
+        consoleFillComp = PointLightComponent(
+            SpaceLighting.CONSOLE_BASE_COLOR.toColor4(),
+            SpaceLighting.CONSOLE_BASE_INTENSITY,
+            2.4f,
         )
-        // Both forward lamps share a single -Z spot for the overlapping beams.
+        shipNode.node("ConsoleFill", Vec(0.0, -0.34, -0.58)).components.set(consoleFillComp)
+        // Crisp warm-white searchlight headlights tuned to carve B-613 rock out of eclipse darkness at 36m+.
+        headlightSpotComp = SpotLightComponent(
+            color = SpaceLighting.HEADLIGHT_COLOR.toColor4(),
+            intensity = SpaceLighting.HEADLIGHT_BASE_INTENSITY,
+            attenuationRadius = 140f,
+            innerAngle = 16f,
+            outerAngle = 38f,
+            castsShadowEnabled = false,
+        )
         headlights = shipNode.node("Headlights", SaharaRig.outer(0.0, -.839, -.42)).apply {
-            components.set(
-                SpotLightComponent(
-                    color = rgb(0xfff1d6),
-                    intensity = 9500f,
-                    attenuationRadius = 95f,
-                    innerAngle = 22f,
-                    outerAngle = 44f,
-                )
-            )
+            components.set(headlightSpotComp)
             volumetricLightShaft(
-                length = 5.4f,
-                width = 1.45f,
+                length = 6.8f,
+                width = 1.68f,
                 rotation = Attitude.axisAngle(Vec.RIGHT, -PI / 2),
-                color = rgb(0xfff1d6, 0.075f),
+                color = rgb(0xfff4de, 0.092f),
                 sourceOffsetsX = listOf(-1.15, 1.15).map { (it * SaharaRig.SKIN_SCALE).toFloat() },
             )
             enabled = false
@@ -195,7 +227,11 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             beamRings += ring
         }
         beam.node("BeamLight", Vec.UP * 0.62).components.set(
-            PointLightComponent(rgb(0xffbf65), 480f, 3.2f)
+            PointLightComponent(
+                color = SpaceLighting.BEAM_LIGHT_COLOR.toColor4(),
+                intensity = SpaceLighting.BEAM_LIGHT_INTENSITY,
+                attenuationRadius = SpaceLighting.BEAM_LIGHT_RADIUS,
+            )
         )
         beamTrigger = shipNode.node("BeamTrigger", center)
         attachInteractable(beamTrigger, ShipFlightPhysics.BEAM_TRIGGER_RADIUS.toFloat())
@@ -227,7 +263,10 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         }.use { texture ->
             glowMaterial(texture, rgb(AMBER, intensity = 0.38f, alpha = 0.64f)).use { material ->
                 MeshResource.createWithMeshModel(model = curtain, name = "BeaconCurtain").use { mesh ->
-                    beam.adopt(ModelEntity(mesh, material)).setName("BeaconCurtain")
+                    beam.adopt(ModelEntity(mesh, material)).apply {
+                        setName("BeaconCurtain")
+                        disableShadows()
+                    }
                 }
             }
         }
@@ -385,6 +424,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     fun draw(
         state: GameState, input: FlightInputState, handOut: HandGestureOutput,
         headPosition: Vec = Vec.ZERO, headRotation: Attitude = Attitude(),
+        lighting: SpaceLightingProfile = SpaceLighting.DEFAULT,
     ) {
         // 1. Move the entire ship opposite to the player's body rig (zero offset once seated at (0,0,0)).
         val position = state.player.localPosition
@@ -401,8 +441,14 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         // 2. Slide the two lower doors and fold the landing gear.
         landingGear.draw(state)
         pierLight?.let { lamp ->
-            val visible = state.onHomePad && state.phase == GamePhase.ON_FOOT_SURFACE
+            val visible = state.onHomePad &&
+                state.phase != GamePhase.COCKPIT_FLIGHT &&
+                state.phase != GamePhase.LANDED_IDLE
             if (lamp.selfEnabled != visible) lamp.enabled = visible
+            if (pierShadowEnabled != visible) {
+                pierSpot?.castsShadowEnabled = visible
+                pierShadowEnabled = visible
+            }
         }
         val open = state.player.hatchOpen.coerceIn(0.0, 1.0)
         pilotSeat?.let { seat ->
@@ -442,10 +488,31 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             if (panel.selfEnabled != onFoot) panel.enabled = onFoot
         }
 
-        // 5. Ship headlights toggle.
+        // 5. Ship headlights toggle & dynamic cockpit brass/gauge illumination (dirty-checked).
+        val cockpitLight = SpaceLighting.evaluateCockpit(state, lighting)
+        if (abs(cockpitLight.cabinIntensity - lastCabinIntensity) >= 4f) {
+            cabinLampComp.intensity = cockpitLight.cabinIntensity
+            lastCabinIntensity = cockpitLight.cabinIntensity
+        }
+        if (cockpitLight.cabinColor.maxDelta(lastCabinColor) >= 0.008f) {
+            cabinLampComp.color = cockpitLight.cabinColor.toColor4()
+            lastCabinColor = cockpitLight.cabinColor
+        }
+        if (abs(cockpitLight.consoleIntensity - lastConsoleIntensity) >= 4f) {
+            consoleFillComp.intensity = cockpitLight.consoleIntensity
+            lastConsoleIntensity = cockpitLight.consoleIntensity
+        }
+        if (cockpitLight.consoleColor.maxDelta(lastConsoleColor) >= 0.008f) {
+            consoleFillComp.color = cockpitLight.consoleColor.toColor4()
+            lastConsoleColor = cockpitLight.consoleColor
+        }
         headlights?.let { spot ->
             if (spot.selfEnabled != state.systems.headlightsOn) {
                 spot.enabled = state.systems.headlightsOn
+            }
+            if (state.systems.headlightsOn && abs(cockpitLight.headlightIntensity - lastHeadlightIntensity) >= 1500f) {
+                headlightSpotComp.intensity = cockpitLight.headlightIntensity
+                lastHeadlightIntensity = cockpitLight.headlightIntensity
             }
         }
 

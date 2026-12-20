@@ -138,9 +138,9 @@ def build_basalt():
     rough = np.clip(.849 + .065 * fault[::2, ::2] + .05 * blocked, .69, .98)
     relief = .061*seams_rock + 1.5*disp + .18*strata + .15*chips + .059*grain - .14*fissure - .081*pores - .066*seams
     normal = height_to_normal(relief[::2, ::2], lat[::2, ::2], strength=3.0)
-    # Bake the same 18% cavity contribution as common, keeping native 1K ORM
+    # Bake the same 28% cavity contribution as common, keeping native 1K ORM
     # samples instead of doubling identical channels for a 2K base color.
-    albedo *= (.82 + .18 * ao.repeat(2, 0).repeat(2, 1))[..., None]
+    albedo *= (.72 + .28 * ao.repeat(2, 0).repeat(2, 1))[..., None]
     basalt = make_planet_material("TwilightBasalt", "PlanetTwilight", albedo, rough, normal)
     packed = CACHE / "PlanetTwilight_ORM.png"
     save_png(packed, np.dstack((ao, rough, np.zeros_like(h))) * 255)
@@ -168,8 +168,8 @@ def materials():
     v,u = np.mgrid[0:1:128j,0:1:96j]
     frost = np.random.default_rng(329).normal(0,1,u.shape)
     warm = np.exp(-((u-.5)**2*3+(v-.55)**2*5))
-    diffuser = np.dstack((234+21*warm,119+85*warm+6*frost,31+63*warm,139-64*warm+16*frost))
-    panes = add_glass_mat("TwilightFrost", (1., .72, .32), .28, .31, frost=diffuser, emit_strength=3.6)
+    diffuser = np.dstack((240+15*warm,128+92*warm+6*frost,36+74*warm,139-64*warm+16*frost))
+    panes = add_glass_mat("TwilightFrost", (1., .74, .34), .26, .31, frost=diffuser, emit_strength=4.5)
     return {
         "stone": finish("Lava", (.53, .48, .41), (.14, .14, .16), .82, 0, "stone", 337, 192),
         "iron": finish("Foundry", (.092, .105, .119), (.31, .285, .244), .39, .78, "metal", 347),
@@ -177,8 +177,8 @@ def materials():
         "roof": finish("Oxide", (.58, .492, .409), (.324, .135, .06), .49, .80, "corrugated", 353),
         "trim": finish("Tin", (.68, .53, .31), (.22, .155, .097), .43, .72, "metal", 359, 128),
         "glass": panes,
-        "flame": optical_material("TwilightMantle", (1., .66, .215), rough=.24,
-                           emit=(1., .625, .176), emit_strength=7.8),
+        "flame": optical_material("TwilightMantle", (1., .69, .24), rough=.22,
+                           emit=(1., .67, .21), emit_strength=9.2),
     }
 
 

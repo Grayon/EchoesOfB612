@@ -206,16 +206,29 @@ class ShipPhysicsAndAutopilotTest {
     @Test fun autopilotAlignsCancelsDriftAndBrakesAtComputedDistanceUnderThrust() {
         val sim = FlightSimulation(Flight.autopilotDemo())
         val dt = FlightSimulation.STEP
-        assertEquals(410.6666666667, Pilot.brakeDistance(22.0, 110.0), 1e-9)
+        assertEquals(22.0 + 22.0, Pilot.brakeDistance(22.0, 0.0), 1e-9)
+        assertEquals(22.0 + 22.0, Pilot.brakeDistance(22.0, -25.0), 1e-9)
+        assertEquals(22.0 + 22.0 + 110.0 * 0.72 + 110.0 * 110.0 / (2.0 * 5.4), Pilot.brakeDistance(22.0, 110.0), 1e-9)
         val stages = mutableListOf(sim.state.systems.mode)
+        var maxClosing = 0.0
+        var maxJerk = 0.0
+        var prevWorldThrust = Vec.ZERO
         for (frame in 1..3600) {
             val old = sim.state
             val next = sim.advance(dt, idle)
             val g = Gravity.acceleration(old.ship.position, Gravity.primary(old.ship.position, old.bodies))
             val dv = next.ship.velocity - old.ship.velocity - g * dt
             assertTrue("unbounded burn at ${old.time}", dv.length <= Flight.ACCELERATION * dt + 1e-7)
+            val worldThrust = next.ship.orientation.rotate(next.systems.thrust) * Flight.ACCELERATION
+            if (frame > 1 && next.systems.mode.automatic) {
+                val jerk = (worldThrust - prevWorldThrust).length / dt
+                maxJerk = maxOf(maxJerk, jerk)
+                assertTrue("thrust jerk $jerk exceeded ${Pilot.MAX_JERK} at t=${old.time}", jerk <= Pilot.MAX_JERK + 1e-4)
+            }
+            prevWorldThrust = worldThrust
             near(old.ship.position + next.ship.velocity * dt, next.ship.position)
             val lock = Pilot.locked(old)!!
+            maxClosing = maxOf(maxClosing, lock.radialSpeed)
             if (next.systems.mode == old.systems.mode) continue
             stages += next.systems.mode
             when (next.systems.mode) {
@@ -241,6 +254,96 @@ class ShipPhysicsAndAutopilotTest {
         }
         assertEquals(listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL,
             FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE, FlightSubMode.MANUAL), stages)
+        assertTrue("sightseeing cruise cap exceeded: $maxClosing", maxClosing <= Pilot.CRUISE_MAX_SPEED + 0.25)
+        assertTrue("expected non-zero smooth thrust slew: $maxJerk", maxJerk > 1.0)
+    }
+
+    @Test fun sightseeingAutopilotRampsSmoothlyCapsCruiseSpeedAndGlidesSoftlyToStandoff() {
+        assertEquals(22.0, Flight.ACCELERATION, 0.0)
+        // 1) Sahara -> B-612 sightseeing leg (~380m surface distance, representative launch transfer).
+        val homeCenter = Solar.home.at(0.0).center
+        val roseOrbit = Solar.rose.at(0.0)
+        val toRose = (roseOrbit.center - homeCenter).unit()
+        val saharaStart = Flight.approachingRose(0.0).let { base ->
+            val pos = homeCenter + toRose * (Solar.home.radius + 35.0)
+            val forward = (roseOrbit.center - pos).unit()
+            val pose = Attitude.between(Vec.FORWARD, forward)
+            base.copy(
+                ship = Ship(pos, roseOrbit.velocity, pose),
+                systems = ShipSystems(lockedBodyId = Solar.rose.id, mode = FlightSubMode.AUTOPILOT_ALIGN),
+            )
+        }
+        val saharaSim = FlightSimulation(saharaStart)
+        var accelStart = -1.0
+        var earlyAccelSample = -1.0
+        var fullAccelSample = -1.0
+        var peakBrakeDecel = 0.0
+        var dockingSpeedAt10m = -1.0
+        var minSurface = Double.POSITIVE_INFINITY
+        var prevWorldThrust = Vec.ZERO
+        var maxJerk = 0.0
+        var arrivedAt = -1.0
+        for (step in 1..4200) {
+            val old = saharaSim.state
+            val next = saharaSim.advance(dt, idle)
+            val lock = Pilot.locked(old)!!
+            val nextLock = Pilot.locked(next)!!
+            minSurface = minOf(minSurface, nextLock.surfaceDistance)
+            val worldThrust = next.ship.orientation.rotate(next.systems.thrust) * Flight.ACCELERATION
+            if (step > 1 && next.systems.mode.automatic) {
+                maxJerk = maxOf(maxJerk, (worldThrust - prevWorldThrust).length / dt)
+            }
+            prevWorldThrust = worldThrust
+            val radialAccel = (nextLock.radialSpeed - lock.radialSpeed) / dt
+            if (next.systems.mode == FlightSubMode.AUTOPILOT_ACCEL) {
+                if (accelStart < 0.0) accelStart = next.systems.modeSince
+                val accelAge = next.time - accelStart
+                if (earlyAccelSample < 0.0 && accelAge >= 0.25) earlyAccelSample = radialAccel
+                if (fullAccelSample < 0.0 && accelAge >= 1.15) fullAccelSample = radialAccel
+            }
+            if (next.systems.mode == FlightSubMode.AUTOPILOT_BRAKE) {
+                peakBrakeDecel = maxOf(peakBrakeDecel, -radialAccel)
+                val remaining = nextLock.surfaceDistance - Pilot.STANDOFF
+                if (dockingSpeedAt10m < 0.0 && remaining in 9.5..10.5) {
+                    dockingSpeedAt10m = nextLock.radialSpeed
+                }
+            }
+            if (next.systems.mode == FlightSubMode.AUTOPILOT_COMPLETE && next.systems.velocityMatched) {
+                arrivedAt = next.time
+                break
+            }
+        }
+        assertTrue("Sahara->B-612 sightseeing travel time $arrivedAt s", arrivedAt in 16.5..21.0)
+        assertTrue("smooth ramp-in at 0.25s should be gentle, got $earlyAccelSample",
+            earlyAccelSample in 0.3..(Pilot.CRUISE_ACCELERATION * 0.45))
+        assertTrue("full cruise accel by 1.15s should reach ~${Pilot.CRUISE_ACCELERATION}, got $fullAccelSample",
+            fullAccelSample in (Pilot.CRUISE_ACCELERATION - 0.6)..(Pilot.CRUISE_ACCELERATION + 0.6))
+        assertTrue("gentle braking deceleration $peakBrakeDecel",
+            peakBrakeDecel in 4.5..(Pilot.BRAKE_DECELERATION + 0.35))
+        assertTrue("soft final 20m docking glide at +10m: $dockingSpeedAt10m m/s",
+            dockingSpeedAt10m in 3.0..8.5)
+        assertTrue("no standoff overshoot: minSurface=$minSurface", minSurface >= 21.0)
+        assertTrue("bounded jerk across transitions: $maxJerk", maxJerk <= Pilot.MAX_JERK + 1e-4)
+
+        // 2) Long 700m cruise leg verifies the sightseeing speed cap (~55-58 m/s).
+        val longStart = Flight.approachingBody(Solar.rose, standoffMeters = 700.0)
+        val longSim = FlightSimulation(longStart.copy(
+            systems = ShipSystems(lockedBodyId = Solar.rose.id, mode = FlightSubMode.AUTOPILOT_ALIGN),
+        ))
+        var maxLongSpeed = 0.0
+        var longArrived = false
+        for (step in 1..4800) {
+            val next = longSim.advance(dt, idle)
+            val lock = Pilot.locked(next)!!
+            maxLongSpeed = maxOf(maxLongSpeed, lock.radialSpeed)
+            if (next.systems.mode == FlightSubMode.AUTOPILOT_COMPLETE && next.systems.velocityMatched) {
+                longArrived = true
+                break
+            }
+        }
+        assertTrue("long cruise leg should arrive", longArrived)
+        assertTrue("long cruise max speed $maxLongSpeed should plateau near ${Pilot.CRUISE_MAX_SPEED}",
+            maxLongSpeed in 55.0..(Pilot.CRUISE_MAX_SPEED + 0.25))
     }
 
     @Test fun autopilotHandoverIsImmediateAndSecretDestinationsRequireManualFlight() {
@@ -279,9 +382,10 @@ class ShipPhysicsAndAutopilotTest {
         val ship = Ship(Vec.UP * 320.0, Vec.UP * -65.0)
         val line = (Solar.rose.at(0.0).center - ship.position).unit()
         assertTrue((ship.position cross line).length > Solar.sun.radius + 80.0)
-        // A straight, gravity-free stop would miss the Sun. Under solar gravity
+        // A straight, gravity-free emergency stop would miss the Sun. Under solar gravity
         // the same approach needs an immediate outward burn.
-        assertTrue(ship.position.length - Pilot.brakeDistance(0.0, 65.0) > Solar.sun.radius + 12.0)
+        val straightEmergencyStop = 65.0 * 65.0 / (2.0 * 0.75 * Flight.ACCELERATION)
+        assertTrue(ship.position.length - straightEmergencyStop > Solar.sun.radius + 12.0)
         for (stage in listOf(FlightSubMode.MANUAL, FlightSubMode.AUTOPILOT_ALIGN,
             FlightSubMode.AUTOPILOT_ACCEL, FlightSubMode.AUTOPILOT_BRAKE)) {
             val systems = ShipSystems(mode = stage, lockedBodyId = Solar.rose.id)

@@ -143,13 +143,13 @@ def bake_sand(edge):
 
     detail = (h*106 + .119*ripple*sand + .175*dust + (.074 + .055*clearing)*grit
               + (.14*strata + .18*grit)*cliff - .18*fissure - .18*rut + .07*berm)
-    normals = height_to_normal(half(detail), half(lat), strength=1.05)
+    normals = height_to_normal(half(detail), half(lat), strength=1.22)
     # Keep the shared packer's AO recipe, then supply the full detail color plate.
     mat = make_planet_material("Home • erg & sandstone", "PlanetHome",
                                np.stack([half(c) for c in color.transpose(2, 0, 1)], -1),
                                half(rough), normals, ao=half(ao))
     path = CACHE / "PlanetHome_Albedo.jpg"
-    save_jpg(path, color*(.82 + .18*ao[..., None]), quality=93)
+    save_jpg(path, color*(.72 + .28*ao[..., None]), quality=93)
     bpy.data.images[path.name].reload()
     return mat
 
@@ -447,8 +447,8 @@ def build():
                 if edge.is_manifold and edge.calc_face_angle() > .99:
                     edge.smooth = False
         link_mesh(name, bm, mat, smooth=bm in (ivory, oxide, stone), box_uv_scale=scale if bm == stone else scale*1.6)
-    link_mesh("HomeLamps", lamp, optical_material("HomeAmber", (1, .6, .16),
-                                          emit=(1, .49, .09), emit_strength=5.2))
+    link_mesh("HomeLamps", lamp, optical_material("HomeAmber", (1, .62, .18),
+                                          emit=(1, .53, .11), emit_strength=6.2))
     # The clearance test includes braces, guy wires and all of the outer rock ledges.
     near = 1
     for ob in bpy.context.scene.objects:

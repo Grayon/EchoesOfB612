@@ -1,14 +1,13 @@
 package com.b612.echoes.scene
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import android.util.Log
 import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.Vec
+import com.pico.spatial.core.ecs.DynamicShadowComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.ImageBasedLightReceiverComponent
+import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.BlendingMode
@@ -104,6 +103,95 @@ internal fun rgb(hex: Int, intensity: Float = 1f, alpha: Float = 1f): Color4 {
     return Color4(channel(16), channel(8), channel(0), alpha)
 }
 
+internal fun Entity.disableShadows() {
+    components.set(
+        DynamicShadowComponent(
+            castsShadowEnabled = false,
+            receivesShadowEnabled = false,
+            shadowOnlyEnabled = false,
+        )
+    )
+}
+
+/** A released native handle must not prevent other meshes or material slots from loading. */
+private inline fun Entity.withMaterialAccess(block: () -> Unit) {
+    try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Log.w("B612", "Skipping unavailable material on ${getName()}: ${failure.message}")
+    }
+}
+
+private fun PhysicallyBasedMaterial.tuneSpecularHighlights(isTerrain: Boolean) {
+    setSpecularAntiAliasingVariance(if (isTerrain) 0.24f else 0.08f)
+    setSpecularAntiAliasingThreshold(if (isTerrain) 0.18f else 0.10f)
+    if (isTerrain && getMetallic() <= 0.12f) setNormalScale(0.78f)
+}
+
+/** Tune once at load time and collect the root and all mesh nodes for explicit local IBL binding. */
+internal fun Entity.tunePbrMaterials(isTerrain: Boolean): List<Entity> {
+    val receivers = mutableListOf<Entity>()
+    fun visit(current: Entity) {
+        val model = current.components.get<ModelComponent>()
+        if (current === this || model != null) receivers += current
+        if (model != null) current.withMaterialAccess {
+            val materials = model.materials
+            for (i in 0 until materials.size) {
+                current.withMaterialAccess {
+                    (materials[i] as? PhysicallyBasedMaterial)?.tuneSpecularHighlights(isTerrain)
+                }
+            }
+        }
+        for (child in current.getChildren()) visit(child)
+    }
+    visit(this)
+    return receivers
+}
+
+internal fun Entity.setSpaceIblReceiver(source: Entity?) {
+    if (source == null) {
+        components.remove(ImageBasedLightReceiverComponent::class.java)
+    } else {
+        components.set(ImageBasedLightReceiverComponent(source))
+    }
+}
+
+/**
+ * Configure dynamic shadow casting/receiving across a loaded GLB hierarchy, recursively propagating
+ * exclusion down entire subtrees of transparent glass/FX nodes (including AssimpLoader primitive
+ * child meshes) so they never self-shadow or cause faceted triangle artifacts.
+ */
+internal fun Entity.configureDynamicShadows(
+    casts: Boolean,
+    receives: Boolean,
+    excludeAllNames: Set<String> = emptySet(),
+): List<DynamicShadowComponent> {
+    val active = mutableListOf<DynamicShadowComponent>()
+    val stack = ArrayDeque<Pair<Entity, Boolean>>()
+    stack.addLast(this to false)
+    while (stack.isNotEmpty()) {
+        val (current, inheritedExcluded) = stack.removeLast()
+        val excluded = inheritedExcluded || current.getName() in excludeAllNames
+        if (excluded) {
+            current.disableShadows()
+        } else {
+            val component = DynamicShadowComponent(
+                castsShadowEnabled = casts,
+                receivesShadowEnabled = receives,
+                shadowOnlyEnabled = false,
+            )
+            current.components.set(component)
+            active += component
+        }
+        for (child in current.getChildren()) {
+            stack.addLast(child to excluded)
+        }
+    }
+    return active
+}
+
 /** ModelEntity retains the native resources after the creator releases its own handles. */
 internal fun Entity.model(
     name: String,
@@ -129,6 +217,7 @@ internal fun Entity.model(
             return adopt(ModelEntity(mesh, material)).also { model ->
                 model.setName(name)
                 model.pose.position = at.vector()
+                if (!lit) model.disableShadows()
             }
         }
     } finally { mesh.close() }
@@ -158,6 +247,7 @@ internal fun Entity.fxModel(
             return adopt(ModelEntity(mesh, material)).also {
                 it.setName(name)
                 it.pose.position = at.vector()
+                it.disableShadows()
             }
         }
     } finally { mesh.close() }
@@ -323,38 +413,80 @@ internal fun Entity.assetPlane(
             MeshResource.createPlane(width, height).use { mesh ->
                 return adopt(ModelEntity(mesh, material)).also {
                     it.setName(name)
+                    it.disableShadows()
                 }
             }
         }
     }
 }
 
-internal fun Entity.atmosphereHalo(name: String, hexColor: Int, size: Float = 2.48f): Entity {
-    val image = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-    val r = (hexColor shr 16) and 0xff
-    val g = (hexColor shr 8) and 0xff
-    val b = hexColor and 0xff
-    fun argb(a: Int, scale: Float = 1f) =
-        ((a and 0xff) shl 24) or
-            (((r * scale).toInt().coerceIn(0, 255)) shl 16) or
-            (((g * scale).toInt().coerceIn(0, 255)) shl 8) or
-            (b * scale).toInt().coerceIn(0, 255)
-    val paint = Paint().apply {
-        shader = RadialGradient(
-            128f, 128f, 128f,
-            intArrayOf(
-                argb(0, 0f),
-                argb(0, 0f),
-                argb(58, 0.72f),
-                argb(108, 1.0f),
-                argb(38, 0.55f),
-                argb(0, 0f),
-            ),
-            floatArrayOf(0f, 0.72f, 0.80f, 0.85f, 0.93f, 1f),
-            Shader.TileMode.CLAMP,
-        )
+internal fun Entity.atmosphereHalo(
+    name: String,
+    hexColor: Int,
+    size: Float = 2.48f,
+    intensity: Float = 1f,
+): Entity {
+    val texSize = 256
+    val rBase = (((hexColor shr 16) and 0xff) / 255.0).pow(2.2)
+    val gBase = (((hexColor shr 8) and 0xff) / 255.0).pow(2.2)
+    val bBase = ((hexColor and 0xff) / 255.0).pow(2.2)
+    // Planet visual horizon on the billboard plane sits at 1 / (size * 0.5) ~= 0.8065.
+    val limb = (2.0 / size.toDouble()).coerceIn(0.68, 0.86)
+    val peak = (limb + 0.012).coerceAtMost(0.90)
+    // 4x4 Bayer ordered dithering eliminates 8-bit concentric ring banding in dark space.
+    val bayer4 = intArrayOf(
+        0, 8, 2, 10,
+        12, 4, 14, 6,
+        3, 11, 1, 9,
+        15, 7, 13, 5,
+    )
+    fun smooth(a: Double, b: Double, x: Double): Double {
+        val t = ((x - a) / (b - a)).coerceIn(0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
     }
-    Canvas(image).drawPaint(paint)
+
+    val pixels = IntArray(texSize * texSize) { idx ->
+        val px = idx % texSize
+        val py = idx / texSize
+        val dx = (px + 0.5) / (texSize * 0.5) - 1.0
+        val dy = (py + 0.5) / (texSize * 0.5) - 1.0
+        val dist = sqrt(dx * dx + dy * dy)
+        if (dist >= 0.996) {
+            0
+        } else {
+            val edgeFade = 1.0 - smooth(0.89, 0.996, dist)
+            val linearGlow = if (dist <= peak) {
+                // Silky Fresnel-like inner limb scatter rising smoothly to the horizon.
+                val rise = smooth(limb - 0.24, peak, dist)
+                val inner = rise * rise * (0.28 + 0.72 * rise)
+                0.44 * inner
+            } else {
+                // Continuous Rayleigh + Mie outer atmosphere decay (no piecewise gradient stops).
+                val d = dist - peak
+                val core = exp(-((d / 0.048).pow(1.65)))
+                val skirt = exp(-((d / 0.115).pow(1.45)))
+                0.44 * (0.68 * core + 0.32 * skirt)
+            } * edgeFade * intensity.toDouble()
+
+            val glow = linearGlow.coerceIn(0.0, 1.0)
+            if (glow <= 1e-5) {
+                0
+            } else {
+                // Subtle pale Rayleigh highlight right on the limb peak, pure tint across the skirt.
+                val limbCore = (glow / 0.44).coerceIn(0.0, 1.0).pow(1.8) * 0.18
+                val dither = (bayer4[(py and 3) * 4 + (px and 3)] / 16.0 - 0.5) / 255.0
+                fun encode(channel: Double): Int {
+                    val mixed = channel + (1.0 - channel) * limbCore
+                    val srgb = (glow * mixed).coerceIn(0.0, 1.0).pow(1.0 / 2.2) + dither
+                    return (srgb * 255.0).roundToInt().coerceIn(0, 255)
+                }
+                val alpha = (glow.pow(1.0 / 2.2) + dither) * 255.0
+                val aByte = alpha.roundToInt().coerceIn(0, 255)
+                (aByte shl 24) or (encode(rBase) shl 16) or (encode(gBase) shl 8) or encode(bBase)
+            }
+        }
+    }
+    val image = Bitmap.createBitmap(pixels, texSize, texSize, Bitmap.Config.ARGB_8888)
     val texture = try { TextureResource.create(image) } finally { image.recycle() }
     texture.use {
         UnlitMaterial.create(BlendingMode.ADD).use { material ->
@@ -366,6 +498,7 @@ internal fun Entity.atmosphereHalo(name: String, hexColor: Int, size: Float = 2.
             MeshResource.createPlane(size, size).use { mesh ->
                 return adopt(ModelEntity(mesh, material)).also {
                     it.setName(name)
+                    it.disableShadows()
                 }
             }
         }
@@ -433,6 +566,7 @@ internal fun Entity.volumetricLightShaft(
                         setName("LampShaft$index")
                         pose.position = Vector3(x, 0f, 0f)
                         pose.quaternion = rotation.quat()
+                        disableShadows()
                     }
                 }
             }
@@ -451,6 +585,7 @@ internal fun Entity.lanternHalo(): Entity {
             MeshResource.createPlane(0.52f, 0.52f).use { mesh ->
                 return adopt(ModelEntity(mesh, material)).also {
                     it.setName("LanternHalo")
+                    it.disableShadows()
                 }
             }
         }
@@ -497,7 +632,10 @@ internal fun Entity.deepSpace() {
             material.setBaseColor(rgb(0x070d1f))
         }
         MeshResource.createSphere(425f).use { mesh ->
-            adopt(ModelEntity(mesh, material)).setName("Midnight")
+            adopt(ModelEntity(mesh, material)).apply {
+                setName("Midnight")
+                disableShadows()
+            }
         }
     }
 }

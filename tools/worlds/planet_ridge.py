@@ -168,7 +168,7 @@ def glacier():
     contact = sum(np.exp(-((distance(x,y,z,n)-r)/.012)**2)
                   for n,r in ((DIAL,DIAL_DIAMETER*.52),(OBS,.074),(DESK,.021)))
     ao = np.clip(.98 - .42*sat(vault) - .22*depth - .17*rock - .47*contact, .22, 1)
-    rough = np.clip(.85 + .047*snow - .13*rock - .62*ice, .16, .93)
+    rough = np.clip(.87 + .05*snow - .14*rock - .68*ice, .13, .95)
     relief = 3.8*height + .15*snow + (.096 + .21*cliff)*brittle + .067*strata*cliff - .091*veins
     relief += north_cap*(.14*grit + .12*chips*cliff)
     normal = height_to_normal(half(relief),half(lat),1.93)
@@ -178,7 +178,7 @@ def glacier():
     core = smooth((depth-.27)*2)*sat(.57+.44*snow+.22*strata+.32*veins)
     emission = core[...,None]*np.array([47,197,243], 'f')
     return make_planet_material('RidgeSnow', 'PlanetRidge', alb, rough, normal, ao=ao,
-                                emissive=emission, emissive_strength=.89)
+                                emissive=emission, emissive_strength=1.08)
 
 
 def build_terrain(mat, segments=124, rings=66):
@@ -282,16 +282,16 @@ def instrument_atlas():
     sheen = np.exp(-((lx+.34)**2+(ly+.44)**2)*10) + .35*np.exp(-((ring-.85)/.078)**2)
     glass = mix(np.array([7,26,68],'f'),np.array([145,214,255],'f'),sat(sheen+.19*ly))
     albedo[lens] = glass[lens]
-    glow[lens] = glass[lens]*.86
-    metal[lens],rough[lens],bump[lens] = .44,.066,0
+    glow[lens] = glass[lens]*.60
+    metal[lens],rough[lens],bump[lens] = .48,.055,0
     # Amber lantern glass in an unused corner outside the dial's UV circle.
     lamp = (xx<54)&(yy>100)&(yy<148)
-    albedo[lamp] = (238,159,64)
-    glow[lamp] = (255,177,78)
-    metal[lamp],rough[lamp],bump[lamp],ao[lamp] = 0,.24,0,1
+    albedo[lamp] = (244,168,68)
+    glow[lamp] = (255,186,84)
+    metal[lamp],rough[lamp],bump[lamp],ao[lamp] = 0,.22,0,1
     normal = height_to_normal(bump,np.zeros_like(r),1.32)
     return make_planet_material('RidgeInstruments','RidgeInstruments',albedo,np.round(rough*32)/32,normal,
-                                metallic=metal,ao=ao,emissive=glow,emissive_strength=.63,double_sided=True)
+                                metallic=metal,ao=ao,emissive=glow,emissive_strength=1.15,double_sided=True)
 
 
 def materials():
