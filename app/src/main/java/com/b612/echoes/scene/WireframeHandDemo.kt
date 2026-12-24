@@ -10,9 +10,11 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val HAND_SCALE = 1.45f
+private const val ORB_STEP = .00025
 private const val CYAN = 0x66f0ff
 private const val ICE_BLUE = 0x9cf7ff
 private const val GOLD = 0xffc85a
@@ -28,6 +30,16 @@ private fun Entity.wires(
 private fun Facets.wireSegment(a: Vec, b: Vec, thickness: Double = .0011) {
     val axis = b - a
     box((a + b) * .5, Vec(thickness, axis.length, thickness), Attitude.between(Vec.UP, axis.unit()))
+}
+
+private fun Facets.chevron(tip: Vec, back: Vec, wing: Vec, thickness: Double = .002) {
+    wireSegment(tip, tip + back + wing, thickness)
+    wireSegment(tip, tip + back - wing, thickness)
+}
+
+private fun glow(timeSeconds: Double, period: Double): Float {
+    val phase = if (timeSeconds.isFinite()) (timeSeconds % period) / period else 0.0
+    return (.84 - .16 * cos(2 * PI * phase)).toFloat()
 }
 
 private fun Facets.wireRing(
@@ -128,14 +140,10 @@ private fun Facets.palmCage(side: Double, bases: List<Vec>) {
 private class Hand(
     val root: Entity,
     private val joints: List<List<Entity>>,
-    private val thumbGlow: List<Entity>,
 ) {
     fun applyFrame(frame: WireframeHandDemoFrame, previous: WireframeHandDemoFrame?) {
         if (previous?.handOffset != frame.handOffset) root.pose.position = frame.handOffset.vector()
         if (previous?.handRotation != frame.handRotation) root.pose.quaternion = frame.handRotation.quat()
-        if (previous?.highlightThumb != frame.highlightThumb) {
-            for (glow in thumbGlow) glow.show(frame.highlightThumb)
-        }
         val side = if (frame.isLeft) -1.0 else 1.0
         for (i in joints.indices) {
             val curl = frame.fingerCurls[i]
@@ -143,8 +151,7 @@ private class Hand(
                 (i != 0 || previous.thumbAbduct == frame.thumbAbduct)) continue
             val (base, middle, end) = joints[i]
             if (i == 0) {
-                // CMC opposition turns the flexion plane across the palm. At full extension
-                // the digit follows local +/-X, aligned with the animator's upright thumb.
+                // CMC opposition turns the flexion plane across the palm.
                 val flex = (curl - .02f).coerceAtLeast(0f)
                 val spread = (frame.thumbAbduct / .90f) * (1.0 - flex) * PI / 2
                 base.pose.quaternion = (Attitude.axisAngle(Vec.FORWARD, side * spread) *
@@ -163,54 +170,70 @@ private class Hand(
     }
 }
 
-/** Keep the longitudinal rail beside the hand so both ends remain readable along the sightline. */
-private class ThrottleArrow(parent: Entity, name: String, private val direction: Vec, color: Int) {
-    private val arrow = parent.wires(name, color, 1.1f) {
-        val tip = direction * .032
-        wireSegment(direction * -.019, tip, .0025)
-        for (wing in listOf(Vec.RIGHT, Vec.UP)) {
-            wireSegment(tip, wing * .014, .002)
-            wireSegment(tip, wing * -.014, .002)
-        }
+private class ThrottleArrow(parent: Entity, name: String, direction: Vec, color: Int) {
+    private val axis = direction.unit()
+    private val arrow = parent.wires(name, color, 1.25f, axis * .115) {
+        val reference = if (abs(axis.x) > .9) Vec.UP else Vec.RIGHT
+        val sideB = (axis cross reference).unit()
+        val sideA = sideB cross axis
+        val tip = axis * .033
+        wireSegment(axis * -.019, tip, .0025)
+        chevron(tip, axis * -.033, sideA * .016, .0024)
+        chevron(tip, axis * -.033, sideB * .016, .0024)
         repeat(2) { i ->
-            val p = direction * (-.018 - .014 * i)
-            wireRing(p, .019 + .004 * i, FRONT, 24, .0012)
-            wireSegment(p + Vec.RIGHT * .017, p + direction * .013, .0016)
-            wireSegment(p - Vec.RIGHT * .017, p + direction * .013, .0016)
+            val p = axis * (-.018 - .014 * i)
+            wireRing(p, .019 + .004 * i, axis, 24, .0012)
+            chevron(p + axis * .013, axis * -.013, sideA * .017, .0016)
         }
     }
     private val fade = arrow.fadeControl()
 
-    fun draw(strength: Float, time: Double) {
-        val pulse = (.5 - .5 * cos(2 * PI * time / .6)).toFloat()
-        val active = ((strength - .1f) / .9f).coerceIn(0f, 1f)
-        fade.opacity = .25f + active * (.5f + .25f * pulse)
-        arrow.pose.position = (direction * (.115 + .022 * active * pulse)).vector()
-        arrow.pose.scaleVector = Vector3(.76f + active * (.38f + .22f * pulse))
+    fun draw(strength: Float) {
+        arrow.show(strength > 0f)
+        if (strength > 0f) fade.opacity = strength
     }
 }
 
 private class ThrottleRail(parent: Entity) {
-    private val rail = parent.node("DemoRail", Vec(.132, .014, 0.0))
+    // Show the Y/Z diagram obliquely so its two depth arrows separate in the pilot's view.
+    private val rail = parent.node("DemoRail", Vec(.168, .014, 0.0)).apply {
+        pose.quaternion = Attitude.axisAngle(Vec.UP, .40).quat()
+    }
     private val push = ThrottleArrow(rail, "PushArrow", Vec.FORWARD, GOLD)
     private val pull = ThrottleArrow(rail, "PullArrow", FRONT, REVERSE)
+    private val climb = ThrottleArrow(rail, "LiftArrow", Vec.UP, GOLD)
+    private val chevrons = rail.wires("LiftChevrons", CYAN, 1.2f) {
+        repeat(3) { i ->
+            chevron(Vec.UP * (.032 + .020 * i), Vec.UP * -.011, Vec.RIGHT * .014, .0022)
+        }
+    }.fadeControl()
 
     init {
         rail.wires("ThrottleAxis", ICE_BLUE, .48f) {
             wireSegment(Vec.FORWARD * .12, FRONT * .12, .0016)
             wireRing(Vec.ZERO, .012, FRONT, 24, .0016)
             wireSegment(Vec.RIGHT * -.023, Vec.RIGHT * .023)
+            wireSegment(Vec.ZERO, Vec.UP * .115, .0016)
+            for (i in 1..5) {
+                val rung = Vec.UP * (.018 * i)
+                val half = Vec.RIGHT * (if (i % 2 == 0) .009 else .006)
+                wireSegment(rung - half, rung + half)
+            }
         }
     }
 
-    fun draw(phase: Float, time: Double) {
-        push.draw(phase, time)
-        pull.draw(-phase, time)
+    fun draw(throttlePhase: Float, liftPhase: Float, timeSeconds: Double) {
+        val pulse = glow(timeSeconds, .6)
+        push.draw(throttlePhase * pulse)
+        pull.draw(-throttlePhase * pulse)
+        climb.draw(liftPhase * pulse)
+        chevrons.opacity = liftPhase * pulse
     }
 }
 
 private class TiltCompass(parent: Entity) {
-    private val compass = parent.node("TiltCompass", Vec(.118, .012, 0.0))
+    // The rightmost wrist travels another 52 mm beyond the neutral silhouette.
+    private val compass = parent.node("TiltCompass", Vec(.207, .012, 0.0))
     private val needle = compass.stem("TiltVector", CYAN, .0016f, 1.0f)
     private val bead = compass.fxModel("TiltBead", MeshResource.createSphere(.005f), ICE_BLUE,
         intensity = 1.15f, doubleSided = false)
@@ -218,6 +241,11 @@ private class TiltCompass(parent: Entity) {
     init {
         compass.wires("CompassTicks", CYAN, .6f) {
             wireRing(Vec.ZERO, .049, FRONT, 48, .0016)
+            wireRing(Vec.ZERO, .006, FRONT, 16)
+            for (axis in listOf(Vec.RIGHT, Vec.UP)) {
+                wireSegment(axis * -.042, axis * -.006, .0013)
+                wireSegment(axis * .006, axis * .042, .0013)
+            }
             repeat(16) { i ->
                 val angle = i * PI / 8
                 val v = Vec(cos(angle), sin(angle), 0.0)
@@ -235,10 +263,29 @@ private class TiltCompass(parent: Entity) {
 }
 
 private class MiniOrb(root: Entity) {
-    private val knob = root.fxModel("DemoOrbKnob", MeshResource.createSphere(.013f), GOLD,
+    // Each excursion follows one axis. Rotate the entire track at neutral and reuse
+    // immutable SDK vectors at 0.25 mm intervals for both knob position and tether length.
+    private val track = root.node("OrbTrack")
+    private val trackPose = track.pose
+    private val up = Attitude().quat()
+    private val right = Attitude.between(Vec.UP, Vec.RIGHT).quat()
+    private val forward = Attitude.between(Vec.UP, Vec.FORWARD).quat()
+    private val back = Attitude.between(Vec.UP, FRONT).quat()
+    private val positions = Array((WireframeHandAnimator.ORB_TRAVEL / ORB_STEP).roundToInt() + 1) {
+        Vector3(0f, (it * ORB_STEP).toFloat(), 0f)
+    }
+    private val scales = Array(positions.size) { Vector3(1f, positions[it].y, 1f) }
+    private val knob = track.fxModel("DemoOrbKnob", MeshResource.createSphere(.013f), GOLD,
         intensity = .85f, alpha = .85f, doubleSided = false)
-    private val tether = root.stem("DemoOrbTether", GOLD, .0015f, .8f)
-    private val thrust = root.stem("DemoOrbThrust", GOLD, .0038f, .7f)
+    private val knobPose = knob.pose
+    private val halo = knob.wires("KnobHalo", GOLD, 1.2f) {
+        wireRing(Vec.ZERO, .017, FRONT, 24)
+        wireRing(Vec.ZERO, .017, Vec.UP, 24)
+        wireRing(Vec.ZERO, .017, Vec.RIGHT, 24)
+    }
+    private val beam = track.node("OrbBeam")
+    private val beamPose = beam.pose
+    private val thrust = beam.stem("DemoOrbThrust", GOLD, .0038f, .7f)
 
     init {
         root.wires("DemoGimbals", CYAN, .49f) {
@@ -254,19 +301,26 @@ private class MiniOrb(root: Entity) {
                 }
             }
         }
-        knob.wires("KnobShell", GOLD, .92f) {
-            wireRing(Vec.ZERO, .016, FRONT, 24)
-            wireRing(Vec.ZERO, .016, Vec.UP, 24)
-        }
+        beam.stem("DemoOrbTether", GOLD, .0015f, .8f).pose.position = Vector3(0f, .5f, 0f)
+        thrust.pose.position = Vector3(0f, .725f, 0f)
+        thrust.pose.scaleVector = Vector3(1f, 1.45f, 1f)
     }
 
     fun draw(frame: WireframeHandDemoFrame) {
         val offset = frame.orbKnobOffset
-        knob.pose.position = offset.vector()
-        knob.pose.scaleVector = Vector3(if (frame.orbGrabbed) 1.17f else 1f)
-        tether.aimStem(offset)
-        // The tether follows the spring. Thrust only lights during an actual drag.
-        thrust.aimStem(if (frame.orbGrabbed) offset * 1.45 else Vec.ZERO)
+        val step = (offset.length / ORB_STEP).roundToInt().coerceIn(0, positions.lastIndex)
+        halo.show(frame.orbGrabbed)
+        knobPose.position = positions[step]
+        beam.show(step > 0)
+        if (step == 0) return
+        trackPose.quaternion = when {
+            offset.x > 0.0 -> right
+            offset.z < 0.0 -> forward
+            offset.z > 0.0 -> back // spring overshoot
+            else -> up
+        }
+        beamPose.scaleVector = scales[step]
+        thrust.show(frame.orbGrabbed)
     }
 }
 
@@ -300,59 +354,60 @@ private class PalmBar(parent: Entity) {
     }
 }
 
-private class BlinkArc(parent: Entity) {
-    private val landing = Vec(-.099, -.088, -.118)
-    private val arc = parent.wires("DemoBlinkArc", GOLD, 1f) {
-        val aim = WireframeHandAnimator.evaluate(GestureDemoMode.SURFACE_TELEPORT, 0.0)
-        val start = aim.handOffset + aim.handRotation.rotate(Vec(.022, .056, .019))
-        fun point(t: Double) = TeleportArc.point(start, landing, t, apex = .032)
-        repeat(12) { i ->
-            wireSegment(point(i / 12.0), point((i + .64) / 12.0), .0025)
+private class WalkTurnGuide(parent: Entity) {
+    private val floor = parent.node("WalkTurnPlane", Vec.UP * -.108)
+    private val walk = floor.wires("WalkForward", GOLD, 1.25f) {
+        for (side in listOf(-1.0, 1.0)) {
+            val edge = Vec.RIGHT * (.028 * side)
+            wireSegment(edge + FRONT * .116, edge + Vec.FORWARD * .106, .0016)
         }
-    }
-    private val reticle = parent.wires("DemoLandingRing", GOLD, 1f, landing) {
-        wireRing(Vec.ZERO, .030, Vec.UP, 32, .0025)
-        wireRing(Vec.ZERO, .013, Vec.UP, 24, .0018)
-    }
-    private val flash = parent.wires("BlinkFlash", GOLD, 1.6f, landing) {
-        wireRing(Vec.ZERO, .034, Vec.UP, 36, .0035)
-    }
-    private val arcFade = arc.fadeControl()
-    private val ringFade = reticle.fadeControl()
-    private val flashFade = flash.fadeControl()
+        for (i in -1..1) {
+            chevron(Vec.FORWARD * (.067 * i), FRONT * .038, Vec.RIGHT * .018, .0025)
+        }
+        chevron(Vec.FORWARD * .167, FRONT * .065, Vec.RIGHT * .034, .003)
+    }.fadeControl()
+    private val left = turnArc("TurnLeft", -1.0)
+    private val right = turnArc("TurnRight", 1.0)
 
-    fun draw(frame: WireframeHandDemoFrame, time: Double) {
-        val alpha = frame.teleportArcAlpha
-        val pulse = frame.teleportFlash
-        arc.show(alpha > .01f)
-        reticle.show(alpha + pulse > .01f)
-        flash.show(pulse > .01f)
-        arcFade.opacity = alpha
-        ringFade.opacity = maxOf(alpha, pulse)
-        flashFade.opacity = pulse
-        reticle.pose.scaleVector = Vector3(1f + .13f * sin(time * 10 * PI / 3.4).toFloat())
-        flash.pose.scaleVector = Vector3(1f + 1.25f * (1f - pulse))
+    private fun turnArc(name: String, side: Double) = floor.wires(name, CYAN, 1.25f) {
+        // Enter along -Z. The quarter circle ends facing left or right, broadside to the pilot.
+        fun point(angle: Double) = Vec(side * .142 * (1 - cos(angle)), 0.0, .068 - .142 * sin(angle))
+        val sweep = PI / 2
+        repeat(20) { i ->
+            wireSegment(point(i * sweep / 20), point((i + 1) * sweep / 20), .0027)
+        }
+        chevron(point(sweep), Vec.RIGHT * (-side * .036), FRONT * .052, .003)
+    }.fadeControl()
+
+    fun draw(frame: WireframeHandDemoFrame, timeSeconds: Double) {
+        val pulse = glow(timeSeconds, .68)
+        walk.opacity = frame.teleportArcAlpha * pulse
+        left.opacity = if (frame.handOffset.x < 0.0) frame.teleportFlash * pulse else 0f
+        right.opacity = if (frame.handOffset.x > 0.0) frame.teleportFlash * pulse else 0f
     }
 }
 
 /** Seat-local demonstration. All meshes are owned by the stage and reused across frames. */
 internal class WireframeHandDemo(private val stage: Entity) {
+    // The guide card starts 10 cm below the stage. Leave room for the low fist
+    // and the far end of the walkway above both the pedestal and the card.
+    private val display = stage.node("HandDisplay", Vec.UP * .080)
     private val left = buildWireframeHand(isLeft = true)
     private val right = buildWireframeHand(isLeft = false)
     private val props = GestureDemoMode.entries.associateWith { mode ->
-        stage.node("Props_${mode.name}").apply { enabled = false }
+        display.node("Props_${mode.name}").apply { enabled = false }
     }
     private val rail = ThrottleRail(props.getValue(GestureDemoMode.LEFT_THROTTLE))
     private val compass = TiltCompass(props.getValue(GestureDemoMode.RIGHT_THUMBS_UP))
     private val orb = MiniOrb(props.getValue(GestureDemoMode.RIGHT_FLOATING_ORB))
     private val menu = PalmBar(props.getValue(GestureDemoMode.LEFT_PALM_MENU))
-    private val blink = BlinkArc(props.getValue(GestureDemoMode.SURFACE_TELEPORT))
+    private val surface = WalkTurnGuide(props.getValue(GestureDemoMode.SURFACE_TELEPORT))
     private var lastMode: GestureDemoMode? = null
     private var lastTime = Double.NaN
     private var lastFrame: WireframeHandDemoFrame? = null
 
     init {
-        stage.wires("HologramPedestal", CYAN, .36f, Vec.UP * -.095) {
+        stage.wires("HologramPedestal", CYAN, .36f, Vec.UP * -.077) {
             wireRing(Vec.ZERO, .11, Vec.UP, 64, .0015)
             repeat(24) { i ->
                 val a = i * PI / 12
@@ -365,7 +420,7 @@ internal class WireframeHandDemo(private val stage: Entity) {
     private fun buildWireframeHand(isLeft: Boolean): Hand {
         val side = if (isLeft) -1.0 else 1.0
         val name = if (isLeft) "DemoLeft" else "DemoRight"
-        val root = stage.node(name).apply {
+        val root = display.node(name).apply {
             enabled = false
             pose.scaleVector = Vector3(HAND_SCALE)
         }
@@ -374,7 +429,6 @@ internal class WireframeHandDemo(private val stage: Entity) {
         root.wires("${name}Knuckles", ICE_BLUE, .95f) {
             for (i in bases.indices) wireRing(bases[i], digits[i].radius, Vec.UP, 10, .00135, .86)
         }
-        val highlights = mutableListOf<Entity>()
         val joints = digits.mapIndexed { i, digit ->
             // Thumb CMC/MCP/IP and finger MCP/PIP/DIP each inherit their parent's flexion.
             var parent = root
@@ -385,17 +439,12 @@ internal class WireframeHandDemo(private val stage: Entity) {
                 val bone = parent.wires("${name}Digit${i}_$joint", CYAN, .68f, pivot) {
                     wireCagePhalanx(length, radius, tip, .00095)
                 }
-                if (i == 0 && !isLeft) {
-                    highlights += bone.wires("ThumbHighlight$joint", GOLD, 1.25f) {
-                        wireCagePhalanx(length, radius * 1.10, tip, .00145)
-                    }.apply { enabled = false }
-                }
                 parent = bone
                 pivot = Vec.UP * length
                 bone
             }
         }
-        return Hand(root, joints, highlights)
+        return Hand(root, joints)
     }
 
     fun setVisible(visible: Boolean) = stage.show(visible)
@@ -407,19 +456,19 @@ internal class WireframeHandDemo(private val stage: Entity) {
         if (lastMode != mode) {
             lastMode?.let { props.getValue(it).enabled = false }
             props.getValue(mode).enabled = true
-            left.root.show(frame.isLeft)
-            right.root.show(!frame.isLeft)
-            lastFrame = null
             lastMode = mode
         }
+        left.root.show(frame.isLeft)
+        right.root.show(!frame.isLeft)
+        val previous = lastFrame?.takeIf { it.isLeft == frame.isLeft }
         val hand = if (frame.isLeft) left else right
-        hand.applyFrame(frame, lastFrame)
+        hand.applyFrame(frame, previous)
         when (mode) {
-            GestureDemoMode.LEFT_THROTTLE -> rail.draw(frame.throttlePhase, timeSeconds)
+            GestureDemoMode.LEFT_THROTTLE -> rail.draw(frame.throttlePhase, frame.liftPhase, timeSeconds)
             GestureDemoMode.RIGHT_THUMBS_UP -> compass.draw(frame.joystickTilt)
             GestureDemoMode.RIGHT_FLOATING_ORB -> orb.draw(frame)
             GestureDemoMode.LEFT_PALM_MENU -> menu.draw(frame.palmMenuPopup)
-            GestureDemoMode.SURFACE_TELEPORT -> blink.draw(frame, timeSeconds)
+            GestureDemoMode.SURFACE_TELEPORT -> surface.draw(frame, timeSeconds)
         }
         lastFrame = frame
         lastTime = timeSeconds

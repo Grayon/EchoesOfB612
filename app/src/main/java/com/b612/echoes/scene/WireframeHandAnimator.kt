@@ -3,6 +3,7 @@ package com.b612.echoes.scene
 import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.Vec
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.round
 
 /** Palm at the origin, fingers along +Y, palm surface facing +Z. Curls run from thumb to little. */
@@ -53,19 +54,24 @@ data class WireframeHandDemoFrame(
 
 /** Samples absolute simulation time so a pause, a dropped frame or a page change needs no catch-up. */
 object WireframeHandAnimator {
-    // Right-hand +X (thumb), +Y (knuckles), +Z (palm) map to up, forward and inward.
-    private val thumbsUp = Attitude.axisAngle(Vec.RIGHT, -PI / 2) * Attitude.axisAngle(Vec.UP, -PI / 2)
+    internal const val ORB_TRAVEL = .052
+
     // A slight inward turn keeps the cuff and the knuckle arch visible from the seat.
     private val throttleGrip = Attitude.axisAngle(Vec.UP, -.58) * Attitude.axisAngle(Vec.FORWARD, -.31) *
         Attitude.axisAngle(Vec.RIGHT, -PI / 2 + .26) * Attitude.axisAngle(Vec.UP, PI)
-    private val orbGrip = Attitude.axisAngle(Vec.UP, .56) * thumbsUp
-    private val orbPalm = orbGrip.rotate(Vec(0.0, -.042, -.045))
-    private val readyOffset = Vec(.061, -.014, .065)
-    private val aim = Attitude.axisAngle(Vec.UP, .82) * Attitude.axisAngle(Vec.RIGHT, -.32) * thumbsUp
+    // Reflect the rotation across X, matching the mirrored digit bases in the rig.
+    private val steeringGrip = with(throttleGrip) { Attitude(Vec(xyz.x, -xyz.y, -xyz.z), w) }
+    private fun fist() = floatArrayOf(.75f, .94f, .96f, .96f, .94f)
+
+    private val orbGrip = Attitude.axisAngle(Vec.UP, .56) * Attitude.axisAngle(Vec.RIGHT, -PI / 2) *
+        Attitude.axisAngle(Vec.UP, -PI / 2)
+    // Place the 13 mm knob between the thumb and index pads of the magnified hand.
+    private val orbPalm = orbGrip.rotate(Vec(-.027, -.040, -.091))
+    private val readyOffset = Vec(.066, -.010, .039)
 
     fun evaluate(mode: GestureDemoMode, timeSeconds: Double): WireframeHandDemoFrame {
         val period = when (mode) {
-            GestureDemoMode.LEFT_THROTTLE -> 3.6
+            GestureDemoMode.LEFT_THROTTLE -> 4.2
             GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.RIGHT_FLOATING_ORB -> 4.0
             GestureDemoMode.LEFT_PALM_MENU, GestureDemoMode.SURFACE_TELEPORT -> 3.4
         }
@@ -75,10 +81,10 @@ object WireframeHandAnimator {
         val t = (round(wrapped * 1e9) / 1e9).let { if (it >= period || it == 0.0) 0.0 else it }
         return when (mode) {
             GestureDemoMode.LEFT_THROTTLE -> throttle(t)
-            GestureDemoMode.RIGHT_THUMBS_UP -> joystick(t)
+            GestureDemoMode.RIGHT_THUMBS_UP -> steer(t)
             GestureDemoMode.RIGHT_FLOATING_ORB -> orb(t)
             GestureDemoMode.LEFT_PALM_MENU -> menu(t)
-            GestureDemoMode.SURFACE_TELEPORT -> teleport(t)
+            GestureDemoMode.SURFACE_TELEPORT -> walkAndTurn(t)
         }
     }
 
@@ -91,49 +97,45 @@ object WireframeHandAnimator {
         smoothStep(t, start, peak) - smoothStep(t, release, end)
 
     private fun throttle(t: Double): WireframeHandDemoFrame {
-        val phase = smoothStep(t, .05, .85) - 2 * smoothStep(t, 1.15, 2.45) + smoothStep(t, 2.75, 3.55)
+        val lift = pulse(t, .06, .63, .94, 1.46)
+        val throttle = smoothStep(t, 1.58, 2.12) - 2 * smoothStep(t, 2.38, 3.32) +
+            smoothStep(t, 3.58, 4.14)
         return WireframeHandDemoFrame(
-            isLeft = true, handOffset = if (phase == 0.0) Vec.ZERO else Vec(0.0, 0.0, -.075 * phase),
-            handRotation = throttleGrip,
-            fingerCurls = floatArrayOf(.75f, .94f, .96f, .96f, .94f), thumbAbduct = .18f,
-            throttlePhase = phase.toFloat(),
+            isLeft = true, handRotation = throttleGrip,
+            handOffset = Vec.UP * (.068 * lift) + Vec.FORWARD * (.075 * throttle),
+            fingerCurls = fist(), thumbAbduct = .18f,
+            liftPhase = lift.toFloat(), throttlePhase = throttle.toFloat(),
         )
     }
 
-    private fun thumbCurls(open: Float = 0f) = floatArrayOf(
-        .02f + .04f * open, .95f - .89f * open, .96f - .90f * open,
-        .96f - .90f * open, .95f - .89f * open,
-    )
-
-    private fun joystick(t: Double): WireframeHandDemoFrame {
+    private fun steer(t: Double): WireframeHandDemoFrame {
         val yaw = pulse(t, .98, 1.37, 1.55, 1.94) - pulse(t, .06, .45, .63, .98)
         val pitch = pulse(t, 1.94, 2.34, 2.52, 2.92) - pulse(t, 2.92, 3.32, 3.5, 3.94)
-        // Back (+Z) pitches up. Use the very same deflection for the thumb and the compass.
-        val tilt = Attitude.axisAngle(Vec.FORWARD, yaw * .65) * Attitude.axisAngle(Vec.RIGHT, pitch * .65)
+        val tilt = Vec(yaw, pitch, 0.0)
         return WireframeHandDemoFrame(
-            isLeft = false, handOffset = Vec.ZERO, handRotation = tilt * thumbsUp,
-            fingerCurls = thumbCurls(), thumbAbduct = .90f, highlightThumb = true,
-            joystickTilt = Vec(yaw, pitch, 0.0),
+            isLeft = false, handRotation = steeringGrip, handOffset = tilt * .052,
+            fingerCurls = fist(), thumbAbduct = .18f, joystickTilt = tilt,
         )
     }
 
     private fun orb(t: Double): WireframeHandDemoFrame {
-        val approach = pulse(t, .02, .56, 3.12, 3.92)
-        val grip = pulse(t, .56, .92, 2.96, 3.22)
-        val curl = (.08 + .64 * grip).toFloat()
-        val up = pulse(t, .92, 1.23, 1.38, 1.66)
+        val approach = pulse(t, .04, .56, 3.16, 3.92)
+        val grip = pulse(t, .56, .90, 2.96, 3.22)
+        val up = pulse(t, .98, 1.26, 1.38, 1.66)
         val right = pulse(t, 1.66, 1.97, 2.12, 2.40)
         val forward = smoothStep(t, 2.40, 2.73)
-        val drag = Vec(right, up, -forward) * .052
-        // The ball sits in the cup of the fingers, clear of the palm mesh. Once released,
-        // the hand withdraws independently while the knob overshoots neutral by 3 mm.
-        val hand = orbPalm + readyOffset * (1.0 - approach) + drag * (1.0 - smoothStep(t, 3.12, 3.8))
-        val spring = 1.0 - smoothStep(t, 3.04, 3.45) - .06 * pulse(t, 3.41, 3.52, 3.52, 3.73)
+        val drag = Vec(right, up, -forward) * ORB_TRAVEL
+        // Finish the reach while cupping the knob. The fingers open before the spring
+        // returns the knob independently of the retreating wrist, with 3 mm of overshoot.
+        val reach = .65 * approach + .35 * grip
+        val hand = orbPalm + readyOffset * (1.0 - reach) + drag * (1.0 - smoothStep(t, 3.12, 3.8))
+        val spring = 1.0 - smoothStep(t, 3.10, 3.48) - .06 * pulse(t, 3.44, 3.56, 3.56, 3.78)
+        fun curl(closed: Double) = (.08 + (closed - .08) * grip).toFloat()
         return WireframeHandDemoFrame(
             isLeft = false, handOffset = hand, handRotation = orbGrip,
-            fingerCurls = FloatArray(5) { curl },
-            thumbAbduct = (.56 - .29 * grip).toFloat(),
-            orbVisible = true, orbGrabbed = curl >= .60f,
+            fingerCurls = floatArrayOf(curl(.60), curl(.60), curl(.70), curl(.75), curl(.79)),
+            thumbAbduct = (.58 - .16 * grip).toFloat(),
+            orbVisible = true, orbGrabbed = grip == 1.0,
             orbKnobOffset = if (spring == 0.0 || drag.length == 0.0) Vec.ZERO else drag * spring,
         )
     }
@@ -150,13 +152,14 @@ object WireframeHandAnimator {
         )
     }
 
-    private fun teleport(t: Double): WireframeHandDemoFrame {
-        val open = pulse(t, 1.27, 1.61, 2.43, 2.93).toFloat()
+    private fun walkAndTurn(t: Double): WireframeHandDemoFrame {
+        val walk = pulse(t, .06, .55, .86, 1.35)
+        val turn = pulse(t, 2.40, 2.77, 2.97, 3.34) - pulse(t, 1.46, 1.83, 2.03, 2.40)
         return WireframeHandDemoFrame(
-            isLeft = false, handOffset = Vec(.057, .022, .034), handRotation = aim,
-            fingerCurls = thumbCurls(open), thumbAbduct = .90f - .35f * open, highlightThumb = true,
-            teleportArcAlpha = (1.0 - pulse(t, 1.47, 1.65, 2.87, 3.14)).toFloat(),
-            teleportFlash = pulse(t, 1.54, 1.61, 1.64, 2.18).toFloat(),
+            isLeft = false, handRotation = steeringGrip,
+            handOffset = Vec.FORWARD * (.062 * walk) + Vec.RIGHT * (.052 * turn),
+            fingerCurls = fist(), thumbAbduct = .18f,
+            teleportArcAlpha = walk.toFloat(), teleportFlash = abs(turn).toFloat(),
         )
     }
 }
