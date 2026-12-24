@@ -177,6 +177,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     fun triggerToggleHeadlights() { pending = pending.copy(toggleHeadlights = true) }
     fun triggerReturnToPad() { pending = pending.copy(returnToPad = true) }
     fun triggerLock() { pending = pending.copy(toggleLock = true) }
+    fun selectTarget(bodyId: String) { pending = pending.copy(lockBodyId = bodyId) }
     fun triggerAutopilot() { pending = pending.copy(toggleAutopilot = true) }
     fun triggerLanding() { pending = pending.copy(toggleLanding = true) }
     fun triggerJump() { pending = pending.copy(jump = true) }

@@ -23,6 +23,7 @@ data class FlightInputState(
     val disembark: Boolean = false,
     val toggleHeadlights: Boolean = false,
     val toggleLock: Boolean = false,
+    val lockBodyId: String? = null,
     val toggleAutopilot: Boolean = false,
     val requireTargetGaze: Boolean = false,
     val toggleLanding: Boolean = false,
@@ -58,6 +59,7 @@ data class FlightInputState(
         disembark = disembark || previous.disembark,
         toggleHeadlights = toggleHeadlights || previous.toggleHeadlights,
         toggleLock = toggleLock || previous.toggleLock,
+        lockBodyId = lockBodyId ?: previous.lockBodyId,
         toggleAutopilot = toggleAutopilot || previous.toggleAutopilot,
         requireTargetGaze = requireTargetGaze || previous.requireTargetGaze,
         toggleLanding = toggleLanding || previous.toggleLanding,
@@ -78,8 +80,8 @@ data class FlightInputState(
 
     fun heldOnly(): FlightInputState = when {
         thrust === Vec.ZERO && pitch == 0.0 && yaw == 0.0 && roll == 0.0 && !rollMode && !brake -> IDLE
-        !interact && !board && !disembark && !toggleHeadlights && !toggleLock && !toggleAutopilot &&
-            !requireTargetGaze && !toggleLanding && !toggleMovement && !toggleTurning && !toggleMR &&
+        !interact && !board && !disembark && !toggleHeadlights && !toggleLock && lockBodyId == null &&
+            !toggleAutopilot && !requireTargetGaze && !toggleLanding && !toggleMovement && !toggleTurning && !toggleMR &&
             !collect && !finale && visit == null && !jump && aim == Vec.FORWARD && !returnToPad &&
             snapTurnStep == 0 && !stepForward &&
             teleportTarget == null && teleportAim == null && teleportOrigin == null -> this
