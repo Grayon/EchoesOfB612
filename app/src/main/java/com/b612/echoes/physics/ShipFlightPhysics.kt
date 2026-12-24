@@ -78,23 +78,25 @@ object ShipFlightPhysics {
         return Ship(home.center + offset, SurfaceGeometry.velocity(home, offset), pose)
     }
 
-    /** Optional approach showcase: hovering cleanly in front of B-612 Rose with Sun on the left. */
+    /** Start the Rose showcase on the day side, looking back at the illuminated terrain. */
     fun approachingRose(seconds: Double = 0.0): GameState =
-        approachingBody(SolarSystemConfig.rose, standoffMeters = 78.0, seconds = seconds)
+        approachingBody(SolarSystemConfig.rose, standoffMeters = 78.0, seconds = seconds, sunward = true)
 
-    /** Hover cleanly in front of any target celestial body with sunlit side facing the cockpit. */
+    /** Orient towards the body and match its velocity. Long cruise starts stay outside its orbit. */
     fun approachingBody(
         body: Body,
         standoffMeters: Double = (body.radius * 2.8).coerceAtLeast(30.0),
         seconds: Double = 0.0,
+        sunward: Boolean = false,
     ): GameState {
         val bodies = SolarSystemConfig.sample(seconds)
         val target = bodies.first { it.body == body }
         val sunDir = (Vec.ZERO - target.center).unit()
+        val fromBody = if (sunward) sunDir else sunDir * -1.0
         val approachDir = if (body == SolarSystemConfig.station) {
-            (Attitude.axisAngle(Vec.UP, -0.62).rotate(sunDir) * -1.0 + Vec.UP * 0.28).unit()
+            (Attitude.axisAngle(Vec.UP, -0.62).rotate(fromBody) + Vec.UP * 0.28).unit()
         } else {
-            (Attitude.axisAngle(Vec.UP, 0.72).rotate(sunDir) * -1.0 + Vec.UP * 0.24).unit()
+            (Attitude.axisAngle(Vec.UP, 0.72).rotate(fromBody) + Vec.UP * 0.24).unit()
         }
         val shipPos = target.center + approachDir * (target.body.radius + standoffMeters)
         val forward = (target.center - shipPos).unit()

@@ -247,6 +247,18 @@ class ShipPhysicsAndAutopilotTest {
         assertTrue((delta dot next.ship.orientation.rotate(Vec.UP)) > 0.0)
     }
 
+    @Test fun roseShowcaseLooksAtTheDaySideThroughoutTheOrbit() {
+        for (quarter in 0..3) {
+            val view = Flight.approachingRose(quarter * Solar.rose.period / 4.0)
+            val rose = Solar.rose.at(view.time)
+            val toEye = (view.eyeWorldPosition - rose.center).unit()
+            val toSun = (Solar.sun.at(view.time).center - rose.center).unit()
+            assertTrue("Rose should be predominantly sunlit at t=${view.time}", (toEye dot toSun) > 0.6)
+            near(toEye * -1.0, view.eyeWorldOrientation.rotate(Vec.FORWARD))
+            near(rose.velocity, view.ship.velocity)
+        }
+    }
+
     @Test fun forwardTargetLockDetectsRosePlanetAndRadialSpeed() {
         val approach = Flight.approachingRose(0.0)
         val lock = Flight.forwardTargetLock(approach)
