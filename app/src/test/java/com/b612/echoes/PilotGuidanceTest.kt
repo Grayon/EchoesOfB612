@@ -7,7 +7,10 @@ import com.b612.echoes.content.gestureGuidePage
 import com.b612.echoes.content.gestureGuideTrack
 import com.b612.echoes.content.guideStagesFor
 import com.b612.echoes.content.oledReadout
+import com.b612.echoes.content.planetPickerChips
+import com.b612.echoes.content.planetShortLabel
 import com.b612.echoes.content.surfaceGuideStages
+import com.b612.echoes.input.FlightInputState
 import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.ExplorationSettings
@@ -19,14 +22,25 @@ import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.ShipFlightPhysics
 import com.b612.echoes.physics.Vec
 import com.b612.echoes.platform.SavedProgress
+import com.b612.echoes.scene.BRAKE_PULSE_SECONDS
 import com.b612.echoes.scene.GestureDemoMode
 import com.b612.echoes.scene.GestureGuideTrack
 import com.b612.echoes.scene.HudTelemetry
+import com.b612.echoes.scene.PLANET_TAP_SHELL_METERS
 import com.b612.echoes.scene.SceneCleanup
+import com.b612.echoes.scene.TAKEOFF_ASSIST_LIFT
+import com.b612.echoes.scene.TAKEOFF_ASSIST_SECONDS
 import com.b612.echoes.scene.pilotCandidate
+import com.b612.echoes.scene.planetTapEnabled
+import com.b612.echoes.scene.planetTapTriggerName
+import com.b612.echoes.scene.planetTapTriggerScale
 import com.b612.echoes.scene.previewName
+import com.b612.echoes.ui.Coral
+import com.b612.echoes.ui.Cyan
 import com.b612.echoes.ui.FlightDeck
+import com.b612.echoes.ui.Gold
 import com.b612.echoes.ui.HAND_GESTURE_QUICK_REFERENCE
+import com.b612.echoes.ui.Paper
 import com.b612.echoes.ui.consoleTitle
 import com.b612.echoes.ui.pilotHint
 import com.b612.echoes.ui.settingsMovementHint
@@ -198,7 +212,7 @@ class PilotGuidanceTest {
     }
 
     // Exclude body names and measured units before checking every isolated shortcut letter.
-    private val hudNotation = Regex("""B-61[23]|(?<=\d) ?m(?:/s)?(?![a-zA-Z])""")
+    private val hudNotation = Regex("""B-?61[23]|(?<=\d) ?m(?:/s)?(?![a-zA-Z])""")
     private val shortcut = Regex("""(?i)(?<![a-z])(?:tab|wasd|enter|space|[a-z])(?![a-z])|空格|方向键""")
     private val completeJournal = Journal(Signals.primary.map { it.id }.toSet())
 
@@ -213,6 +227,8 @@ class PilotGuidanceTest {
         assertHandText(boardingLabel(t))
         assertHandText(t.pilotHint())
         oledReadout(t).fields.forEach { (label, _) -> assertHandText(label) }
+        dockActions(t).forEach { assertHandText(it.label) }
+        planetPickerChips(t).forEach { assertHandText(it.label) }
     }
 
     @Test fun bothGestureGuideTracksUseOnlyHandControls() {
@@ -289,21 +305,34 @@ class PilotGuidanceTest {
         val walk = surfaceGuideStages.single().gestures.first()
         assertEquals(surfaceControls, "${walk.gesture}，${walk.result}")
         val (lift, steer, orb) = flightGuideStages[gestureGuidePage(seated)].gestures
-        assertEquals(takeoffControls, "${lift.gesture}（${lift.result}）")
-        assertEquals(steeringControls, steer.gesture)
+        assertEquals(takeoffControls, "${lift.gesture}。${lift.result}")
+        assertEquals("右手握拳轻移，左右转向，上下俯仰", steer.gesture)
+        assertEquals("零滚转防晕，张开右手停止操控", steer.result)
         assertTrue((orb.gesture + orb.result).startsWith(orbControls))
+        val (target, speed) = flightGuideStages[gestureGuidePage(cruising)].gestures
+        assertEquals(navigationControls, "${target.gesture}，${target.result}。")
+        assertEquals("左手握拳前推加速，后拉减速", speed.gesture)
+        assertEquals(brakeControls, "${speed.result}。")
+        val descend = flightGuideStages[gestureGuidePage(landing)].gestures.first()
+        assertTrue("「降落模式」" in descend.gesture)
+        assertTrue("「退出降落」" in descend.result)
         assertTrue("左手握拳下压" in flightGuideStages[gestureGuidePage(landing)].gestures[1].gesture)
     }
 
-    private val takeoffControls = "左手握拳向上提起飞（前推加速 / 后拉减速 / 下压缓降）"
-    private val steeringControls = "右手握拳平移：左右转向 / 上下俯仰"
+    private val takeoffControls = "双手放低休息不误触，抬至胸前握拳。左手轻提起飞，下压缓降"
+    private val steeringControls = "右手握拳轻移，左右转向，上下俯仰，零滚转防晕"
+    private val navigationControls = "直点天上星球或点「选星球」锁定目标，再点「自动巡航」平滑飞往目标。"
+    private val brakeControls = "随时点「刹停稳姿」立刻停转，稳住速度。"
     private val orbControls = "右侧悬浮六向球：视线或伸手抓住中心金球向任意 6 轴拖动"
     private val surfaceControls = "点正前方按钮（左转 / 前进 / 右转 / 登船），或左手握拳前后走、右手握拳左右转"
 
     @Test fun handSettingsCoverBothMovementModesAndTheThrustOrb() {
         val reference = HAND_GESTURE_QUICK_REFERENCE.lines()
         reference.forEach(::assertHandText)
-        assertTrue(reference.containsAll(listOf(takeoffControls, steeringControls, orbControls, surfaceControls)))
+        assertTrue(reference.containsAll(listOf(
+            "$takeoffControls，前推加速，后拉减速。", "$steeringControls。", navigationControls, brakeControls,
+            orbControls, surfaceControls, "翻左手掌打开菜单。",
+        )))
         for (smooth in listOf(false, true)) {
             val hint = settingsMovementHint(smoothMovement = smooth, handsPrimary = true)
             assertHandText(hint)
@@ -352,12 +381,14 @@ class PilotGuidanceTest {
             locked.copy(braking = true) to "匹配速度",
             manual.copy(journal = completeJournal) to "翻左手掌 · 星海合鸣",
             manual.copy(canReceive = true, landingAvailable = true) to "面板 · 共鸣采集",
-            locked.copy(landingAvailable = true) to "点「降落」辅助着陆",
-            locked to "点「巡航」自动驾驶",
+            locked.copy(landingAvailable = true) to "点「降落模式」辅助着陆",
+            locked to "已锁定 B-612 · 点「自动巡航」",
             manual.copy(lockedName = "SUN-44") to "锁定 SUN-44",
-            manual.copy(candidateName = "B-612") to "点「锁定」B-612",
-            manual to "自由飞行",
+            manual.copy(candidateName = "B-612") to "点「锁定 B-612」",
+            manual.copy(candidateName = "RIDGE-06") to "点「锁定 RIDGE-06」",
+            manual to "点「选星球」或直点星球锁定",
             idle to "停泊就绪",
+            idle.copy(lockedName = "B-612", canAutopilot = true) to "锁定 B-612",
             manual.copy(phase = GamePhase.BOARDING_BEAM) to "光束登船",
             manual.copy(phase = GamePhase.DISEMBARKING) to "开舱下船",
             manual.copy(phase = GamePhase.ON_FOOT_SURFACE) to "沙漠母星",
@@ -393,7 +424,8 @@ class PilotGuidanceTest {
         val landing = locked.copy(mode = FlightSubMode.LANDING_ASSIST)
         val receive = "点面板上的「共鸣采集」收录附近的旋律。"
         val takeoff = "$takeoffControls。也可点「垂直起飞」或「开舱下船」。"
-        val descend = "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退降落」退出。"
+        val descend = "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退出降落」恢复手动。"
+        val approach = "点「降落模式」，待船身扶正后左手握拳下压缓降。"
         val cases = listOf(
             manual.copy(phase = GamePhase.ON_FOOT_SURFACE) to
                 "靠近地标即可收录信号。$surfaceControls。",
@@ -403,12 +435,14 @@ class PilotGuidanceTest {
             manual.copy(phase = GamePhase.LANDED_IDLE, canReceive = true) to receive + takeoff,
             landing to descend,
             landing.copy(canReceive = true) to receive + descend,
-            locked.copy(landingAvailable = true) to "点「降落」开启降落模式，待船身扶正后左手握拳下压缓降。",
-            manual.copy(lockedName = "B-613") to "仅可手动靠泊。点「刹停」匹配目标速度。",
-            manual.copy(canReceive = true) to receive + "慢慢靠近地表，等待降落模式可用。",
-            manual to "$steeringControls。对准星球后点「锁定」。",
-            locked.copy(mode = FlightSubMode.AUTOPILOT_COMPLETE) to "自动驾驶完成，手动靠近地表后开启降落模式。",
-            locked to "点「巡航」开始自动驾驶。",
+            locked.copy(landingAvailable = true) to approach,
+            locked.copy(landingAvailable = true, mode = FlightSubMode.AUTOPILOT_BRAKE) to approach,
+            manual.copy(lockedName = "B-613") to "仅可手动靠泊。$brakeControls",
+            manual.copy(canReceive = true) to receive + "慢慢靠近地表，等待「降落模式」可用。",
+            manual to navigationControls + brakeControls,
+            manual.copy(candidateName = "B-612") to "点「锁定 B-612」或直点天上星球，再点「自动巡航」。$brakeControls",
+            locked.copy(mode = FlightSubMode.AUTOPILOT_COMPLETE) to "巡航完成，手动靠近地表后点「降落模式」。",
+            locked to "已锁定 B-612，点「自动巡航」平滑飞往目标。$brakeControls",
         )
         for ((hud, expected) in cases) {
             assertHandHud(hud)
@@ -418,7 +452,7 @@ class PilotGuidanceTest {
         for (mode in listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL, FlightSubMode.AUTOPILOT_BRAKE)) {
             val hud = locked.copy(mode = mode, canReceive = true)
             assertHandHud(hud)
-            assertEquals(receive + "点「停巡航」中止自动驾驶，或握拳移动任一只手接管。", hud.pilotHint())
+            assertEquals(receive + "点「停巡航」或握拳移动任一只手接管。$brakeControls", hud.pilotHint())
         }
     }
 
@@ -431,6 +465,9 @@ class PilotGuidanceTest {
         assertEquals("用 WASD 行走，方向键转向。J 跳跃，V 切换移动方式。",
             settingsMovementHint(smoothMovement = true, handsPrimary = false))
         assertEquals("TAB · B-612", oledReadout(flight.copy(candidateName = "B-612")).fields.first().first)
+        assertEquals("FLIGHT", oledReadout(flight).fields.first().first)
+        assertEquals("LOCK B-612", oledReadout(flight.copy(lockedName = "B-612", canAutopilot = true)).fields.first().first)
+        assertEquals("L · 降落模式", oledReadout(flight.copy(landingAvailable = true)).fields.first().first)
         assertEquals("E 起飞 · F 下船", oledReadout(flight.copy(phase = GamePhase.LANDED_IDLE)).fields.last().first)
     }
 
@@ -442,11 +479,16 @@ class PilotGuidanceTest {
                 add(boardingLabel(hud.copy(canBoard = true, shipMeters = 7)))
                 add(boardingLabel(hud))
                 add(hud.pilotHint())
+                addAll(dockActions(hud).map { it.label })
+                addAll(planetPickerChips(hud).map { it.label })
                 for (mode in FlightSubMode.entries) {
                     val locked = hud.copy(mode = mode, lockedName = "B-612", canAutopilot = true)
                     add(locked.pilotHint())
                     add(locked.copy(canAutopilot = false).pilotHint())
                     add(locked.copy(landingAvailable = true).pilotHint())
+                    addAll(dockActions(locked).map { it.label })
+                    addAll(dockActions(locked.copy(landingAvailable = true, thrustOrbFloating = true)).map { it.label })
+                    addAll(dockActions(hud.copy(candidateName = "B-612")).map { it.label })
                     addAll(oledReadout(locked).fields.map { it.first })
                     addAll(oledReadout(hud.copy(mode = mode, candidateName = "B-612")).fields.map { it.first })
                 }
@@ -504,9 +546,11 @@ class PilotGuidanceTest {
         val idle = flight.copy(phase = GamePhase.LANDED_IDLE)
         assertEquals(listOf("▲ 垂直起飞", "悬浮六向球", "校准坐姿", "教学", "开舱下船"),
             dockActions(idle).map { it.label })
-        assertEquals(listOf("锁定", "巡航", "刹停", "悬浮球", "校准坐姿", "面板"),
-            dockActions(flight).map { it.label })
         val idleActions = dockActions(idle)
+        assertTrue(idleActions.all { it.enabled })
+        assertEquals(listOf(1.8f, 1.8f, 1.5f, 1.4f, 2.2f), idleActions.map { it.weight })
+        assertEquals(listOf(Gold, Paper, Cyan, Paper, Paper), idleActions.map { it.tint })
+        assertEquals("收推力球", dockActions(idle.copy(thrustOrbFloating = true))[1].label)
         val idleCenter = idleActions.indexOfFirst { it.label == "校准坐姿" }
         assertEquals(idleActions.take(idleCenter).sumOf { it.weight.toDouble() },
             idleActions.drop(idleCenter + 1).sumOf { it.weight.toDouble() }, .0001)
@@ -514,29 +558,155 @@ class PilotGuidanceTest {
         for (hud in listOf(idle, flight)) {
             val actions = dockActions(hud)
             actions.single { it.label == "校准坐姿" }.activate(deck)
-            val command = if (hud == idle) "▲ 垂直起飞" else "刹停"
+            val command = if (hud == idle) "▲ 垂直起飞" else "刹停稳姿"
             actions.single { it.label == command }.activate(deck)
         }
         assertEquals(listOf("delayed", "instant", "lift", "instant", "brake"), calls)
     }
 
-    @Test fun flightDockPrioritizesLandingAndRespectsLockAndCruiseAvailability() {
-        val deck = FlightDeck()
-        fun action(hud: HudTelemetry, label: String) = dockActions(hud).single { it.label == label }
-        assertFalse(action(flight, "锁定").enabled)
-        assertFalse(action(flight, "巡航").enabled)
-        assertTrue(action(flight.copy(candidateName = "B-612"), "锁定").enabled)
+    @Test fun flightDockAlwaysOffersSixActiveActionsAndPrioritizesLanding() {
         val locked = flight.copy(lockedName = "B-612", canAutopilot = true)
-        assertTrue(action(locked, "解锁").enabled)
-        assertTrue(action(locked, "巡航").enabled)
         val cruise = locked.copy(mode = FlightSubMode.AUTOPILOT_ACCEL)
-        action(cruise, "停巡航").activate(deck)
-        assertTrue(deck.input.sample(.016).toggleAutopilot)
-        val approach = cruise.copy(landingAvailable = true)
-        assertFalse(dockActions(approach).any { "巡航" in it.label })
-        action(approach, "降落").activate(deck)
-        assertTrue(deck.input.sample(.016).toggleLanding)
-        assertTrue(action(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "退降落").enabled)
-        assertTrue(action(flight.copy(thrustOrbFloating = true), "收球").enabled)
+        val cases = listOf(
+            Triple(flight, "选星球", "选目标"),
+            Triple(flight.copy(candidateName = "B-612"), "锁定 B-612", "选目标"),
+            Triple(flight.copy(candidateName = "RIDGE-06"), "锁定 RIDGE-06", "选目标"),
+            Triple(locked, "换星球", "自动巡航"),
+            Triple(cruise, "换星球", "停巡航"),
+            Triple(cruise.copy(landingAvailable = true), "换星球", "降落模式"),
+            Triple(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "换星球", "退出降落"),
+            Triple(flight.copy(lockedName = "B-613"), "换星球", "选目标"),
+            Triple(flight.copy(manualLockAvailable = true), "选星球", "选目标"),
+        )
+        for ((state, target, nav) in cases) for (floating in listOf(false, true)) {
+            val hud = state.copy(handsPrimary = true, thrustOrbFloating = floating)
+            assertHandHud(hud)
+            val actions = dockActions(hud)
+            val orb = if (floating) "收球" else "悬浮球"
+            assertEquals(listOf(target, nav, "刹停稳姿", orb, "校准坐姿", "面板"), actions.map { it.label })
+            assertTrue(actions.all { it.enabled })
+            val targetWeight = if (hud.candidateName == null) 1.45f else 2.3f
+            assertEquals(listOf(targetWeight, 1.65f, 1.65f, 1.25f, 1.55f, .95f), actions.map { it.weight })
+            assertEquals(listOf(Cyan, Gold, Coral, Paper, Cyan, Paper), actions.map { it.tint })
+        }
+    }
+
+    @Test fun flightDockDispatchesPickerCallbacksAndOneShotFlightCommands() {
+        val deck = FlightDeck()
+        val calls = mutableListOf<String>()
+        deck.onBrakePulse = { calls += "brake" }
+        deck.onToggleThrustOrb = { calls += "orb" }
+        deck.onRecenter = { calls += "recenter" }
+        deck.input.onPanel = { calls += "panel" }
+        fun verify(hud: HudTelemetry, label: String, expected: List<String>, command: FlightInputState = FlightInputState.IDLE) {
+            calls.clear()
+            val actions = dockActions(hud,
+                onTogglePicker = { calls += "toggle" },
+                onOpenPicker = { calls += "open" },
+                onClosePicker = { calls += "close" },
+            )
+            actions.single { it.label == label }.activate(deck)
+            assertEquals(label, expected, calls)
+            assertEquals(label, command, deck.input.sample(.016))
+            assertEquals(label, FlightInputState.IDLE, deck.input.sample(.016))
+        }
+        val candidate = flight.copy(candidateName = "B-612")
+        val locked = flight.copy(lockedName = "B-612", canAutopilot = true)
+        val cruise = locked.copy(mode = FlightSubMode.AUTOPILOT_BRAKE)
+        verify(flight, "选星球", listOf("toggle"))
+        verify(flight, "选目标", listOf("open"))
+        verify(candidate, "锁定 B-612", listOf("close"), FlightInputState(toggleLock = true))
+        verify(candidate, "选目标", listOf("open"))
+        verify(locked, "换星球", listOf("toggle"))
+        verify(locked, "自动巡航", listOf("close"), FlightInputState(toggleAutopilot = true))
+        verify(cruise, "停巡航", listOf("close"), FlightInputState(toggleAutopilot = true))
+        verify(cruise.copy(landingAvailable = true), "降落模式", listOf("close"), FlightInputState(toggleLanding = true))
+        verify(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "退出降落", listOf("close"),
+            FlightInputState(toggleLanding = true))
+        verify(flight, "刹停稳姿", listOf("brake"))
+        verify(flight, "悬浮球", listOf("orb"))
+        verify(flight.copy(thrustOrbFloating = true), "收球", listOf("orb"))
+        verify(flight, "校准坐姿", listOf("recenter"))
+        verify(flight, "面板", listOf("close", "panel"))
+
+        calls.clear()
+        dockActions(flight, onTogglePicker = { calls += "toggle" })[1].activate(deck)
+        assertEquals(listOf("toggle"), calls)
+    }
+
+    @Test fun pickerListsOnlyLockableWorldsAndTracksDiscoveryIndependentlyOfSelection() {
+        val worlds = Solar.bodies.filter { it.lockable }
+        val labels = listOf("点灯人", "玫瑰B612", "撒哈拉", "麦田井", "碎星环", "苍蓝星")
+        assertEquals(listOf(Solar.twilight, Solar.rose, Solar.home, Solar.well, Solar.ring, Solar.ridge), worlds)
+        assertEquals(labels, worlds.map(::planetShortLabel))
+        val initial = planetPickerChips(flight)
+        assertEquals(worlds.map { it.id }, initial.map { it.bodyId })
+        assertEquals(labels, initial.map { it.label })
+        assertTrue(initial.none { it.discovered || it.selected })
+        assertTrue(planetPickerChips(flight.copy(lockedName = Solar.shadow.displayName)).none { it.selected })
+
+        val deck = FlightDeck()
+        for ((index, body) in worlds.withIndex()) {
+            val chip = initial[index]
+            deck.input.selectTarget(chip.bodyId)
+            assertEquals(FlightInputState(lockBodyId = body.id), deck.input.sample(.016))
+            assertEquals(FlightInputState.IDLE, deck.input.sample(.016))
+            val locked = flight.copy(handsPrimary = true, lockedName = body.displayName, canAutopilot = true)
+            assertHandHud(locked)
+            assertHandHud(flight.copy(handsPrimary = true, candidateName = body.displayName))
+            assertEquals(chip.copy(selected = true), planetPickerChips(locked).single { it.selected })
+
+            val discovered = Journal(setOf(body.id, Solar.shadow.id))
+            val chips = planetPickerChips(locked.copy(journal = discovered))
+            assertEquals(6, chips.size)
+            assertEquals(chip.copy(label = "✓${labels[index]}", selected = true, discovered = true),
+                chips.single { it.discovered })
+            assertTrue(chips.filterNot { it.discovered }.none { it.selected || it.label.startsWith("✓") })
+            assertHandText(chips[index].label)
+        }
+        val complete = planetPickerChips(flight.copy(journal = completeJournal))
+        assertEquals(labels.map { "✓$it" }, complete.map { it.label })
+        assertTrue(complete.all { it.discovered && !it.selected })
+    }
+
+    @Test fun skyTapsExcludeHiddenBodiesTheSurfaceAndAllUnseatedPhases() {
+        val seated = setOf(GamePhase.LANDED_IDLE, GamePhase.COCKPIT_FLIGHT)
+        for (phase in GamePhase.entries) for (body in Solar.bodies) {
+            val far = body.radius * 20.0
+            val expected = phase in seated && body.lockable
+            assertEquals("$phase ${body.id}", expected, planetTapEnabled(phase, body, far, null))
+            assertEquals(expected, planetTapEnabled(phase, body, far, Solar.station.id))
+            assertFalse(planetTapEnabled(phase, body, far, body.id))
+            assertFalse(planetTapEnabled(phase, body, body.radius * 1.64, null))
+            assertEquals(expected, planetTapEnabled(phase, body, body.radius * 1.66, null))
+        }
+        // Well's 40 m radius gives an exactly representable 26 m exclusion boundary.
+        for (phase in seated) {
+            assertFalse(planetTapEnabled(phase, Solar.well, 66.0, Solar.home.id))
+            assertTrue(planetTapEnabled(phase, Solar.well, 66.001, Solar.home.id))
+        }
+    }
+
+    @Test fun skyTapTargetsHaveUniqueValidNamesAndAnAngularSizeFloor() {
+        assertEquals(16.0, PLANET_TAP_SHELL_METERS, 0.0)
+        val worlds = Solar.bodies.filter { it.lockable }
+        val names = worlds.map(::planetTapTriggerName)
+        assertEquals(6, names.toSet().size)
+        assertTrue(names.all { it.matches(Regex("PlanetTap_[a-zA-Z0-9_]+")) })
+        assertEquals("PlanetTap_planet_rose_2", planetTapTriggerName(Solar.rose.copy(id = "planet-rose-2")))
+        for (body in worlds) {
+            assertEquals("PlanetTap_${body.id}", planetTapTriggerName(body))
+            val radius = body.radius
+            assertEquals(10.8f, planetTapTriggerScale(radius, radius * 2), .0001f)
+            assertEquals(5.4f, planetTapTriggerScale(radius, radius * 4), .0001f)
+            assertEquals(1.35f, planetTapTriggerScale(radius, radius * 16), .0001f)
+            assertEquals(1.35f, planetTapTriggerScale(radius, radius * 100), .0001f)
+        }
+    }
+
+    @Test fun dockPulsesUseGentleTakeoffAndBoundedBraking() {
+        assertEquals(0.62, TAKEOFF_ASSIST_LIFT, 0.0)
+        assertEquals(1.4, TAKEOFF_ASSIST_SECONDS, 0.0)
+        assertEquals(2.2, BRAKE_PULSE_SECONDS, 0.0)
     }
 }

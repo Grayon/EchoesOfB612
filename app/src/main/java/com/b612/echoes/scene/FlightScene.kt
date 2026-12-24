@@ -8,6 +8,7 @@ import com.b612.echoes.audio.CockpitAudio
 import com.b612.echoes.audio.SpatialSymphonyEngine
 import com.b612.echoes.content.gestureGuidePage
 import com.b612.echoes.content.gestureGuideTrack
+import com.b612.echoes.model.Body
 import com.b612.echoes.model.Journal
 import com.b612.echoes.model.Signals
 import com.b612.echoes.model.StoryPhase
@@ -65,6 +66,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val HAND_TIMEOUT_NS = 200_000_000L
+internal const val TAKEOFF_ASSIST_LIFT = 0.62
+internal const val TAKEOFF_ASSIST_SECONDS = 1.4
+internal const val BRAKE_PULSE_SECONDS = 2.2
 private val IDENTITY = Attitude()
 private val COMPASS = arrayOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
 
@@ -234,7 +238,8 @@ internal class FlightScene(
 
     private val verbose = BuildConfig.ENABLE_DEMO_EXTRAS || demoMode != null
     private class LiveScene(
-        val ship: CockpitBuilder, val audio: CockpitAudio, val music: SpatialSymphonyEngine,
+        val ship: CockpitBuilder, val exterior: SolarSystemScene,
+        val audio: CockpitAudio, val music: SpatialSymphonyEngine,
         val rig: SeatedRig, val cleanup: SceneCleanup,
     )
     private data class Hands(val data: HandTrackingData, val receivedNanos: Long)
@@ -253,6 +258,8 @@ internal class FlightScene(
     val beamTrigger: Entity? get() = live?.ship?.beamTrigger
     val orbTrigger: Entity? get() = live?.ship?.orbTrigger
     val orbKnobTrigger: Entity? get() = live?.ship?.orbKnobTrigger
+
+    fun planetBodyFor(entity: Entity?): Body? = live?.exterior?.planetBodyFor(entity)
 
     fun onOrbSpatialDragStart() = input.beginSpatialOrbDrag()
 
@@ -300,13 +307,13 @@ internal class FlightScene(
 
     fun assistTakeoff() {
         if (simulation.state.phase == GamePhase.LANDED_IDLE) {
-            input.actuate(FlightInputState(lift = 1.0), 2.8)
+            input.actuate(FlightInputState(lift = TAKEOFF_ASSIST_LIFT), TAKEOFF_ASSIST_SECONDS)
         }
     }
 
     fun brakePulse() {
         if (simulation.state.phase == GamePhase.COCKPIT_FLIGHT) {
-            input.actuate(FlightInputState(brake = true), 2.5)
+            input.actuate(FlightInputState(brake = true), BRAKE_PULSE_SECONDS)
         }
     }
 
@@ -527,8 +534,8 @@ internal class FlightScene(
             if (verbose && holdBoardingPreview) {
                 Log.i("B612", "BOARDING_BEAM preview held at ${state.player.localPosition}")
             }
-            val session = LiveScene(ship, audio, symphony, rig, cleanup)
-            val updates = startUpdates(token, session, content, exterior, shipStatus)
+            val session = LiveScene(ship, exterior, audio, symphony, rig, cleanup)
+            val updates = startUpdates(token, session, content, shipStatus)
             cleanup.onClose { updates.cancel() }
             ensureCurrent(token)
             if (!running) {
@@ -573,10 +580,10 @@ internal class FlightScene(
     }
 
     private fun startUpdates(
-        token: Long, session: LiveScene, content: SpatialViewContent,
-        exterior: SolarSystemScene, shipStatus: Entity,
+        token: Long, session: LiveScene, content: SpatialViewContent, shipStatus: Entity,
     ): Cancellable {
         val ship = session.ship
+        val exterior = session.exterior
         val audio = session.audio
         val music = session.music
         val seatedOrigin = session.rig.seatedOrigin
@@ -968,8 +975,9 @@ internal class FlightScene(
                 CustomAccessibilityAction("切换悬浮六向推力球") { toggleThrustOrb(); true },
                 CustomAccessibilityAction("上升四秒") { input.actuate(FlightInputState(lift = 1.0), 4.0) },
                 CustomAccessibilityAction("前推两秒") { input.actuate(FlightInputState(forward = 1.0), 2.0) },
-                CustomAccessibilityAction("速度匹配刹车") { input.actuate(FlightInputState(brake = true), 2.5) },
+                CustomAccessibilityAction("速度匹配刹车") { input.actuate(FlightInputState(brake = true), BRAKE_PULSE_SECONDS) },
                 CustomAccessibilityAction("锁定或取消目标") { input.triggerLock(); true },
+                CustomAccessibilityAction("锁定玫瑰星") { input.selectTarget(Solar.rose.id); true },
                 CustomAccessibilityAction("切换自动驾驶") { input.triggerAutopilot(); true },
                 CustomAccessibilityAction("系统面板") { input.onPanel(); true },
                 CustomAccessibilityAction("校准坐姿视角") { recenterSeatedOrigin(); true },

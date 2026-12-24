@@ -203,7 +203,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             quaternion = Quat.identity()
         }
         promptPanel?.pose?.apply {
-            position = Vec(0.0, if (showGuide) -0.37 else -0.28, -1.08).vector()
+            position = Vec(0.0, if (showGuide) -0.35 else -0.26, -1.08).vector()
             quaternion = Attitude.axisAngle(Vec.RIGHT, if (showGuide) -0.22 else -0.18).quat()
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +47,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,9 +61,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.b612.echoes.BuildConfig
 import com.b612.echoes.input.UnifiedFlightInput
+import com.b612.echoes.model.Body
 import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.Signals
+import com.b612.echoes.model.SolarSystemConfig as Solar
 import com.b612.echoes.model.StoryPhase
 import com.b612.echoes.physics.Vec
 import com.b612.echoes.platform.LaunchActivity
@@ -168,8 +173,9 @@ internal fun HomeStage(deck: FlightDeck) {
     // Leave the beveled edge of the 574 × 46 mm graphite recess exposed.
     val oledWidth = remember(converter) { converter.lengthToDp(0.566f, LengthUnit.Meters) }
     val oledHeight = remember(converter) { converter.lengthToDp(0.042f, LengthUnit.Meters) }
-    val promptWidth = remember(converter) { converter.lengthToDp(0.56f, LengthUnit.Meters) }
-    val promptHeight = remember(converter) { converter.lengthToDp(0.098f, LengthUnit.Meters) }
+    val promptWidth = remember(converter) { converter.lengthToDp(0.62f, LengthUnit.Meters) }
+    val promptHeight = remember(converter) { converter.lengthToDp(0.165f, LengthUnit.Meters) }
+    val loadingHeight = remember(converter) { converter.lengthToDp(0.098f, LengthUnit.Meters) }
     val palmWidth = remember(converter) { converter.lengthToDp(0.54f, LengthUnit.Meters) }
     val palmHeight = remember(converter) { converter.lengthToDp(0.064f, LengthUnit.Meters) }
     val guideWidth = remember(converter) { converter.lengthToDp(0.48f, LengthUnit.Meters) }
@@ -247,12 +253,15 @@ internal fun HomeStage(deck: FlightDeck) {
         .pointerInput(scene) {
             detectSpatialTapGesture(
                 context,
-                targetedToEntity = TargetEntity.any { it == scene.beamTrigger || it == scene.orbTrigger },
+                targetedToEntity = TargetEntity.any {
+                    it == scene.beamTrigger || it == scene.orbTrigger || scene.planetBodyFor(it) != null
+                },
             ) { tap ->
                 val target = tap.targetEntity ?: return@detectSpatialTapGesture
                 when (target) {
                     scene.beamTrigger -> input.triggerBoard()
                     scene.orbTrigger -> if (!input.thrustOrbFloating) scene.toggleThrustOrb()
+                    else -> scene.planetBodyFor(target)?.let { input.selectTarget(it.id) }
                 }
             }
         }
@@ -285,7 +294,7 @@ internal fun HomeStage(deck: FlightDeck) {
                 val stage = startup.stage
                 val failed = stage == StartupStage.FAILED
                 val shape = RoundedCornerShape(18.dp)
-                Box(Modifier.size(promptWidth, promptHeight).clip(shape)
+                Box(Modifier.size(promptWidth, loadingHeight).clip(shape)
                     .background(Color(0xEE0B111C))
                     .clickable(enabled = failed) { startup.retry() },
                     contentAlignment = Alignment.Center) {
@@ -466,11 +475,12 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         t.braking -> "匹配速度"
         t.journal.complete && !t.journal.playing -> if (hands) "翻左手掌 · 星海合鸣" else "N · 星海合鸣"
         t.canReceive -> if (hands) "面板 · 共鸣采集" else "H · 共鸣采集"
-        t.landingAvailable -> if (hands) "点「降落」辅助着陆" else "L · 降落模式"
-        hasLock && hands -> if (t.canAutopilot) "点「巡航」自动驾驶" else "锁定 ${t.lockedName}"
+        t.landingAvailable -> if (hands) "点「降落模式」辅助着陆" else "L · 降落模式"
+        hasLock && hands -> if (t.phase == GamePhase.COCKPIT_FLIGHT && t.canAutopilot)
+            "已锁定 ${t.lockedName} · 点「自动巡航」" else "锁定 ${t.lockedName}"
         hasLock -> "LOCK ${t.lockedName}"
-        t.candidateName != null -> if (hands) "点「锁定」${t.candidateName}" else "TAB · ${t.candidateName}"
-        t.phase == GamePhase.COCKPIT_FLIGHT -> if (hands) "自由飞行" else "FLIGHT"
+        t.candidateName != null -> if (hands) "点「锁定 ${t.candidateName}」" else "TAB · ${t.candidateName}"
+        t.phase == GamePhase.COCKPIT_FLIGHT -> if (hands) "点「选星球」或直点星球锁定" else "FLIGHT"
         t.phase == GamePhase.LANDED_IDLE -> if (hands) "停泊就绪" else "READY"
         t.phase == GamePhase.BOARDING_BEAM -> if (hands) "光束登船" else "BOARDING"
         t.phase == GamePhase.DISEMBARKING -> if (hands) "开舱下船" else "EXIT"
@@ -572,6 +582,35 @@ internal fun boardingLabel(t: HudTelemetry): String = when {
     else -> "${t.shipDirection} 飞船 ${t.shipMeters} m  ·  ${if (t.settings.smoothMovement) "平滑移动" else "按住 T 选点"}"
 }
 
+internal data class PlanetPickerChip(
+    val bodyId: String,
+    val label: String,
+    val selected: Boolean,
+    val discovered: Boolean,
+)
+
+internal fun planetShortLabel(body: Body): String = when (body.id) {
+    Solar.twilight.id -> "点灯人"
+    Solar.rose.id -> "玫瑰B612"
+    Solar.home.id -> "撒哈拉"
+    Solar.well.id -> "麦田井"
+    Solar.ring.id -> "碎星环"
+    Solar.ridge.id -> "苍蓝星"
+    else -> body.displayName
+}
+
+private val pickerWorlds = Solar.bodies.filter { it.lockable }
+
+internal fun planetPickerChips(t: HudTelemetry): List<PlanetPickerChip> = pickerWorlds.map { body ->
+    val discovered = body.id in t.journal.discovered
+    PlanetPickerChip(
+        bodyId = body.id,
+        label = (if (discovered) "✓" else "") + planetShortLabel(body),
+        selected = t.lockedName == body.displayName,
+        discovered = discovered,
+    )
+}
+
 internal data class DockAction(
     val label: String,
     val weight: Float = 1f,
@@ -580,10 +619,12 @@ internal data class DockAction(
     val activate: (FlightDeck) -> Unit,
 )
 
-// Keep instant calibration on the front dock (centered in LANDED_IDLE and in the brief's exact slot in flight).
-private val calibrateSeat = DockAction("校准坐姿", 1.5f, Cyan) { it.onRecenter() }
-
-internal fun dockActions(t: HudTelemetry): List<DockAction> = when (t.phase) {
+internal fun dockActions(
+    t: HudTelemetry,
+    onTogglePicker: () -> Unit = {},
+    onOpenPicker: () -> Unit = onTogglePicker,
+    onClosePicker: () -> Unit = {},
+): List<DockAction> = when (t.phase) {
     GamePhase.ON_FOOT_SURFACE -> listOf(
         DockAction("⟲ 左转") { it.input.triggerSnapTurn(-1) },
         DockAction("▲ 前进", tint = Cyan) { it.input.triggerStepForward() },
@@ -593,58 +634,125 @@ internal fun dockActions(t: HudTelemetry): List<DockAction> = when (t.phase) {
     GamePhase.LANDED_IDLE -> listOf(
         DockAction("▲ 垂直起飞", 1.8f, Gold) { it.onAssistTakeoff() },
         DockAction(if (t.thrustOrbFloating) "收推力球" else "悬浮六向球", 1.8f) { it.onToggleThrustOrb() },
-        calibrateSeat,
+        DockAction("校准坐姿", 1.5f, Cyan) { it.onRecenter() },
         DockAction("教学", 1.4f) { it.onToggleGuide() },
         DockAction("开舱下船", 2.2f) { it.input.triggerDisembark() },
     )
     GamePhase.COCKPIT_FLIGHT -> listOf(
-        DockAction(if (t.lockedName != null) "解锁" else "锁定", enabled = t.canToggleLock) { it.input.triggerLock() },
-        if (t.landingAvailable || t.mode == FlightSubMode.LANDING_ASSIST)
-            DockAction(if (t.mode == FlightSubMode.LANDING_ASSIST) "退降落" else "降落", 1.3f, Gold) {
-                it.input.triggerLanding()
+        when {
+            t.lockedName != null -> DockAction("换星球", 1.45f, Cyan) { onTogglePicker() }
+            t.candidateName != null -> DockAction("锁定 ${t.candidateName}", 2.3f, Cyan) {
+                onClosePicker()
+                it.input.triggerLock()
             }
-        else
-            DockAction(if (t.mode.automatic) "停巡航" else "巡航", 1.3f, Gold, t.canToggleAutopilot) {
-                it.input.triggerAutopilot()
-            },
-        DockAction("刹停", tint = Coral) { it.onBrakePulse() },
-        DockAction(if (t.thrustOrbFloating) "收球" else "悬浮球", 1.5f) { it.onToggleThrustOrb() },
-        calibrateSeat,
-        DockAction("面板", 1.3f) { it.input.onPanel() },
+            else -> DockAction("选星球", 1.45f, Cyan) { onTogglePicker() }
+        },
+        when {
+            t.landingAvailable || t.mode == FlightSubMode.LANDING_ASSIST ->
+                DockAction(if (t.mode == FlightSubMode.LANDING_ASSIST) "退出降落" else "降落模式", 1.65f, Gold) {
+                    onClosePicker()
+                    it.input.triggerLanding()
+                }
+            t.mode.automatic || t.canAutopilot ->
+                DockAction(if (t.mode.automatic) "停巡航" else "自动巡航", 1.65f, Gold) {
+                    onClosePicker()
+                    it.input.triggerAutopilot()
+                }
+            else -> DockAction("选目标", 1.65f, Gold) { onOpenPicker() }
+        },
+        DockAction("刹停稳姿", 1.65f, Coral) { it.onBrakePulse() },
+        DockAction(if (t.thrustOrbFloating) "收球" else "悬浮球", 1.25f) { it.onToggleThrustOrb() },
+        DockAction("校准坐姿", 1.55f, Cyan) { it.onRecenter() },
+        DockAction("面板", .95f) {
+            onClosePicker()
+            it.input.onPanel()
+        },
     )
     GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING -> emptyList()
 }
 
+// Observe only the fields that change dock actions or chips. Picker callbacks stay in the composition.
+private fun dockTelemetry(t: HudTelemetry) = HudTelemetry(
+    phase = t.phase, canBoard = t.canBoard, mode = t.mode, landingAvailable = t.landingAvailable,
+    lockedName = t.lockedName, candidateName = t.candidateName, canAutopilot = t.canAutopilot,
+    thrustOrbFloating = t.thrustOrbFloating, journal = t.journal,
+)
+
 @Composable
 private fun ActionDock(deck: FlightDeck, width: Dp, height: Dp) {
+    val hud = deck.observeHud(::dockTelemetry)
     val label = deck.observeHud(::boardingLabel)
-    val actions = deck.observeHud(::dockActions)
+    val phase = hud.phase
+    var pickerOpen by remember(phase, deck.panelVisible) { mutableStateOf(false) }
+    val actions = dockActions(hud,
+        onTogglePicker = { pickerOpen = !pickerOpen },
+        onOpenPicker = { pickerOpen = true },
+        onClosePicker = { pickerOpen = false },
+    )
     val type = width.value / LocalDensity.current.fontScale
-    val gap = width * .012f
+    val gap = width * .009f
     val frame = RoundedCornerShape(width * .035f)
     val button = RoundedCornerShape(width * .022f)
+    val actionSize = (type * if (phase == GamePhase.COCKPIT_FLIGHT) .027f else .030f).sp
     Column(
-        Modifier.size(width, height).flightKeys(deck.input).clip(frame)
-            .background(Ink.copy(alpha = .96f)).border(1.dp, Gold.copy(alpha = .72f), frame)
-            .padding(horizontal = gap, vertical = if (label.isEmpty()) height * .16f else gap),
-        verticalArrangement = Arrangement.spacedBy(gap),
+        Modifier.size(width, height).flightKeys(deck.input),
+        verticalArrangement = Arrangement.Bottom,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (label.isNotEmpty()) {
-            Text(label, color = Gold, fontSize = (type * .032f).sp, lineHeight = (type * .041f).sp,
-                fontWeight = FontWeight.Bold, maxLines = 1)
+        if (pickerOpen && (phase == GamePhase.COCKPIT_FLIGHT || phase == GamePhase.LANDED_IDLE)) {
+            Row(
+                Modifier.fillMaxWidth().height(height * .36f).clip(frame)
+                    .background(Ink.copy(alpha = .88f)).border(1.dp, Cyan.copy(alpha = .42f), frame)
+                    .padding(gap),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                for (chip in planetPickerChips(hud)) {
+                    val tint = when {
+                        chip.selected -> Ink
+                        chip.discovered -> Gold
+                        else -> Paper
+                    }
+                    Box(
+                        Modifier.weight(if (chip.bodyId == Solar.rose.id) 1.3f else 1f).fillMaxHeight()
+                            .clip(button).background(if (chip.selected) Cyan else Paper.copy(alpha = .09f))
+                            .border(1.dp, tint.copy(alpha = .32f), button)
+                            .semantics { selected = chip.selected }
+                            .spatialHoverEffect()
+                            .clickable(role = Role.Button) {
+                                deck.input.selectTarget(chip.bodyId)
+                                pickerOpen = false
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(chip.label, color = tint, fontSize = (type * .026f).sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+            Spacer(Modifier.height(height * .04f))
         }
-        Row(Modifier.fillMaxWidth().weight(1f)) {
-            for (action in actions) {
-                Box(
-                    Modifier.weight(action.weight).fillMaxHeight().padding(horizontal = gap / 2)
-                        .clip(button).background(action.tint.copy(alpha = if (action.enabled) 1f else .25f))
-                        .spatialHoverEffect(enabled = action.enabled)
-                        .clickable(enabled = action.enabled, role = Role.Button) { action.activate(deck) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(action.label, color = if (action.enabled) Ink else Paper.copy(alpha = .68f),
-                        fontSize = (type * .030f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Column(
+            Modifier.fillMaxWidth().height(height * .58f).clip(frame)
+                .background(Ink.copy(alpha = .96f)).border(1.dp, Gold.copy(alpha = .72f), frame)
+                .padding(horizontal = gap, vertical = if (label.isEmpty()) height * .09f else gap),
+            verticalArrangement = Arrangement.spacedBy(gap),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (label.isNotEmpty()) {
+                Text(label, color = Gold, fontSize = (type * .032f).sp, lineHeight = (type * .041f).sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                for (action in actions) {
+                    Box(
+                        Modifier.weight(action.weight).fillMaxHeight().padding(horizontal = gap / 2)
+                            .clip(button).background(action.tint)
+                            .spatialHoverEffect(enabled = action.enabled)
+                            .clickable(enabled = action.enabled, role = Role.Button) { action.activate(deck) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(action.label, color = Ink, fontSize = actionSize, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                 }
             }
         }

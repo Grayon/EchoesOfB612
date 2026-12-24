@@ -29,12 +29,15 @@ private val PAGE_TITLES = listOf("声波雷达", "信号画册", "探索设置")
 private val TAB_TITLES = listOf("雷达", "画册", "设置")
 
 private const val SURFACE_CONTROLS = "点正前方按钮（左转 / 前进 / 右转 / 登船），或左手握拳前后走、右手握拳左右转"
-private const val TAKEOFF_CONTROLS = "左手握拳向上提起飞（前推加速 / 后拉减速 / 下压缓降）"
-private const val STEERING_CONTROLS = "右手握拳平移：左右转向 / 上下俯仰"
+private const val TAKEOFF_CONTROLS = "双手放低休息不误触，抬至胸前握拳。左手轻提起飞，下压缓降"
+private const val STEERING_CONTROLS = "右手握拳轻移，左右转向，上下俯仰，零滚转防晕"
+private const val NAVIGATION_CONTROLS = "直点天上星球或点「选星球」锁定目标，再点「自动巡航」平滑飞往目标。"
+private const val BRAKE_CONTROLS = "随时点「刹停稳姿」立刻停转，稳住速度。"
 private const val ORB_CONTROLS = "右侧悬浮六向球：视线或伸手抓住中心金球向任意 6 轴拖动"
 
 internal const val HAND_GESTURE_QUICK_REFERENCE =
-    "$TAKEOFF_CONTROLS\n$STEERING_CONTROLS\n$ORB_CONTROLS\n$SURFACE_CONTROLS\n翻左手掌打开菜单。飞行时点「刹停」匹配速度。"
+    "$TAKEOFF_CONTROLS，前推加速，后拉减速。\n$STEERING_CONTROLS。\n" +
+        "$NAVIGATION_CONTROLS\n$BRAKE_CONTROLS\n$ORB_CONTROLS\n$SURFACE_CONTROLS\n翻左手掌打开菜单。"
 
 internal fun settingsMovementHint(smoothMovement: Boolean, handsPrimary: Boolean): String = when {
     handsPrimary && smoothMovement -> "平滑行走。$SURFACE_CONTROLS。"
@@ -170,23 +173,29 @@ internal fun HudTelemetry.pilotHint(): String {
         GamePhase.LANDED_IDLE -> receive + if (handsPrimary)
             "$TAKEOFF_CONTROLS。也可点「垂直起飞」或「开舱下船」。"
             else "左手握拳向上提或按 E 起飞，按 F 下船。"
-        GamePhase.COCKPIT_FLIGHT -> receive + when {
-            mode == FlightSubMode.LANDING_ASSIST ->
-                if (handsPrimary) "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退降落」退出。"
-                else "按住 Q 缓降，松开悬停。按 L 退出降落模式。"
+        GamePhase.COCKPIT_FLIGHT -> receive + if (handsPrimary) handFlightHint() else when {
+            mode == FlightSubMode.LANDING_ASSIST -> "按住 Q 缓降，松开悬停。按 L 退出降落模式。"
             mode.automatic && mode != FlightSubMode.AUTOPILOT_COMPLETE ->
-                if (handsPrimary) "点「停巡航」中止自动驾驶，或握拳移动任一只手接管。"
-                else "按 P 中止自动驾驶。手动施加推力或转向即可接管。"
-            landingAvailable -> if (handsPrimary) "点「降落」开启降落模式，待船身扶正后左手握拳下压缓降。"
-                else "按 L 开启降落模式，待船身扶正后按住 Q 缓降。"
-            lockedName != null && !canAutopilot -> if (handsPrimary) "仅可手动靠泊。点「刹停」匹配目标速度。"
-                else "仅可手动靠泊。按住空格匹配目标速度。"
+                "按 P 中止自动驾驶。手动施加推力或转向即可接管。"
+            landingAvailable -> "按 L 开启降落模式，待船身扶正后按住 Q 缓降。"
+            lockedName != null && !canAutopilot -> "仅可手动靠泊。按住空格匹配目标速度。"
             canReceive -> "慢慢靠近地表，等待降落模式可用。"
-            lockedName == null -> if (handsPrimary) "$STEERING_CONTROLS。对准星球后点「锁定」。"
-                else "让星球进入机头前方，按 Tab 锁定。"
+            lockedName == null -> "让星球进入机头前方，按 Tab 锁定。"
             mode == FlightSubMode.AUTOPILOT_COMPLETE -> "自动驾驶完成，手动靠近地表后开启降落模式。"
-            handsPrimary -> "点「巡航」开始自动驾驶。"
             else -> "按 P 开始自动驾驶。"
         }
     }
+}
+
+private fun HudTelemetry.handFlightHint(): String = when {
+    mode == FlightSubMode.LANDING_ASSIST ->
+        "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退出降落」恢复手动。"
+    landingAvailable -> "点「降落模式」，待船身扶正后左手握拳下压缓降。"
+    mode == FlightSubMode.AUTOPILOT_COMPLETE -> "巡航完成，手动靠近地表后点「降落模式」。"
+    mode.automatic -> "点「停巡航」或握拳移动任一只手接管。$BRAKE_CONTROLS"
+    lockedName != null && !canAutopilot -> "仅可手动靠泊。$BRAKE_CONTROLS"
+    canReceive -> "慢慢靠近地表，等待「降落模式」可用。"
+    lockedName != null -> "已锁定 $lockedName，点「自动巡航」平滑飞往目标。$BRAKE_CONTROLS"
+    candidateName != null -> "点「锁定 $candidateName」或直点天上星球，再点「自动巡航」。$BRAKE_CONTROLS"
+    else -> NAVIGATION_CONTROLS + BRAKE_CONTROLS
 }

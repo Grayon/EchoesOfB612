@@ -11,12 +11,15 @@ import com.b612.echoes.physics.SurfaceGeometry
 import com.b612.echoes.physics.ShipFlightPhysics
 import com.b612.echoes.physics.TargetLock
 import com.b612.echoes.physics.Vec
+import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.DirectionalLightComponent
 import com.pico.spatial.core.ecs.DynamicShadowComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.EnvironmentLightingSettingsComponent
+import com.pico.spatial.core.ecs.HoverEffectComponent
 import com.pico.spatial.core.ecs.ImageBasedLightComponent
 import com.pico.spatial.core.ecs.ImageBasedLightSource
+import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.LoadType
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.PointLightComponent
@@ -25,6 +28,8 @@ import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.ImageBasedLightingGenerationOption
 import com.pico.spatial.core.ecs.resource.ImageBasedLightingSampleQuality
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
+import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.ecs.resource.TextureColorSpace
 import com.pico.spatial.core.ecs.resource.TextureEncoding
 import com.pico.spatial.core.ecs.resource.TextureResource
@@ -48,6 +53,18 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+
+// Keep hit targets at a fixed depth while matching each planet's apparent size in the sky.
+internal const val PLANET_TAP_SHELL_METERS = 16.0
+
+internal fun planetTapEnabled(phase: GamePhase, body: Body, distance: Double, landedBodyId: String?): Boolean =
+    body.lockable && (phase == GamePhase.COCKPIT_FLIGHT || phase == GamePhase.LANDED_IDLE) &&
+        distance - body.radius > body.radius * 0.65 && body.id != landedBodyId
+
+internal fun planetTapTriggerScale(bodyRadius: Double, distance: Double): Float =
+    maxOf(PLANET_TAP_SHELL_METERS * (bodyRadius / distance) * 1.35, 1.35).toFloat()
+
+internal fun planetTapTriggerName(body: Body): String = "PlanetTap_${body.id.replace('-', '_')}"
 
 /** Pure-Kotlin, JVM-testable sRGB channels in `[0, 1]`, matching [Color4] before SDK linearization. */
 internal data class RgbColor(val r: Float, val g: Float, val b: Float) {
@@ -564,6 +581,8 @@ internal class SolarSystemScene(
     private val rimAngleOffset = Attitude.axisAngle(Vec.UP, Math.toRadians(25.0)) *
         Attitude.axisAngle(Vec.RIGHT, Math.toRadians(12.0))
     private val planets = Solar.bodies.associateWith { sky.node(it.id) }
+    private val planetTriggers = mutableMapOf<Entity, Body>()
+    private val triggerByBody = mutableMapOf<Body, Entity>()
     private val halos = mutableMapOf<Body, Entity>()
     // Positions in unit-radius glTF space, at the lantern mantle and the shortwave antenna.
     private val lampOrigin = SpaceLighting.TWILIGHT_LAMP_ANCHOR
@@ -622,6 +641,8 @@ internal class SolarSystemScene(
     fun registerSpaceIblReceivers(targets: List<Entity>) {
         spaceIbl?.register(targets)
     }
+
+    fun planetBodyFor(entity: Entity?): Body? = entity?.let(planetTriggers::get)
 
     suspend fun build(verbose: Boolean, mixedReality: Boolean) {
         cleanup.onClose(resonance::close)
@@ -821,6 +842,19 @@ internal class SolarSystemScene(
             blend = BlendingMode.ADD,
         )
 
+        for (body in Solar.bodies.filter { it.lockable }) {
+            val trigger = sky.node(planetTapTriggerName(body)).apply { enabled = false }
+            ShapeResource.createSphere(1f).use { shape ->
+                PhysicsMaterialResource().use { material ->
+                    trigger.components.set(CollisionComponent(collisionShape = listOf(shape), physicsMaterial = material))
+                    trigger.components.set(InteractableComponent())
+                    trigger.components.set(HoverEffectComponent())
+                }
+            }
+            planetTriggers[trigger] = body
+            triggerByBody[body] = trigger
+        }
+
         // Minimalist fine-line cyan target-lock ring (4 broken arcs + outer compass ticks + center crosshair).
         buildTargetReticle()
     }
@@ -875,6 +909,8 @@ internal class SolarSystemScene(
 
     fun close() {
         spaceIbl = null
+        planetTriggers.clear()
+        triggerByBody.clear()
         cleanup.close()
         echoes.clear()
     }
@@ -995,6 +1031,15 @@ internal class SolarSystemScene(
             val (body, center) = state.bodies[index]
             val offset = center - eyePos
             val distance = offset.length.coerceAtLeast(1e-3)
+            triggerByBody[body]?.let { trigger ->
+                val enableTrigger = planetTapEnabled(state.phase, body, distance, state.landedBodyId)
+                if (trigger.selfEnabled != enableTrigger) trigger.enabled = enableTrigger
+                if (enableTrigger) {
+                    val triggerPose = trigger.pose
+                    triggerPose.position = (offset.unit() * PLANET_TAP_SHELL_METERS).vector()
+                    triggerPose.scaleVector = Vector3(planetTapTriggerScale(body.radius, distance))
+                }
+            }
             val planet = planets.getValue(body)
             if (body == Solar.station || body == Solar.shadow) {
                 val visible = ShipFlightPhysics.isEasterEggVisible(body, distance, state.systems.headlightsOn)
