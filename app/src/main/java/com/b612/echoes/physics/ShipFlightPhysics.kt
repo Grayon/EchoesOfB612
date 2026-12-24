@@ -65,19 +65,17 @@ object ShipFlightPhysics {
         return 1.0 - smoothStep(25.0, range, distanceMeters)
     }
 
-    // Launch site sits slightly sunward-east on planet_home so at t=0 the giant Sun glows dramatically
-    // on the left horizon while B-612 Rose, 329 Lamplighter, and Ringed planets frame the forward sky.
-    // Because home.spin (150s) != home.period (240s), the Sun smoothly crosses the sky as the planet turns.
-    internal val launchPose = Attitude.axisAngle(Vec.UP, -0.62) * Attitude.axisAngle(Vec.RIGHT, -0.42)
+    // Morning longitude and colatitude put the pad at 30.4° N. Turn the whole harbor
+    // around its local normal so the pier faces the rising Sun behind the ship.
+    internal val launchPose = Attitude.axisAngle(Vec.UP, -1.23) *
+        Attitude.axisAngle(Vec.RIGHT, -1.04) * Attitude.axisAngle(Vec.UP, 0.96)
 
     /** Exact world-space parked ship pose on the home planet wooden harbor pad. */
     fun padShip(seconds: Double = 0.0, bodies: List<OrbitState> = SolarSystemConfig.sample(seconds)): Ship {
         val home = bodies.first { it.body == SolarSystemConfig.home }
-        val omega = 2.0 * PI / home.body.spin
-        val pose = Attitude.axisAngle(Vec.UP, seconds * omega) * launchPose
+        val pose = SurfaceGeometry.rotation(home.body, seconds)
         val offset = pose.rotate(Vec.UP) * (home.body.radius + EYE_CLEARANCE)
-        val velocity = home.velocity + ((Vec.UP * omega) cross offset)
-        return Ship(home.center + offset, velocity, pose)
+        return Ship(home.center + offset, SurfaceGeometry.velocity(home, offset), pose)
     }
 
     /** Optional approach showcase: hovering cleanly in front of B-612 Rose with Sun on the left. */

@@ -1,6 +1,8 @@
 package com.b612.echoes
 
+import com.b612.echoes.input.FlightDemonstration
 import com.b612.echoes.input.FlightInputState
+import com.b612.echoes.model.Body
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.model.ShipSystems
@@ -20,6 +22,9 @@ import com.b612.echoes.physics.Vec
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -31,11 +36,101 @@ class ShipPhysicsAndAutopilotTest {
     private val lift = FlightInputState(lift = 1.0)
     private val origin = Ship(Vec.ZERO, Vec.ZERO)
     private val dt = FlightSimulation.STEP
+    private val atlas by lazy {
+        val path = "src/main/assets/worlds/surfaces.bin"
+        SurfaceAtlas.read(listOf(File(path), File("app", path)).first { it.isFile }.inputStream())
+    }
 
     private fun near(expected: Vec, actual: Vec, tolerance: Double = 1e-7) =
         assertEquals(0.0, (actual - expected).length, tolerance)
 
+    /** Angles in degrees from the player's level gaze, including the pier offset and yaw. */
+    private class SkyDisk(offset: Vec, radius: Double) {
+        val distance = offset.length
+        val direction = offset.unit()
+        val altitude = Math.toDegrees(asin(direction.y))
+        val azimuth = Math.toDegrees(atan2(direction.x, -direction.z))
+        val angularRadius = Math.toDegrees(asin(radius / distance))
+        fun separation(other: SkyDisk) = Math.toDegrees(acos((direction dot other.direction).coerceIn(-1.0, 1.0)))
+    }
+
+    private fun GameState.skyDisk(body: Body): SkyDisk {
+        val offset = bodies.first { it.body == body }.center - eyeWorldPosition
+        return SkyDisk(eyeWorldOrientation.inverse().rotate(offset), body.radius)
+    }
+
+    @Test fun saharaIsTheThirdPlanetWithAShortSolarDay() {
+        val planets = Solar.bodies.filter { it.lockable }.sortedBy { it.orbit }
+        assertEquals(listOf(Solar.twilight, Solar.rose, Solar.home, Solar.well, Solar.ring, Solar.ridge), planets)
+        assertEquals(listOf(300.0, 415.0, 540.0, 665.0, 785.0, 910.0), planets.map { it.orbit })
+        val day = 1.0 / (1.0 / Solar.home.spin - 1.0 / Solar.home.period)
+        assertEquals(154.3, day, 0.05)
+        near(Flight.onPier().skyDisk(Solar.sun).direction, Flight.onPier(day).skyDisk(Solar.sun).direction)
+    }
+
+    @Test fun temperateSaharaPierSeesHighNoonFullNightAndAnotherSunrise() {
+        val pier = Flight.onPier()
+        val up = pier.eyeWorldOrientation.rotate(Vec.UP)
+        val radial = (pier.eyeWorldPosition - Solar.home.at(0.0).center).unit()
+        assertTrue(Math.toDegrees(asin(up.y)) in 27.0..33.0)
+        assertTrue(Math.toDegrees(asin(radial.y)) in 27.0..33.0)
+
+        val sun = (0..160).map { Flight.onPier(it.toDouble()).skyDisk(Solar.sun) }
+        assertTrue(sun.first().separation(sun[15]) >= 20.0)
+        val noon = sun.indices.maxBy { sun[it].altitude }
+        val night = sun.indices.minBy { sun[it].altitude + sun[it].angularRadius }
+        assertTrue(noon < night)
+        assertTrue(sun[noon].altitude > 45.0)
+        assertTrue(sun[night].altitude + sun[night].angularRadius < -15.0)
+        assertTrue(sun.drop(night).zipWithNext().any { (a, b) -> a.altitude <= 0.0 && b.altitude > 0.0 })
+    }
+
+    @Test fun sunriseFramesTheShipHidesTheStationAndLeavesRoseClearOfTheSun() {
+        val pier = Flight.onPier()
+        val sun = pier.skyDisk(Solar.sun)
+        assertTrue(sun.altitude in 10.0..22.0)
+        assertTrue(abs(sun.azimuth) <= 22.0)
+        assertTrue(Flight.onPier(5.0).skyDisk(Solar.sun).altitude > sun.altitude)
+        val station = pier.skyDisk(Solar.station)
+        assertTrue(station.distance > sun.distance + Solar.sun.radius)
+        assertTrue(sun.separation(station) + station.angularRadius < sun.angularRadius)
+
+        for (second in 0..15) {
+            val view = Flight.onPier(second.toDouble())
+            val star = view.skyDisk(Solar.sun)
+            val rose = view.skyDisk(Solar.rose)
+            assertTrue("Rose at $second s: ${rose.distance} m", rose.distance in 200.0..270.0)
+            assertTrue(rose.altitude > rose.angularRadius && abs(rose.azimuth) < 90.0)
+            assertTrue(star.separation(rose) - star.angularRadius - rose.angularRadius > 20.0)
+        }
+    }
+
+    @Test fun journeyKeepsRoseInSightFromLiftoffThroughAllAutopilotStages() {
+        for (hz in listOf(30, 60, 90)) {
+            val demo = FlightDemonstration()
+            val sim = FlightSimulation(Flight.onPier().copy(terrain = atlas))
+            val stages = mutableListOf<FlightSubMode>()
+            for (frame in 1..56 * hz) {
+                val state = sim.advance(1.0 / hz, demo.next(sim.state, idle))
+                if (state.phase != GamePhase.COCKPIT_FLIGHT) continue
+                val aim = state.skyDisk(Solar.rose).direction
+                val target = requireNotNull(Pilot.candidate(state, aim)) { "Rose obscured at ${state.time} s ($hz Hz)" }
+                assertEquals(Solar.rose, target.orbit.body)
+                // Limit the solar clearance check to the segment ending at Rose.
+                val p = state.ship.position
+                val along = (-(p dot target.direction)).coerceIn(0.0, target.distance)
+                assertTrue((p + target.direction * along).length > Solar.sun.soi)
+                val mode = state.systems.mode
+                if (stages.lastOrNull() != mode) stages += mode
+                if (mode == FlightSubMode.AUTOPILOT_COMPLETE) break
+            }
+            assertEquals("$hz Hz", listOf(FlightSubMode.MANUAL, FlightSubMode.AUTOPILOT_ALIGN,
+                FlightSubMode.AUTOPILOT_ACCEL, FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE), stages)
+        }
+    }
+
     @Test fun circularOrbitsAndShadowRemainSynchronized() {
+        assertEquals(9, Solar.bodies.size)
         assertEquals(9, Solar.bodies.map { it.id }.distinct().size)
         for (body in Solar.bodies) {
             val state = body.at(31.0)
@@ -117,9 +212,12 @@ class ShipPhysicsAndAutopilotTest {
 
     @Test fun smallestSphereWinsOverlapsAndGravityFallsWithDistanceSquared() {
         val bodies = Solar.sample(0.0)
+        val twilight = Solar.twilight.at(0.0)
+        val overlap = twilight.center - twilight.center.unit() * 44.0
+        assertTrue(overlap.length < Solar.sun.soi)
+        assertEquals(twilight, Gravity.primary(overlap, bodies))
         val home = Solar.home.at(0.0)
         val p = home.center + Vec.FORWARD * 55.0
-        assertTrue(p.length < Solar.sun.soi)
         assertEquals(home, Gravity.primary(p, bodies))
         near(Vec.FORWARD * -9.8, Gravity.acceleration(p, home))
         near(Vec.FORWARD * -2.45, Gravity.acceleration(home.center + Vec.FORWARD * 110.0, home))
@@ -260,11 +358,12 @@ class ShipPhysicsAndAutopilotTest {
 
     @Test fun sightseeingAutopilotRampsSmoothlyCapsCruiseSpeedAndGlidesSoftlyToStandoff() {
         assertEquals(22.0, Flight.ACCELERATION, 0.0)
-        // 1) Sahara -> B-612 sightseeing leg (~380m surface distance, representative launch transfer).
-        val homeCenter = Solar.home.at(0.0).center
-        val roseOrbit = Solar.rose.at(0.0)
+        // 1) Wait for a ~380 m leg from 35 m above Sahara to B-612's surface.
+        val departure = 138.0
+        val homeCenter = Solar.home.at(departure).center
+        val roseOrbit = Solar.rose.at(departure)
         val toRose = (roseOrbit.center - homeCenter).unit()
-        val saharaStart = Flight.approachingRose(0.0).let { base ->
+        val saharaStart = Flight.approachingRose(departure).let { base ->
             val pos = homeCenter + toRose * (Solar.home.radius + 35.0)
             val forward = (roseOrbit.center - pos).unit()
             val pose = Attitude.between(Vec.FORWARD, forward)
@@ -273,6 +372,7 @@ class ShipPhysicsAndAutopilotTest {
                 systems = ShipSystems(lockedBodyId = Solar.rose.id, mode = FlightSubMode.AUTOPILOT_ALIGN),
             )
         }
+        assertEquals(380.0, Pilot.locked(saharaStart)!!.surfaceDistance, 1.0)
         val saharaSim = FlightSimulation(saharaStart)
         var accelStart = -1.0
         var earlyAccelSample = -1.0
@@ -309,7 +409,7 @@ class ShipPhysicsAndAutopilotTest {
                 }
             }
             if (next.systems.mode == FlightSubMode.AUTOPILOT_COMPLETE && next.systems.velocityMatched) {
-                arrivedAt = next.time
+                arrivedAt = next.time - saharaStart.time
                 break
             }
         }
@@ -421,18 +521,24 @@ class ShipPhysicsAndAutopilotTest {
             val ship = Ship(position, velocity)
             return FlightSimulation(base.copy(ship = ship, systems = locked)).advance(dt, auto).systems
         }
-        // The Rose's -Z orbital motion moves the inertial miss distance from
-        // 145 m to 179 m. Both frames must be checked, but only one needs a burn.
-        val relative = Vec(0.0, -140.0, -35.0)
-        val inertial = relative + Solar.rose.at(0.0).velocity
+        // Align lateral drift with Rose's orbital motion in the plane normal to
+        // the approach. The miss grows from 145 m to 180 m in the inertial frame.
+        val orbital = Solar.rose.at(0.0).velocity
+        val lateral = orbital.copy(y = 0.0).unit() * 35.0
+        val inward = Vec.UP * -140.0
+        val relative = inward + lateral
+        val inertial = relative + orbital
         assertTrue((position cross relative.unit()).length < 150.0)
         assertTrue((position cross inertial.unit()).length > 175.0)
         val relativeRisk = engage(inertial)
         assertTrue(relativeRisk.notice.orEmpty().contains("太阳"))
         assertFalse(relativeRisk.braking)
-        val inertialRisk = engage(Vec(0.0, -140.0, 35.0))
+        val towardSun = inward - lateral
+        assertTrue((position cross (towardSun - orbital).unit()).length > 175.0)
+        val inertialRisk = engage(towardSun)
         assertTrue(inertialRisk.notice.orEmpty().contains("太阳") && inertialRisk.braking)
-        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, engage(inertial * -1.0).mode)
+        // Reverse the relative approach so its 145 m closest point lies behind the ship.
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, engage(orbital - relative).mode)
     }
 
     private fun distanceToRing(point: Vec) = hypot(point.x - Flight.BOARDING_RING.x, point.z - Flight.BOARDING_RING.z)
@@ -669,8 +775,6 @@ class ShipPhysicsAndAutopilotTest {
     }
 
     @Test fun ridgeTouchdownKeepsTheWholeSkidFootprintAboveTheBakedSlope() {
-        val path = "src/main/assets/worlds/surfaces.bin"
-        val atlas = SurfaceAtlas.read(listOf(File(path), File("app", path)).first { it.isFile }.inputStream())
         val body = Solar.ridge
         val approach = LandingController.approach(body, atlas)
         val sim = FlightSimulation(approach)

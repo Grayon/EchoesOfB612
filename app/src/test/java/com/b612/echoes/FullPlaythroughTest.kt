@@ -663,7 +663,9 @@ class FullPlaythroughTest {
 
     @Test fun grazingSolarSightlineNeedsASeparateRouteCheck() {
         start()
-        awaitState("launch window", 427, { state.time + 1e-7 >= 426.0 })
+        // After 1.5 s of vertical thrust, Ridge clears the solar limb by 8.36 m.
+        val launchTime = 898.7
+        awaitState("launch window", 900, { state.time + 1e-7 >= launchTime })
         repeat(180) { tick(FlightInputState(lift = 1.0)) }
         val target = Solar.ridge
         val ray = (target.at(state.time).center - state.ship.position).unit()
@@ -671,13 +673,13 @@ class FullPlaythroughTest {
         assertTrue("solar limb clearance $gap", gap in 8.0..8.6)
         assertEquals(target, Pilot.candidate(state, gaze(target), manual = true)?.orbit?.body)
         assertFalse(clearCourse(target))
-        assertEquals(427.5, state.time, 1e-7)
+        assertEquals(launchTime + 1.5, state.time, 1e-7)
         lock(target)
         val rejected = tick(FlightInputState(toggleAutopilot = true)).systems
         assertEquals(FlightSubMode.MANUAL, rejected.mode)
         assertTrue(rejected.notice.orEmpty().contains("太阳"))
         assertEquals(0.0, rejected.thrust.length, 0.0)
-        // Coast beyond the former t ≈ 431.98 s collision, with no pilot correction.
+        // The rejected route must leave the current coast safe without pilot correction.
         repeat(600) {
             tick()
             assertTrue(context(), state.ship.position.length >= Solar.sun.radius + 12.0)
