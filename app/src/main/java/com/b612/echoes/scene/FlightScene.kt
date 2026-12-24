@@ -121,6 +121,7 @@ data class HudTelemetry(
     val guideDismissed: Boolean = false,
     val handsPrimary: Boolean = false,
     val thrustOrbFloating: Boolean = false,
+    val activeGestureDemo: GestureDemoMode = GestureDemoMode.SURFACE_TELEPORT,
 ) {
     val canToggleLock get() = phase == GamePhase.COCKPIT_FLIGHT &&
         (lockedName != null || candidateName != null || manualLockAvailable)
@@ -249,6 +250,8 @@ internal class FlightScene(
         input.toggleThrustOrb()
         refreshHud()
     }
+
+    fun setGestureDemo(mode: GestureDemoMode) {}
 
     fun onHandData(data: HandTrackingData) {
         latestRawHands = Hands(data, System.nanoTime())

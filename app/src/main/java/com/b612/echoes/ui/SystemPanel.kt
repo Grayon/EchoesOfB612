@@ -51,6 +51,7 @@ internal class FlightDeck {
     var onToggleGuide: () -> Unit = {}
     var onDismissGuide: () -> Unit = {}
     var onToggleThrustOrb: () -> Unit = {}
+    var onSelectGestureDemo: (com.b612.echoes.scene.GestureDemoMode) -> Unit = {}
     private var panelOwner: Any? = null
     val panelCreated get() = panelOwner != null
 
