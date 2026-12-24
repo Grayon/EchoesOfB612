@@ -22,8 +22,32 @@ class SeatedOriginCalibrator(seatHeightStep: Int = 0) {
 
     private var anchoredEye = Vec.ZERO
     private var recenterPending = true
+    var recenterCountdownSeconds: Double = 0.0
+        private set
 
-    fun requestRecenter() { recenterPending = true }
+    fun requestRecenter() {
+        recenterCountdownSeconds = 0.0
+        recenterPending = true
+    }
+
+    fun scheduleRecenter(delaySeconds: Double = 1.2) {
+        if (!delaySeconds.isFinite() || delaySeconds <= 0.0) {
+            requestRecenter()
+        } else {
+            recenterCountdownSeconds = delaySeconds
+        }
+    }
+
+    fun tickCountdown(dt: Double): Boolean {
+        if (recenterCountdownSeconds <= 0.0) return false
+        val safeDt = if (dt.isFinite() && dt > 0.0) dt else 0.0
+        recenterCountdownSeconds = (recenterCountdownSeconds - safeDt).coerceAtLeast(0.0)
+        if (recenterCountdownSeconds == 0.0) {
+            recenterPending = true
+            return true
+        }
+        return false
+    }
 
     fun recenterNow(position: Vec, rotation: Attitude): SeatedRigPose? {
         requestRecenter()

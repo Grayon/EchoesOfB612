@@ -70,6 +70,7 @@ data class PinchTetherVisual(
 data class ThrustOrbVisual(
     val floating: Boolean = false,
     val grabbed: Boolean = false,
+    val hovered: Boolean = false,
     val deployProgress: Double = 0.0,
     val center: Vec = HandGestureFlight.FLOAT_ORB_POS,
     val knobOffset: Vec = Vec.ZERO,
@@ -163,6 +164,10 @@ class HandGestureFlight {
         orbFloating = !orbFloating
         if (!orbFloating) orbGrabbed = false
     }
+
+    fun beginSpatialOrbDrag() {}
+    fun addSpatialOrbDrag(deltaMeters: Vec) {}
+    fun endSpatialOrbDrag() {}
 
     fun update(
         frame: HandTrackingFrame?,
@@ -438,7 +443,7 @@ class HandGestureFlight {
 
         val CONSOLE_ORB_POS = Vec(0.0, -0.645, -0.68)
         const val CONSOLE_GRAB_RADIUS = 0.16
-        val FLOAT_ORB_POS = Vec(0.27, -0.24, -0.44)
+        val FLOAT_ORB_POS = Vec(0.35, -0.20, -0.52)
         const val FLOAT_GRAB_RADIUS = 0.12
         const val ORB_GRAB_ENGAGE_M = 0.062
         const val ORB_GRAB_RELEASE_M = 0.076

@@ -14,6 +14,7 @@ data class WireframeHandDemoFrame(
     val thumbAbduct: Float,
     val highlightThumb: Boolean = false,
     val throttlePhase: Float = 0f,
+    val liftPhase: Float = 0f,
     val joystickTilt: Vec = Vec.ZERO,
     val orbVisible: Boolean = false,
     val orbGrabbed: Boolean = false,
@@ -26,6 +27,7 @@ data class WireframeHandDemoFrame(
         isLeft == other.isLeft && handOffset == other.handOffset && handRotation == other.handRotation &&
         fingerCurls.contentEquals(other.fingerCurls) && thumbAbduct.toBits() == other.thumbAbduct.toBits() &&
         highlightThumb == other.highlightThumb && throttlePhase.toBits() == other.throttlePhase.toBits() &&
+        liftPhase.toBits() == other.liftPhase.toBits() &&
         joystickTilt == other.joystickTilt && orbVisible == other.orbVisible && orbGrabbed == other.orbGrabbed &&
         orbKnobOffset == other.orbKnobOffset && palmMenuPopup.toBits() == other.palmMenuPopup.toBits() &&
         teleportArcAlpha.toBits() == other.teleportArcAlpha.toBits() && teleportFlash.toBits() == other.teleportFlash.toBits()
@@ -38,6 +40,7 @@ data class WireframeHandDemoFrame(
         hash = 31 * hash + thumbAbduct.hashCode()
         hash = 31 * hash + highlightThumb.hashCode()
         hash = 31 * hash + throttlePhase.hashCode()
+        hash = 31 * hash + liftPhase.hashCode()
         hash = 31 * hash + joystickTilt.hashCode()
         hash = 31 * hash + orbVisible.hashCode()
         hash = 31 * hash + orbGrabbed.hashCode()

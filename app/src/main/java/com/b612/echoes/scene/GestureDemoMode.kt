@@ -17,11 +17,11 @@ enum class GestureGuideTrack(val header: String) {
 
 /** Interactive 3D translucent wireframe hand demonstrations synced with the Gesture Guide Card. */
 enum class GestureDemoMode(val shortLabel: String) {
-    LEFT_THROTTLE("左手横握拳 · 前推加速 / 后拉减速"),
-    RIGHT_THUMBS_UP("右手竖大拇指 · 倾斜摇杆调方向"),
-    RIGHT_FLOATING_ORB("右手抓悬浮六向球 · 全向 6 轴加速"),
-    LEFT_PALM_MENU("左手翻掌面向自己 · 呼出微菜单"),
-    SURFACE_TELEPORT("右手竖拇指瞄准 · 张手松开闪现");
+    LEFT_THROTTLE("左手握拳 · 上提起飞升降 / 前推加速"),
+    RIGHT_THUMBS_UP("右手握拳平移 · 左右转向 / 上下俯仰"),
+    RIGHT_FLOATING_ORB("右侧悬浮六向球 · 视线或伸手抓住 6 轴拖动"),
+    LEFT_PALM_MENU("翻起左手掌心 · 呼出随身菜单"),
+    SURFACE_TELEPORT("左手握拳前后行走 · 右手握拳左右转向");
 
     fun next(): GestureDemoMode = entries[(ordinal + 1) % entries.size]
 

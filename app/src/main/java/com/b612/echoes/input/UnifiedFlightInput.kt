@@ -163,6 +163,11 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
 
     fun toggleRoll() { roll = !roll }
     fun toggleThrustOrb() { handGesture.toggleThrustOrb() }
+    fun beginSpatialOrbDrag() { handGesture.beginSpatialOrbDrag() }
+    fun addSpatialOrbDrag(deltaMeters: Vec) { handGesture.addSpatialOrbDrag(deltaMeters) }
+    fun endSpatialOrbDrag() { handGesture.endSpatialOrbDrag() }
+    fun triggerSnapTurn(sign: Int) {}
+    fun triggerStepForward() {}
     fun triggerInteract() { pending = pending.copy(interact = true) }
     fun triggerBoard() { pending = pending.copy(board = true) }
     fun triggerDisembark() { pending = pending.copy(disembark = true) }
