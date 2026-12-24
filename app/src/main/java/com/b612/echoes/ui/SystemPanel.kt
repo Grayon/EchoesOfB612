@@ -50,6 +50,7 @@ internal class FlightDeck {
     var onCycleSeatHeight: () -> Unit = {}
     var onToggleGuide: () -> Unit = {}
     var onDismissGuide: () -> Unit = {}
+    var onToggleThrustOrb: () -> Unit = {}
     private var panelOwner: Any? = null
     val panelCreated get() = panelOwner != null
 

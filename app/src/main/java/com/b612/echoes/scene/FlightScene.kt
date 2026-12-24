@@ -121,6 +121,7 @@ data class HudTelemetry(
     val guideVisible: Boolean = false,
     val guideDismissed: Boolean = false,
     val handsPrimary: Boolean = false,
+    val thrustOrbFloating: Boolean = false,
 ) {
     val canToggleLock get() = phase == GamePhase.COCKPIT_FLIGHT &&
         (lockedName != null || candidateName != null || manualLockAvailable)
@@ -241,6 +242,9 @@ internal class FlightScene(
     private var running = false
 
     val beamTrigger: Entity? get() = live?.ship?.beamTrigger
+    val orbTrigger: Entity? get() = null
+
+    fun toggleThrustOrb() {}
 
     fun onHandData(data: HandTrackingData) {
         latestRawHands = Hands(data, System.nanoTime())
