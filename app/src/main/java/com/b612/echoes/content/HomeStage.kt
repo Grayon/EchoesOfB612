@@ -16,11 +16,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +42,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -57,17 +58,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.b612.echoes.BuildConfig
 import com.b612.echoes.input.UnifiedFlightInput
-import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.FlightSubMode
+import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.Signals
 import com.b612.echoes.model.StoryPhase
+import com.b612.echoes.physics.Vec
 import com.b612.echoes.platform.LaunchActivity
-import com.b612.echoes.ui.FlightDeck
-import com.b612.echoes.ui.observeHud
-import com.b612.echoes.scene.StartupStage
-import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.b612.echoes.scene.FlightScene
 import com.b612.echoes.scene.HudTelemetry
+import com.b612.echoes.scene.StartupStage
+import com.b612.echoes.ui.Coral
+import com.b612.echoes.ui.Cyan
+import com.b612.echoes.ui.FlightDeck
+import com.b612.echoes.ui.Gold
+import com.b612.echoes.ui.Ink
+import com.b612.echoes.ui.Paper
+import com.b612.echoes.ui.RECENTER_PROMPT
+import com.b612.echoes.ui.observeHud
 import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.hand.HandTrackingData
@@ -77,9 +84,12 @@ import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
+import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -115,6 +125,9 @@ internal fun HomeStage(deck: FlightDeck) {
     DisposableEffect(scene) {
         deck.refreshPanel = scene::refreshPanel
         deck.onRecenter = scene::recenterSeatedOrigin
+        deck.onDelayedRecenter = scene::scheduleSeatedRecenter
+        deck.onAssistTakeoff = scene::assistTakeoff
+        deck.onBrakePulse = scene::brakePulse
         deck.onCycleSeatHeight = scene::cycleSeatHeight
         deck.onToggleGuide = scene::toggleGuide
         deck.onDismissGuide = scene::dismissGuide
@@ -123,6 +136,9 @@ internal fun HomeStage(deck: FlightDeck) {
         onDispose {
             deck.refreshPanel = {}
             deck.onRecenter = {}
+            deck.onDelayedRecenter = {}
+            deck.onAssistTakeoff = {}
+            deck.onBrakePulse = {}
             deck.onCycleSeatHeight = {}
             deck.onToggleGuide = {}
             deck.onDismissGuide = {}
@@ -152,12 +168,11 @@ internal fun HomeStage(deck: FlightDeck) {
     // Leave the beveled edge of the 574 × 46 mm graphite recess exposed.
     val oledWidth = remember(converter) { converter.lengthToDp(0.566f, LengthUnit.Meters) }
     val oledHeight = remember(converter) { converter.lengthToDp(0.042f, LengthUnit.Meters) }
-    // Leave a gap between the boarding chip and the guide's lower-left calibration button.
-    val promptWidth = remember(converter) { converter.lengthToDp(0.45f, LengthUnit.Meters) }
-    val promptHeight = remember(converter) { converter.lengthToDp(0.076f, LengthUnit.Meters) }
+    val promptWidth = remember(converter) { converter.lengthToDp(0.56f, LengthUnit.Meters) }
+    val promptHeight = remember(converter) { converter.lengthToDp(0.098f, LengthUnit.Meters) }
     val palmWidth = remember(converter) { converter.lengthToDp(0.54f, LengthUnit.Meters) }
     val palmHeight = remember(converter) { converter.lengthToDp(0.064f, LengthUnit.Meters) }
-    val guideWidth = remember(converter) { converter.lengthToDp(0.50f, LengthUnit.Meters) }
+    val guideWidth = remember(converter) { converter.lengthToDp(0.48f, LengthUnit.Meters) }
     val guideHeight = remember(converter) { converter.lengthToDp(0.42f, LengthUnit.Meters) }
 
     val labelWidth = remember(converter) { converter.lengthToDp(0.34f, LengthUnit.Meters) }
@@ -237,9 +252,30 @@ internal fun HomeStage(deck: FlightDeck) {
                 val target = tap.targetEntity ?: return@detectSpatialTapGesture
                 when (target) {
                     scene.beamTrigger -> input.triggerBoard()
-                    scene.orbTrigger -> scene.toggleThrustOrb()
+                    scene.orbTrigger -> if (!input.thrustOrbFloating) scene.toggleThrustOrb()
                 }
             }
+        }
+        .pointerInput(scene, converter) {
+            detectSpatialDragGesture(
+                context = context,
+                targetedToEntity = TargetEntity.any { it == scene.orbKnobTrigger },
+                onDragStart = { _, _ -> scene.onOrbSpatialDragStart() },
+                onDragEnd = { _ -> scene.onOrbSpatialDragEnd() },
+                onDragCancel = { _ -> scene.onOrbSpatialDragEnd() },
+                onDrag = { drag ->
+                    val amt = drag.dragAmount
+                    if (amt.isValid() && amt.x.isFinite() && amt.y.isFinite() && amt.z.isFinite()) {
+                        // PICO reports pixels with Y down. The seated rig uses metres with Y up.
+                        with(converter) {
+                            val dx = dpToLength(amt.x.toDp(), LengthUnit.Meters).toDouble()
+                            val dy = -dpToLength(amt.y.toDp(), LengthUnit.Meters).toDouble()
+                            val dz = dpToLength(amt.z.toDp(), LengthUnit.Meters).toDouble()
+                            scene.onOrbSpatialDrag(Vec(dx, dy, dz))
+                        }
+                    }
+                },
+            )
         }
 
     SpatialView(
@@ -261,26 +297,12 @@ internal fun HomeStage(deck: FlightDeck) {
             AttachmentPanel(OLED_PANEL_ID) {
                 Box(Modifier.flightKeys(input)) { OledTelemetryStrip(deck, oledWidth, oledHeight) }
             }
-            // 2. World prompt shown only on foot.
+            // 2. Seat-relative controls stay in view on foot and in the cockpit.
             AttachmentPanel(PROMPT_PANEL_ID) {
-                BoardingPromptChip(deck, promptWidth, Modifier.size(promptWidth, promptHeight).flightKeys(input))
+                ActionDock(deck, promptWidth, promptHeight)
             }
             AttachmentPanel(GUIDE_PANEL_ID) {
-                GestureGuideCard(deck, guideWidth, guideHeight, Modifier.flightKeys(input).pointerInput(scene) {
-                    // Observe without consuming: Compose chips still own their clicks.
-                    var pressed = false
-                    try {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val down = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
-                                if (down != pressed) scene.onGuidePress(down)
-                                pressed = down
-                            }
-                        }
-                    } finally {
-                        if (pressed) scene.onGuidePress(false)
-                    }
-                })
+                GestureGuideCard(deck, guideWidth, guideHeight, Modifier.flightKeys(input))
             }
             AttachmentPanel("closing_line") {
                 val sec = deck.observeHud { it.concertSeconds }
@@ -434,19 +456,20 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
     val hands = t.handsPrimary
     val hasLock = t.lockedName != null && (t.phase == GamePhase.COCKPIT_FLIGHT || t.phase == GamePhase.LANDED_IDLE)
     val mode = when {
+        t.recentering -> RECENTER_PROMPT
         t.notice != null -> t.notice
         t.recentTitle != null -> "${t.recentTitle} · ${t.journal.count}/6"
         t.journal.phase == StoryPhase.FINALE_SYMPHONY -> "星海合鸣"
-        t.mode == FlightSubMode.LANDING_ASSIST -> if (hands) "降落 · 下压悬浮球缓降" else "降落 · Q 下降"
+        t.mode == FlightSubMode.LANDING_ASSIST -> if (hands) "降落 · 左拳下压缓降" else "降落 · Q 下降"
         t.mode.automatic -> t.mode.readout
         t.velocityMatched -> "速度已匹配"
         t.braking -> "匹配速度"
         t.journal.complete && !t.journal.playing -> if (hands) "翻左手掌 · 星海合鸣" else "N · 星海合鸣"
         t.canReceive -> if (hands) "面板 · 共鸣采集" else "H · 共鸣采集"
-        t.landingAvailable -> if (hands) "翻左手掌 · 降落模式" else "L · 降落模式"
-        hasLock && hands -> if (t.canAutopilot) "连竖拇指2次 · 自动巡航" else "锁定 ${t.lockedName}"
+        t.landingAvailable -> if (hands) "点「降落」辅助着陆" else "L · 降落模式"
+        hasLock && hands -> if (t.canAutopilot) "点「巡航」自动驾驶" else "锁定 ${t.lockedName}"
         hasLock -> "LOCK ${t.lockedName}"
-        t.candidateName != null -> if (hands) "快竖拇指锁定 ${t.candidateName}" else "TAB · ${t.candidateName}"
+        t.candidateName != null -> if (hands) "点「锁定」${t.candidateName}" else "TAB · ${t.candidateName}"
         t.phase == GamePhase.COCKPIT_FLIGHT -> if (hands) "自由飞行" else "FLIGHT"
         t.phase == GamePhase.LANDED_IDLE -> if (hands) "停泊就绪" else "READY"
         t.phase == GamePhase.BOARDING_BEAM -> if (hands) "光束登船" else "BOARDING"
@@ -480,8 +503,7 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         }
         if (t.phase == GamePhase.LANDED_IDLE) {
             val takeoff = when {
-                hands -> "左拳前推起飞 · 翻掌下船"
-                t.handsTracked -> "左拳起飞 · 翻掌下船"
+                hands || t.handsTracked -> "左手握拳向上提起飞 · 开舱下船"
                 else -> "E 起飞 · F 下船"
             }
             add(takeoff to cyan)
@@ -492,7 +514,7 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
     // Size type against the physical aperture so the readout stays on one line as digits change.
     val em = when {
         // Reserve a full em per CJK glyph, monospace width for numbers and room for dividers.
-        hands -> fields.fold(0f) { total, (text, _) ->
+        hands || t.recentering || t.handsTracked -> fields.fold(0f) { total, (text, _) ->
             total + 1.5f + text.fold(0f) { size, c -> size + if (c.code < 128) .63f else 1f }
         }.coerceAtLeast(27f)
         t.notice != null || t.mode.automatic -> 34f
@@ -533,40 +555,99 @@ private fun OledTelemetryStrip(deck: FlightDeck, width: Dp, height: Dp) {
 }
 
 internal fun boardingLabel(t: HudTelemetry): String = when {
+    t.recentering -> RECENTER_PROMPT
     t.phase != GamePhase.ON_FOOT_SURFACE -> ""
     t.recentTitle != null -> "${t.recentTitle}  ·  ${t.journal.count}/6"
     t.journal.complete && !t.journal.playing ->
         if (t.handsPrimary) "六段旋律已集齐 · 翻左手掌开启星海合鸣" else "六段旋律已集齐 · N 合鸣"
     t.handsPrimary && t.canBoard -> if (t.shipDirection.isNotEmpty() && t.shipMeters in 1..6)
-        "${t.shipDirection} 飞船 ${t.shipMeters} m · 竖大拇指登船"
-        else "竖大拇指 / 点光束登船 · 翻左手掌开菜单"
-    t.canBoard && t.shipMeters > 6 -> "船底牵引光束 · 轻捏 / F 登船"
-    t.signalId != null && t.signalId !in t.journal.discovered ->
+        "${t.shipDirection} 飞船 ${t.shipMeters} m · 点光束登船"
+        else "点光束登船 · 翻左手掌开菜单"
+    t.canBoard && t.shipMeters > 6 -> "船底牵引光束 · 点击或按 F 登船"
+    t.signalId != null && t.signalMeters != null && t.signalId !in t.journal.discovered ->
         "${t.signalHeading} 信标 ${t.signalMeters} m  ·  ${t.shipDirection} 飞船 ${t.shipMeters} m"
     t.canBoard -> "${t.shipDirection} 飞船 ${t.shipMeters} m  ·  F 登船"
-    t.handsPrimary -> if (t.settings.smoothMovement) "左手横握拳推拉行走 · 右手竖拇指转向"
-        else "竖大拇指瞄准松开闪现 · 翻左手掌开菜单"
+    t.handsPrimary && t.shipDirection.isNotEmpty() -> "${t.shipDirection} 飞船 ${t.shipMeters} m · 点「回船登船」返回"
+    t.handsPrimary -> "左手握拳前后走 · 右手握拳左右转"
     else -> "${t.shipDirection} 飞船 ${t.shipMeters} m  ·  ${if (t.settings.smoothMovement) "平滑移动" else "按住 T 选点"}"
 }
 
+internal data class DockAction(
+    val label: String,
+    val weight: Float = 1f,
+    val tint: Color = Paper,
+    val enabled: Boolean = true,
+    val activate: (FlightDeck) -> Unit,
+)
+
+// Keep instant calibration on the front dock (centered in LANDED_IDLE and in the brief's exact slot in flight).
+private val calibrateSeat = DockAction("校准坐姿", 1.5f, Cyan) { it.onRecenter() }
+
+internal fun dockActions(t: HudTelemetry): List<DockAction> = when (t.phase) {
+    GamePhase.ON_FOOT_SURFACE -> listOf(
+        DockAction("⟲ 左转") { it.input.triggerSnapTurn(-1) },
+        DockAction("▲ 前进", tint = Cyan) { it.input.triggerStepForward() },
+        DockAction("右转 ⟳") { it.input.triggerSnapTurn(1) },
+        DockAction(if (t.canBoard) "✦ 乘光束登船" else "↩ 回船登船", 1.55f, Gold) { it.input.triggerBoard() },
+    )
+    GamePhase.LANDED_IDLE -> listOf(
+        DockAction("▲ 垂直起飞", 1.8f, Gold) { it.onAssistTakeoff() },
+        DockAction(if (t.thrustOrbFloating) "收推力球" else "悬浮六向球", 1.8f) { it.onToggleThrustOrb() },
+        calibrateSeat,
+        DockAction("教学", 1.4f) { it.onToggleGuide() },
+        DockAction("开舱下船", 2.2f) { it.input.triggerDisembark() },
+    )
+    GamePhase.COCKPIT_FLIGHT -> listOf(
+        DockAction(if (t.lockedName != null) "解锁" else "锁定", enabled = t.canToggleLock) { it.input.triggerLock() },
+        if (t.landingAvailable || t.mode == FlightSubMode.LANDING_ASSIST)
+            DockAction(if (t.mode == FlightSubMode.LANDING_ASSIST) "退降落" else "降落", 1.3f, Gold) {
+                it.input.triggerLanding()
+            }
+        else
+            DockAction(if (t.mode.automatic) "停巡航" else "巡航", 1.3f, Gold, t.canToggleAutopilot) {
+                it.input.triggerAutopilot()
+            },
+        DockAction("刹停", tint = Coral) { it.onBrakePulse() },
+        DockAction(if (t.thrustOrbFloating) "收球" else "悬浮球", 1.5f) { it.onToggleThrustOrb() },
+        calibrateSeat,
+        DockAction("面板", 1.3f) { it.input.onPanel() },
+    )
+    GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING -> emptyList()
+}
+
 @Composable
-private fun BoardingPromptChip(deck: FlightDeck, width: Dp, modifier: Modifier) {
+private fun ActionDock(deck: FlightDeck, width: Dp, height: Dp) {
     val label = deck.observeHud(::boardingLabel)
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xEE0B111C))
-            .border(2.dp, Color(0xCCFFC85A), RoundedCornerShape(18.dp))
-            .padding(horizontal = width * .028f),
-        contentAlignment = Alignment.Center,
+    val actions = deck.observeHud(::dockActions)
+    val type = width.value / LocalDensity.current.fontScale
+    val gap = width * .012f
+    val frame = RoundedCornerShape(width * .035f)
+    val button = RoundedCornerShape(width * .022f)
+    Column(
+        Modifier.size(width, height).flightKeys(deck.input).clip(frame)
+            .background(Ink.copy(alpha = .96f)).border(1.dp, Gold.copy(alpha = .72f), frame)
+            .padding(horizontal = gap, vertical = if (label.isEmpty()) height * .16f else gap),
+        verticalArrangement = Arrangement.spacedBy(gap),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = label,
-            color = Color(0xFFFFE5B0),
-            fontSize = (width.value / 22f / LocalDensity.current.fontScale).sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
+        if (label.isNotEmpty()) {
+            Text(label, color = Gold, fontSize = (type * .032f).sp, lineHeight = (type * .041f).sp,
+                fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            for (action in actions) {
+                Box(
+                    Modifier.weight(action.weight).fillMaxHeight().padding(horizontal = gap / 2)
+                        .clip(button).background(action.tint.copy(alpha = if (action.enabled) 1f else .25f))
+                        .spatialHoverEffect(enabled = action.enabled)
+                        .clickable(enabled = action.enabled, role = Role.Button) { action.activate(deck) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(action.label, color = if (action.enabled) Ink else Paper.copy(alpha = .68f),
+                        fontSize = (type * .030f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
     }
 }
 
@@ -611,7 +692,7 @@ private fun PalmMicroMenu(deck: FlightDeck, width: Dp, height: Dp) {
             PalmChip(if (t.thrustOrbFloating) "收推力球" else "悬浮球", type,
                 if (t.thrustOrbFloating) gold else cyan) { deck.onToggleThrustOrb() }
         }
-        PalmChip("校准坐姿", type, Color(0xFFD8E4F0)) { deck.onRecenter() }
+        PalmChip("校准坐姿", type, Color(0xFFD8E4F0)) { deck.onDelayedRecenter() }
         PalmChip("手势", type, gold) { deck.onToggleGuide() }
         PalmChip("面板", type, cyan) { input.onPanel() }
     }

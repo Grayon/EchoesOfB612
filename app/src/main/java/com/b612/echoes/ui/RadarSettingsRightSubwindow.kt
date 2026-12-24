@@ -28,16 +28,19 @@ import kotlin.math.sin
 private val PAGE_TITLES = listOf("声波雷达", "信号画册", "探索设置")
 private val TAB_TITLES = listOf("雷达", "画册", "设置")
 
+private const val SURFACE_CONTROLS = "点正前方按钮（左转 / 前进 / 右转 / 登船），或左手握拳前后走、右手握拳左右转"
+private const val TAKEOFF_CONTROLS = "左手握拳向上提起飞（前推加速 / 后拉减速 / 下压缓降）"
+private const val STEERING_CONTROLS = "右手握拳平移：左右转向 / 上下俯仰"
+private const val ORB_CONTROLS = "右侧悬浮六向球：视线或伸手抓住中心金球向任意 6 轴拖动"
+
 internal const val HAND_GESTURE_QUICK_REFERENCE =
-    "左手横握拳只管前后油门（前推加速 / 后拉减速）；翻左手掌开菜单（张掌前推「停」刹停）。\n" +
-    "右手竖大拇指倾斜调方向（快竖锁定/巡航）；抓起右侧悬浮六向推力球全向 6 轴加速（起飞/降落/侧移）。\n" +
-    "地表探索：竖大拇指瞄准松开闪现，快竖或翻掌登船。"
+    "$TAKEOFF_CONTROLS\n$STEERING_CONTROLS\n$ORB_CONTROLS\n$SURFACE_CONTROLS\n翻左手掌打开菜单。飞行时点「刹停」匹配速度。"
 
 internal fun settingsMovementHint(smoothMovement: Boolean, handsPrimary: Boolean): String = when {
-    handsPrimary && smoothMovement -> "左手横握拳前后推拉行走。右手竖大拇指倾斜转向。"
-    handsPrimary -> "右手竖大拇指瞄准地面，张手松开闪现。点上方的移动按钮切换为平滑行走。"
-    smoothMovement -> "左手横握拳推拉或 WASD 行走，上提跳跃。右手竖大拇指或方向键转向。"
-    else -> "捏住右手或按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。"
+    handsPrimary && smoothMovement -> "平滑行走。$SURFACE_CONTROLS。"
+    handsPrimary -> "选点闪现。$SURFACE_CONTROLS。"
+    smoothMovement -> "用 WASD 行走，方向键转向。J 跳跃，V 切换移动方式。"
+    else -> "按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。"
 }
 
 @Composable
@@ -65,7 +68,7 @@ internal fun RadarSettingsRightSubwindow(deck: FlightDeck) {
             val seatHeightStep = deck.observeHud { it.seatHeightStep }
             val guideVisible = deck.observeHud { it.guideVisible }
             val handsPrimary = deck.observeHud { it.handsPrimary }
-            Command("校准坐姿视角", color = Gold) { deck.onRecenter() }
+            Command("校准坐姿视角", color = Gold) { deck.onDelayedRecenter() }
             Command(SeatedOriginCalibrator.seatHeightLabel(seatHeightStep)) { deck.onCycleSeatHeight() }
             Command(if (guideVisible) "收起手势教程" else "显示手势教程") { deck.onToggleGuide() }
             Text("裸手手势速查", color = Gold, fontSize = 18.sp)
@@ -160,30 +163,30 @@ internal fun HudTelemetry.pilotHint(): String {
     }
     return when (phase) {
         GamePhase.ON_FOOT_SURFACE -> if (handsPrimary)
-            "靠近地标即可收录信号。靠近船底光束后快竖右手大拇指、轻点光束或翻左手掌登船。"
-            else "靠近地标即可收录信号。靠近船底光束后轻捏右手或按 F 登船。"
+            "靠近地标即可收录信号。$SURFACE_CONTROLS。"
+            else "靠近地标即可收录信号。点船底光束或按 F 登船。"
         GamePhase.BOARDING_BEAM -> "牵引光束正在将你送入驾驶位。"
         GamePhase.DISEMBARKING -> "正在开舱，落地后可选择落点。"
         GamePhase.LANDED_IDLE -> receive + if (handsPrimary)
-            "左手横握拳前推（或上推右侧悬浮球）起飞。快竖右手大拇指或翻左手掌下船。"
-            else "左手捏合上提或按 E 起飞。轻捏右手或按 F 下船。"
+            "$TAKEOFF_CONTROLS。也可点「垂直起飞」或「开舱下船」。"
+            else "左手握拳向上提或按 E 起飞，按 F 下船。"
         GamePhase.COCKPIT_FLIGHT -> receive + when {
             mode == FlightSubMode.LANDING_ASSIST ->
-                if (handsPrimary) "右手抓悬浮六向球向下压（或左手横握拳后拉）缓降，松手悬停。翻左手掌退出降落模式。"
+                if (handsPrimary) "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退降落」退出。"
                 else "按住 Q 缓降，松开悬停。按 L 退出降落模式。"
             mode.automatic && mode != FlightSubMode.AUTOPILOT_COMPLETE ->
-                if (handsPrimary) "翻左手掌或系统面板中止自动驾驶。推拉推力或倾斜摇杆即可接管。"
+                if (handsPrimary) "点「停巡航」中止自动驾驶，或握拳移动任一只手接管。"
                 else "按 P 中止自动驾驶。手动施加推力或转向即可接管。"
-            landingAvailable -> if (handsPrimary) "翻左手掌或系统面板开启降落模式，待船身扶正后下压悬浮球缓降。"
+            landingAvailable -> if (handsPrimary) "点「降落」开启降落模式，待船身扶正后左手握拳下压缓降。"
                 else "按 L 开启降落模式，待船身扶正后按住 Q 缓降。"
-            lockedName != null && !canAutopilot -> if (handsPrimary) "仅可手动靠泊。左手张掌向前「停」匹配目标速度。"
-                else "仅可手动靠泊。握拳或按住空格匹配目标速度。"
+            lockedName != null && !canAutopilot -> if (handsPrimary) "仅可手动靠泊。点「刹停」匹配目标速度。"
+                else "仅可手动靠泊。按住空格匹配目标速度。"
             canReceive -> "慢慢靠近地表，等待降落模式可用。"
-            lockedName == null -> if (handsPrimary) "让星球进入机头前方，快竖右手大拇指或打开面板锁定。"
-                else "让星球进入机头前方，轻捏右手或按 Tab 锁定。"
+            lockedName == null -> if (handsPrimary) "$STEERING_CONTROLS。对准星球后点「锁定」。"
+                else "让星球进入机头前方，按 Tab 锁定。"
             mode == FlightSubMode.AUTOPILOT_COMPLETE -> "自动驾驶完成，手动靠近地表后开启降落模式。"
-            handsPrimary -> "注视目标，右手连续快竖大拇指两次或打开面板开始自动驾驶。"
-            else -> "注视目标，右手连捏两次或按 P 开始自动驾驶。"
+            handsPrimary -> "点「巡航」开始自动驾驶。"
+            else -> "按 P 开始自动驾驶。"
         }
     }
 }

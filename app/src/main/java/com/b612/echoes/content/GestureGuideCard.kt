@@ -77,43 +77,43 @@ internal data class GestureGuideStageSpec(
     val gestures: List<GestureGuideItem>,
 )
 
-/** Tutorial 1: shown strictly on foot before boarding (never spoils cockpit flight pages). */
+/** Keep the two-line instructions short enough to leave a separate target for the demo. */
 internal val surfaceGuideStages = listOf(
     GestureGuideStageSpec("地表探索", "陆地移动与登船", listOf(
-        GestureGuideItem("右手竖大拇指瞄准地面 → 张手松开",
-            "选点闪现移动（设置可切左手握拳平滑行走）", GestureDemoMode.SURFACE_TELEPORT),
-        GestureGuideItem("右手快竖大拇指（或轻点船底金色光束）",
-            "直接乘光束登船，入座后开启驾驶教学", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("点正前方按钮（左转 / 前进 / 右转 / 登船）",
+            "或左手握拳前后走、右手握拳左右转", GestureDemoMode.SURFACE_TELEPORT),
+        GestureGuideItem("右手握拳左右移动，转向飞船",
+            "点「乘光束登船」，离船较远时点「回船登船」", GestureDemoMode.RIGHT_THUMBS_UP),
         GestureGuideItem("翻起左手掌心面向自己",
-            "呼出掌心微菜单 / 打开系统面板", GestureDemoMode.LEFT_PALM_MENU),
+            "呼出掌心微菜单，打开系统面板", GestureDemoMode.LEFT_PALM_MENU),
     )),
 )
 
 /** Tutorial 2: shown automatically only after boarding into the cockpit. */
 internal val flightGuideStages = listOf(
-    GestureGuideStageSpec("1 飞行", "左手油门 · 右手摇杆与悬浮六向球", listOf(
-        GestureGuideItem("左手握拳横放 · 前推加速 / 后拉减速",
-            "纯前后单轴油门，停泊前推即可起飞，张手惯性滑行", GestureDemoMode.LEFT_THROTTLE),
-        GestureGuideItem("右手握拳竖大拇指 · 倾斜角度",
-            "虚拟摇杆控制上下俯仰与左右转向", GestureDemoMode.RIGHT_THUMBS_UP),
-        GestureGuideItem("抓起中控六向球悬浮在右侧空间",
-            "右手抓中间小球往哪拖就往哪 6 轴加速，松手回中", GestureDemoMode.RIGHT_FLOATING_ORB),
+    GestureGuideStageSpec("1 飞行", "垂直起飞与方向控制", listOf(
+        GestureGuideItem("左手握拳向上提起飞",
+            "前推加速 / 后拉减速 / 下压缓降", GestureDemoMode.LEFT_THROTTLE),
+        GestureGuideItem("右手握拳平移：左右转向 / 上下俯仰",
+            "张开右手停止操控，再次握拳设定新原点", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("右侧悬浮六向球：视线或伸手抓住中心金球",
+            "向任意 6 轴拖动，松手回中", GestureDemoMode.RIGHT_FLOATING_ORB),
     )),
     GestureGuideStageSpec("2 巡航", "锁定星球与自动巡航", listOf(
-        GestureGuideItem("望向星球 · 右手快竖大拇指 1 次 / 连竖 2 次",
-            "1 次锁定目标，2 次启动自动巡航", GestureDemoMode.RIGHT_THUMBS_UP),
-        GestureGuideItem("左手握拳横放前推 / 后拉",
-            "随时微调航速；左手张掌前推「停」瞬间刹停", GestureDemoMode.LEFT_THROTTLE),
+        GestureGuideItem("右手握拳平移，让星球进入正前方",
+            "点「锁定」选中目标，再点「巡航」自动驾驶", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("左手握拳前推 / 后拉",
+            "接管航速，点「刹停」匹配目标速度", GestureDemoMode.LEFT_THROTTLE),
         GestureGuideItem("翻起左手掌心面向自己",
-            "一键锁定 / 巡航 / 浮出推力球 / 校准坐姿", GestureDemoMode.LEFT_PALM_MENU),
+            "打开菜单，切换悬浮球或校准坐姿", GestureDemoMode.LEFT_PALM_MENU),
     )),
     GestureGuideStageSpec("3 降落", "舒适降落与下船探索", listOf(
         GestureGuideItem("翻左手掌点「降落模式」",
             "飞船自动水平对准地面", GestureDemoMode.LEFT_PALM_MENU),
-        GestureGuideItem("右手抓悬浮六向球向下压（或左手横拳后拉）",
-            "透过脚下圆窗缓降着陆", GestureDemoMode.RIGHT_FLOATING_ORB),
-        GestureGuideItem("停稳后右手快竖大拇指 / 翻掌点下船",
-            "开舱探索，靠近地标自动收录旋律", GestureDemoMode.SURFACE_TELEPORT),
+        GestureGuideItem("抓住中心金球向下拖动，或左手握拳下压",
+            "透过脚下圆窗观察地面，缓降着陆", GestureDemoMode.RIGHT_FLOATING_ORB),
+        GestureGuideItem("停稳后点「开舱下船」",
+            "左手握拳前后走，靠近地标自动收录旋律", GestureDemoMode.SURFACE_TELEPORT),
     )),
 )
 
@@ -201,9 +201,9 @@ internal fun GestureGuideCard(deck: FlightDeck, width: Dp, height: Dp, modifier:
             }
         }
         Row(Modifier.fillMaxWidth().height(height * .102f), Arrangement.spacedBy(gap)) {
+            GuideChip("系统面板", type, Modifier.weight(1.2f)) { deck.input.onPanel() }
             GuideChip("校准坐姿", type, Modifier.weight(1f)) { deck.onRecenter() }
-            GuideChip("系统面板", type, Modifier.weight(1f)) { deck.input.onPanel() }
-            GuideChip("我知道了 · 收起", type, Modifier.weight(1.55f), highlighted = true) { deck.onDismissGuide() }
+            GuideChip("我知道了 · 收起", type, Modifier.weight(1.2f), highlighted = true) { deck.onDismissGuide() }
         }
     }
 }
@@ -218,9 +218,6 @@ private fun GuideGestureRow(
         modifier.fillMaxWidth().clip(shape)
             .background(accent.copy(alpha = if (active) .12f else .05f))
             .border(if (active) 2.dp else 1.dp, if (active) Cyan else Gold.copy(alpha = .28f), shape)
-            .semantics { selected = active }
-            .spatialHoverEffect()
-            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = width * .018f),
         horizontalArrangement = Arrangement.spacedBy(width * .012f),
         verticalAlignment = Alignment.CenterVertically,
@@ -232,8 +229,11 @@ private fun GuideGestureRow(
                 lineHeight = (type * .040f).sp, maxLines = 1)
         }
         Box(
-            Modifier.size(width * .15f, width * .054f)
-                .background(if (active) Cyan else Gold.copy(alpha = .12f), RoundedCornerShape(50)),
+            Modifier.size(width * .15f, width * .066f).clip(RoundedCornerShape(50))
+                .background(if (active) Cyan else Gold.copy(alpha = .12f))
+                .semantics { selected = active }
+                .spatialHoverEffect()
+                .clickable(role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Text(if (active) "▶ 演示中" else "点此演示", color = if (active) WarmInk else Gold,

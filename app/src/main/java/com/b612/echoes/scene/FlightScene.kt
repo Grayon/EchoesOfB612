@@ -124,6 +124,7 @@ data class HudTelemetry(
     val handsPrimary: Boolean = false,
     val thrustOrbFloating: Boolean = false,
     val activeGestureDemo: GestureDemoMode = GestureDemoMode.SURFACE_TELEPORT,
+    val recentering: Boolean = false,
 ) {
     val canToggleLock get() = phase == GamePhase.COCKPIT_FLIGHT &&
         (lockedName != null || candidateName != null || manualLockAvailable)
@@ -198,7 +199,6 @@ internal class FlightScene(
     private var guideVisible = false
     private var surfaceGuideDismissed = false
     private var flightGuideDismissed = false
-    private var guidePressed = false
     private var activeGestureDemo = GestureDemoMode.SURFACE_TELEPORT
     private var manualGestureDemo = false
     private var lastGuideTrack: GestureGuideTrack? = null
@@ -251,6 +251,16 @@ internal class FlightScene(
 
     val beamTrigger: Entity? get() = live?.ship?.beamTrigger
     val orbTrigger: Entity? get() = live?.ship?.orbTrigger
+    val orbKnobTrigger: Entity? get() = live?.ship?.orbKnobTrigger
+
+    fun onOrbSpatialDragStart() = input.beginSpatialOrbDrag()
+
+    fun onOrbSpatialDrag(worldDelta: Vec) {
+        // A displacement needs only the inverse seat rotation, never the origin translation.
+        input.addSpatialOrbDrag(calibration.currentPose?.worldRotation?.inverse()?.rotate(worldDelta) ?: worldDelta)
+    }
+
+    fun onOrbSpatialDragEnd() = input.endSpatialOrbDrag()
 
     fun toggleThrustOrb() {
         val phase = simulation.state.phase
@@ -277,7 +287,27 @@ internal class FlightScene(
         }
     }
 
-    fun recenterSeatedOrigin() { calibration.requestRecenter() }
+    fun recenterSeatedOrigin() {
+        calibration.requestRecenter()
+        refreshHud()
+    }
+
+    fun scheduleSeatedRecenter() {
+        calibration.scheduleRecenter(1.2)
+        refreshHud()
+    }
+
+    fun assistTakeoff() {
+        if (simulation.state.phase == GamePhase.LANDED_IDLE) {
+            input.actuate(FlightInputState(lift = 1.0), 2.8)
+        }
+    }
+
+    fun brakePulse() {
+        if (simulation.state.phase == GamePhase.COCKPIT_FLIGHT) {
+            input.actuate(FlightInputState(brake = true), 2.5)
+        }
+    }
 
     fun cycleSeatHeight() {
         val session = live ?: return
@@ -306,7 +336,6 @@ internal class FlightScene(
     fun dismissGuide() {
         if (live == null) return
         guideVisible = false
-        guidePressed = false
         if (!simulation.state.demo) {
             val track = GestureGuideTrack.forPhase(simulation.state.phase)
             val changed = when (track) {
@@ -318,12 +347,6 @@ internal class FlightScene(
         refreshHud()
     }
 
-    // A tap on a tutorial control must not also board, disembark or lock a planet.
-    fun onGuidePress(pressed: Boolean) {
-        guidePressed = pressed
-        releaseHandAnchors = true
-    }
-
     private fun saveProgress() {
         progressStore.save(
             simulation.state, calibration.seatHeightStep, surfaceGuideDismissed, flightGuideDismissed,
@@ -332,7 +355,6 @@ internal class FlightScene(
 
     fun pause() {
         running = false
-        guidePressed = false
         latestRawHands = null
         latestRawHmd = null
         input.reset()
@@ -347,10 +369,7 @@ internal class FlightScene(
     }
 
     /** Sync both sides of a window transition even when the simulation is paused. */
-    fun refreshPanel() {
-        if (input.panelVisible) guidePressed = false
-        refreshHud()
-    }
+    fun refreshPanel() = refreshHud()
 
     private fun refreshHud() {
         val ship = live?.ship ?: return
@@ -571,13 +590,14 @@ internal class FlightScene(
             if (!frameTime.isFinite() || frameTime <= 0.0) return@subscribe
             val dt = frameTime.coerceAtMost(.1)
             val prev = simulation.state
+            calibration.tickCountdown(dt)
             // Provider callbacks run off-main. Read each published sample once for this whole frame.
             val head = latestRawHmd?.hmdPose
             val recalibrated = head != null &&
                 calibration.onHmdSample(head.position.vec(), head.rotation.attitude()) != null
             session.rig.sync(force = recalibrated, head = head)
             // Release anchors captured in the previous coordinate system before sampling again.
-            val blocked = input.panelVisible || guidePressed || releaseHandAnchors || recalibrated
+            val blocked = input.panelVisible || releaseHandAnchors || recalibrated
             releaseHandAnchors = false
             val hands = if (blocked) null else latestRawHands?.takeIf {
                 (it.data.left != null || it.data.right != null) &&
@@ -607,7 +627,6 @@ internal class FlightScene(
             if (state.time < prev.time) demoStartedAt = state.time
             if (prev.demo != state.demo || (state.demo && control.visit != null)) {
                 guideVisible = false
-                guidePressed = false
                 if (!state.demo) {
                     calibration.setHeightStep(explorationHeightStep)
                     session.rig.sync(force = true)
@@ -620,7 +639,6 @@ internal class FlightScene(
                 if (enteredCockpit) {
                     // Show the dedicated Flight Tutorial only after boarding into the cockpit.
                     guideVisible = !flightGuideDismissed
-                    guidePressed = false
                     manualGestureDemo = false
                     lastGuideTrack = null
                     lastGuidePage = -1
@@ -628,7 +646,6 @@ internal class FlightScene(
                     demoStartedAt = state.time
                 } else if (enteredSurface) {
                     guideVisible = !surfaceGuideDismissed
-                    guidePressed = false
                     manualGestureDemo = false
                     lastGuideTrack = null
                     lastGuidePage = -1
@@ -666,6 +683,7 @@ internal class FlightScene(
                 state.systems.braking, state.systems.velocityMatched)
 
             val changed = prev.demo != state.demo || state.time < prev.time ||
+                (calibration.recenterCountdownSeconds > 0.0) != lastTelemetry.recentering ||
                 handOut.thrustOrb.floating != lastTelemetry.thrustOrbFloating ||
                 prev.phase != state.phase || prev.systems.mode != state.systems.mode ||
                 prev.systems.lockedBodyId != state.systems.lockedBodyId || prev.settings != state.settings ||
@@ -753,9 +771,8 @@ internal class FlightScene(
         } else surfaceGuideDismissed
         // Keep the user's choice for the Settings toggle, never layer text behind the window or hatch glide.
         ship.setStageHints(
-            showPrompt = walking && !panel,
+            showPrompt = !panel && !transitioning,
             showGuide = guideVisible && !panel && !transitioning,
-            guideTrack = currentTrack,
         )
         val flying = state.phase == GamePhase.COCKPIT_FLIGHT
         val candidate = if (lock == null) state.pilotCandidate(panel) else null
@@ -767,6 +784,7 @@ internal class FlightScene(
         } else null
         var next = HudTelemetry(
             seatHeightStep = calibration.seatHeightStep,
+            recentering = calibration.recenterCountdownSeconds > 0.0,
             guideVisible = guideVisible && !transitioning,
             guideDismissed = currentDismissed,
             activeGestureDemo = activeGestureDemo,
@@ -894,6 +912,7 @@ internal class FlightScene(
         return HandPoseSample(
             pinchPoint = (thumbTip + indexTip) * 0.5,
             pinchDistance = (thumbTip - indexTip).length,
+            sdkPinchValue = aim?.takeIf { it.isReady }?.aimValue?.toDouble(),
             palmPosition = palm,
             palmNormal = palmNormal,
             knuckleAxis = knuckleAxis,

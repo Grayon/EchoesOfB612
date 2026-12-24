@@ -61,7 +61,7 @@ internal fun AvionicsLeftSubwindow(deck: FlightDeck) {
         }
         Command(if (t.headlightsOn) "关闭大灯" else "开启大灯", action = input::triggerToggleHeadlights)
         Command(if (t.mixedReality) "返回深空" else "开启 MR 透视", action = input::toggleMR)
-        Command("校准坐姿视角") { deck.onRecenter() }
+        Command("校准坐姿视角") { deck.onDelayedRecenter() }
         Command("回到母星泊位") { input.triggerReturnToPad(); input.onPanel() }
     }
 }

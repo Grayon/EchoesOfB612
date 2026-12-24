@@ -47,6 +47,9 @@ internal class FlightDeck {
         private set
     var refreshPanel: () -> Unit = {}
     var onRecenter: () -> Unit = {}
+    var onDelayedRecenter: () -> Unit = {}
+    var onAssistTakeoff: () -> Unit = {}
+    var onBrakePulse: () -> Unit = {}
     var onCycleSeatHeight: () -> Unit = {}
     var onToggleGuide: () -> Unit = {}
     var onDismissGuide: () -> Unit = {}
@@ -219,7 +222,10 @@ private data class ConsoleDisplay(
     val canStartFinale: Boolean, val canReceive: Boolean, val surfaceName: String?, val brakeMeters: Int?,
 )
 
-private fun HudTelemetry.consoleTitle(): String {
+internal const val RECENTER_PROMPT = "请平视正前方 · 即将校准"
+
+internal fun HudTelemetry.consoleTitle(): String {
+    if (recentering) return RECENTER_PROMPT
     val status = when (phase) {
         GamePhase.ON_FOOT_SURFACE -> "地表探索"
         GamePhase.LANDED_IDLE -> "停泊就绪"

@@ -90,8 +90,11 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
 
     lateinit var orbTrigger: Entity
         private set
+    lateinit var orbKnobTrigger: Entity
+        private set
     private lateinit var cross: Entity
     private lateinit var crossHub: Entity
+    private lateinit var orbHoverRing: Entity
     private lateinit var orbCage: Entity
     private lateinit var orbBeam: Entity
     private var lastOrb: ThrustOrbVisual? = null
@@ -106,13 +109,9 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     private var palmPanel: Entity? = null
     private var guidePanel: Entity? = null
     private var showGestureDemo = false
-    private var lastGuideTrack: GestureGuideTrack? = null
-    private var wireframeHandStage: Entity? = null
+    private val wireframeHandStage = seatRoot.node("WireframeHandDemo").apply { enabled = false }
     private val wireframeHandDemo by lazy(LazyThreadSafetyMode.NONE) {
-        val stage = seatRoot.node("WireframeHandDemo", Vec(0.52, 0.25, -1.20))
-        stage.pose.quaternion = Attitude.axisAngle(Vec.UP, -0.34).quat()
-        wireframeHandStage = stage
-        WireframeHandDemo(stage)
+        WireframeHandDemo(wireframeHandStage)
     }
 
     /** Transfer Harbor directly to the planet, without a suspend point while it is detached. */
@@ -180,8 +179,6 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
 
         promptPanel?.let {
             seatRoot.attachPanel(it, cleanup)
-            it.pose.position = Vec(0.0, -0.22, -1.16).vector()
-            it.pose.quaternion = Attitude.axisAngle(Vec.RIGHT, -0.18).quat()
             it.enabled = false
         }
         palmPanel?.let {
@@ -190,38 +187,35 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         }
         guidePanel?.let {
             seatRoot.attachPanel(it, cleanup)
-            it.pose.position = Vec(0.52, -0.07, -1.24).vector()
-            it.pose.quaternion = Attitude.axisAngle(Vec.UP, -0.34).quat()
             it.enabled = false
+        }
+        placeStageHints(showGuide = false)
+    }
+
+    // Both tutorials share the seat's forward axis. Only the action dock moves to clear the card.
+    private fun placeStageHints(showGuide: Boolean) {
+        guidePanel?.pose?.apply {
+            position = Vec(0.0, -0.09, -1.18).vector()
+            quaternion = Attitude.axisAngle(Vec.RIGHT, -0.10).quat()
+        }
+        wireframeHandStage.pose.apply {
+            position = Vec(0.0, 0.22, -1.14).vector()
+            quaternion = Quat.identity()
+        }
+        promptPanel?.pose?.apply {
+            position = Vec(0.0, if (showGuide) -0.37 else -0.28, -1.08).vector()
+            quaternion = Attitude.axisAngle(Vec.RIGHT, if (showGuide) -0.22 else -0.18).quat()
         }
     }
 
-    fun setStageHints(
-        showPrompt: Boolean,
-        showGuide: Boolean,
-        guideTrack: GestureGuideTrack = GestureGuideTrack.SURFACE,
-    ) {
-        promptPanel?.let { if (it.selfEnabled != showPrompt) it.enabled = showPrompt }
-        guidePanel?.let { if (it.selfEnabled != showGuide) it.enabled = showGuide }
+    fun setStageHints(showPrompt: Boolean, showGuide: Boolean) {
         if (showGestureDemo != showGuide) {
+            placeStageHints(showGuide)
             showGestureDemo = showGuide
             wireframeHandDemo.setVisible(showGuide)
         }
-        if (showGuide && guideTrack != lastGuideTrack) {
-            // Surface guide sits to the right beside the ship; cockpit flight guide moves left so
-            // the right-hand space stays completely open for the floating 3D 6-axis thrust orb.
-            val flight = guideTrack == GestureGuideTrack.FLIGHT
-            val yaw = Attitude.axisAngle(Vec.UP, if (flight) 0.32 else -0.34).quat()
-            guidePanel?.let {
-                it.pose.position = (if (flight) Vec(-0.50, -0.06, -1.20) else Vec(0.52, -0.07, -1.24)).vector()
-                it.pose.quaternion = yaw
-            }
-            wireframeHandStage?.let {
-                it.pose.position = (if (flight) Vec(-0.50, 0.25, -1.16) else Vec(0.52, 0.25, -1.20)).vector()
-                it.pose.quaternion = yaw
-            }
-            lastGuideTrack = guideTrack
-        }
+        promptPanel?.let { if (it.selfEnabled != showPrompt) it.enabled = showPrompt }
+        guidePanel?.let { if (it.selfEnabled != showGuide) it.enabled = showGuide }
     }
 
     fun drawGestureDemo(activeGestureDemo: GestureDemoMode, demoElapsedSeconds: Double) {
@@ -357,15 +351,21 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     }
 
     private fun setupThrustOrb() {
-        // The tap collider follows the instrument without inheriting its magnification.
+        // Separate tap and drag targets in ship space so neither inherits the cross scale.
         val dock = HandGestureFlight.CONSOLE_ORB_POS
         orbTrigger = shipNode.node("OrbTrigger", dock).apply { enabled = false }
         attachInteractable(orbTrigger, 0.11f)
+        orbKnobTrigger = shipNode.node("OrbKnobTrigger", dock).apply { enabled = false }
+        attachInteractable(orbKnobTrigger, 0.12f)
         cross = shipNode.node("ThrustCross", dock)
         cross.pose.quaternion = DOCK_ROTATION.quat()
         crossHub = cross.model("CrossHub", MeshResource.createSphere(0.013f), AMBER)
         crossHub.fxModel("OrbHalo", MeshResource.createSphere(0.016f), AMBER,
             intensity = 0.22f, doubleSided = false)
+        orbHoverRing = crossHub.fxModel(
+            "OrbHoverRing", Facets().apply { arc(Vec.ZERO, 0.021, 0.0022, 0.001) }.mesh("OrbHoverRing"),
+            ICE, intensity = 1.6f, doubleSided = false,
+        ).apply { enabled = false }
         orbBeam = cross.fxModel("OrbBeam", MeshResource.createCylinder(1f, 0.0016f), AMBER,
             intensity = 0.9f, doubleSided = false).apply { enabled = false }
         orbCage = cross.node("OrbCage").apply { enabled = false }
@@ -403,21 +403,26 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     }
 
     private fun drawThrustOrb(orb: ThrustOrbVisual, inCockpit: Boolean) {
-        if (orbTrigger.selfEnabled != inCockpit) orbTrigger.enabled = inCockpit
+        val canSummon = inCockpit && !orb.floating
+        val canDrag = inCockpit && orb.floating && orb.deployProgress > 0.5
+        if (orbTrigger.selfEnabled != canSummon) orbTrigger.enabled = canSummon
+        if (orbKnobTrigger.selfEnabled != canDrag) orbKnobTrigger.enabled = canDrag
         val previous = lastOrb
         if (orb == previous) return
         lastOrb = orb
         val p = orb.deployProgress
         val t = p * p * (3.0 - 2.0 * p)
         val crossScale = 1.0 + 0.75 * t
+        val crossPos = HandGestureFlight.CONSOLE_ORB_POS * (1.0 - t) + orb.center * t
+        orbKnobTrigger.pose.position = (crossPos + orb.knobOffset).vector()
+        val highlight = orb.hovered || orb.grabbed
+        if (orbHoverRing.selfEnabled != highlight) orbHoverRing.enabled = highlight
         if (previous == null || previous.deployProgress != p || previous.center != orb.center) {
-            val crossPos = HandGestureFlight.CONSOLE_ORB_POS * (1.0 - t) + orb.center * t
             cross.pose.apply {
                 position = crossPos.vector()
                 quaternion = Quat.slerp(DOCK_ROTATION.quat(), Quat.identity(), t.toFloat())
                 scaleVector = Vector3(crossScale.toFloat())
             }
-            orbTrigger.pose.position = crossPos.vector()
             if (orbCage.selfEnabled != (p > 0.05)) orbCage.enabled = p > 0.05
         }
         if (previous?.grabbed != orb.grabbed) {

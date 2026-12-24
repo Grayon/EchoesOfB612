@@ -1,6 +1,7 @@
 package com.b612.echoes
 
 import com.b612.echoes.content.boardingLabel
+import com.b612.echoes.content.dockActions
 import com.b612.echoes.content.flightGuideStages
 import com.b612.echoes.content.gestureGuidePage
 import com.b612.echoes.content.gestureGuideTrack
@@ -26,6 +27,7 @@ import com.b612.echoes.scene.pilotCandidate
 import com.b612.echoes.scene.previewName
 import com.b612.echoes.ui.FlightDeck
 import com.b612.echoes.ui.HAND_GESTURE_QUICK_REFERENCE
+import com.b612.echoes.ui.consoleTitle
 import com.b612.echoes.ui.pilotHint
 import com.b612.echoes.ui.settingsMovementHint
 import kotlinx.coroutines.CancellationException
@@ -198,13 +200,12 @@ class PilotGuidanceTest {
     // Exclude body names and measured units before checking every isolated shortcut letter.
     private val hudNotation = Regex("""B-61[23]|(?<=\d) ?m(?:/s)?(?![a-zA-Z])""")
     private val shortcut = Regex("""(?i)(?<![a-z])(?:tab|wasd|enter|space|[a-z])(?![a-z])|空格|方向键""")
-    private val verticalThrottle = Regex("""上提下压|左(?:手)?(?:横握|握|横)?拳[^右。；]*(?:上提|下压)""")
     private val completeJournal = Journal(Signals.primary.map { it.id }.toSet())
 
     private fun assertHandText(label: String) {
         assertFalse("Keyboard shortcut in «$label»", shortcut.containsMatchIn(label.replace(hudNotation, " ")))
         assertFalse("Pinch instruction in «$label»", '捏' in label)
-        assertFalse("Vertical left-hand throttle in «$label»", verticalThrottle.containsMatchIn(label))
+        assertFalse("Thumb gesture in «$label»", '拇' in label)
     }
 
     private fun assertHandHud(t: HudTelemetry) {
@@ -219,7 +220,7 @@ class PilotGuidanceTest {
             "地表探索" to "陆地移动与登船",
         ), surfaceGuideStages.map { it.pill to it.title })
         assertEquals(listOf(
-            "1 飞行" to "左手油门 · 右手摇杆与悬浮六向球",
+            "1 飞行" to "垂直起飞与方向控制",
             "2 巡航" to "锁定星球与自动巡航",
             "3 降落" to "舒适降落与下船探索",
         ), flightGuideStages.map { it.pill to it.title })
@@ -269,7 +270,7 @@ class PilotGuidanceTest {
         assertFalse(GestureDemoMode.RIGHT_FLOATING_ORB in GestureDemoMode.modesFor(GestureGuideTrack.SURFACE))
     }
 
-    @Test fun handGuideSeparatesSurfaceAndFlightTracksAndTeachesForwardBackThrottle() {
+    @Test fun handGuideSeparatesSurfaceAndFlightTracksAndTeachesVerticalTakeoff() {
         val pier = HudTelemetry(handsPrimary = true, surfaceName = Solar.home.displayName)
         val seated = pier.copy(phase = GamePhase.LANDED_IDLE, canReceive = true)
         val flying = flight.copy(handsPrimary = true)
@@ -285,37 +286,37 @@ class PilotGuidanceTest {
         ), sequence.map(::gestureGuideTrack))
         assertEquals(listOf(0, 0, 0, 1, 2), sequence.map(::gestureGuidePage))
 
-        val throttle = flightGuideStages[gestureGuidePage(seated)].gestures.first()
-        assertEquals("左手握拳横放 · 前推加速 / 后拉减速", throttle.gesture)
-        assertEquals("纯前后单轴油门，停泊前推即可起飞，张手惯性滑行", throttle.result)
-        val trim = flightGuideStages[gestureGuidePage(cruising)].gestures[1]
-        assertEquals("左手握拳横放前推 / 后拉", trim.gesture)
-        assertEquals("随时微调航速；左手张掌前推「停」瞬间刹停", trim.result)
-        val descent = flightGuideStages[gestureGuidePage(landing)].gestures[1]
-        assertEquals("右手抓悬浮六向球向下压（或左手横拳后拉）", descent.gesture)
+        val walk = surfaceGuideStages.single().gestures.first()
+        assertEquals(surfaceControls, "${walk.gesture}，${walk.result}")
+        val (lift, steer, orb) = flightGuideStages[gestureGuidePage(seated)].gestures
+        assertEquals(takeoffControls, "${lift.gesture}（${lift.result}）")
+        assertEquals(steeringControls, steer.gesture)
+        assertTrue((orb.gesture + orb.result).startsWith(orbControls))
+        assertTrue("左手握拳下压" in flightGuideStages[gestureGuidePage(landing)].gestures[1].gesture)
     }
+
+    private val takeoffControls = "左手握拳向上提起飞（前推加速 / 后拉减速 / 下压缓降）"
+    private val steeringControls = "右手握拳平移：左右转向 / 上下俯仰"
+    private val orbControls = "右侧悬浮六向球：视线或伸手抓住中心金球向任意 6 轴拖动"
+    private val surfaceControls = "点正前方按钮（左转 / 前进 / 右转 / 登船），或左手握拳前后走、右手握拳左右转"
 
     @Test fun handSettingsCoverBothMovementModesAndTheThrustOrb() {
         val reference = HAND_GESTURE_QUICK_REFERENCE.lines()
         reference.forEach(::assertHandText)
-        assertEquals(listOf(
-            "左手横握拳只管前后油门（前推加速 / 后拉减速）；翻左手掌开菜单（张掌前推「停」刹停）。",
-            "右手竖大拇指倾斜调方向（快竖锁定/巡航）；抓起右侧悬浮六向推力球全向 6 轴加速（起飞/降落/侧移）。",
-            "地表探索：竖大拇指瞄准松开闪现，快竖或翻掌登船。",
-        ), reference)
-        val walk = settingsMovementHint(smoothMovement = true, handsPrimary = true)
-        val blink = settingsMovementHint(smoothMovement = false, handsPrimary = true)
-        assertHandText(walk)
-        assertHandText(blink)
-        assertEquals("左手横握拳前后推拉行走。右手竖大拇指倾斜转向。", walk)
-        assertEquals("右手竖大拇指瞄准地面，张手松开闪现。点上方的移动按钮切换为平滑行走。", blink)
+        assertTrue(reference.containsAll(listOf(takeoffControls, steeringControls, orbControls, surfaceControls)))
+        for (smooth in listOf(false, true)) {
+            val hint = settingsMovementHint(smoothMovement = smooth, handsPrimary = true)
+            assertHandText(hint)
+            assertTrue(surfaceControls in hint)
+            assertTrue((if (smooth) "平滑行走" else "选点闪现") in hint)
+        }
     }
 
     @Test fun handBoardingPromptsCoverMovementBeamSignalsAndFinale() {
         val pier = HudTelemetry(handsPrimary = true, shipDirection = "↗", shipMeters = 6)
         val beacon = pier.copy(signalId = Solar.rose.id, signalHeading = "↑", signalMeters = 12)
-        val board = "竖大拇指 / 点光束登船 · 翻左手掌开菜单"
-        val blink = "竖大拇指瞄准松开闪现 · 翻左手掌开菜单"
+        val board = "点光束登船 · 翻左手掌开菜单"
+        val compass = "↗ 飞船 6 m · 点「回船登船」返回"
         val cases = listOf(
             pier.copy(phase = GamePhase.BOARDING_BEAM) to "",
             pier.copy(recentTitle = "玫瑰星露") to "玫瑰星露  ·  0/6",
@@ -324,12 +325,13 @@ class PilotGuidanceTest {
             pier.copy(canBoard = true, shipDirection = "") to board,
             pier.copy(canBoard = true, shipMeters = 0) to board,
             pier.copy(canBoard = true, shipMeters = 7) to board,
-            pier.copy(canBoard = true, shipMeters = 1) to "↗ 飞船 1 m · 竖大拇指登船",
-            beacon.copy(canBoard = true) to "↗ 飞船 6 m · 竖大拇指登船",
+            pier.copy(canBoard = true, shipMeters = 1) to "↗ 飞船 1 m · 点光束登船",
+            beacon.copy(canBoard = true) to "↗ 飞船 6 m · 点光束登船",
             beacon to "↑ 信标 12 m  ·  ↗ 飞船 6 m",
-            pier.copy(settings = ExplorationSettings(smoothMovement = true)) to "左手横握拳推拉行走 · 右手竖拇指转向",
-            pier to blink,
-            beacon.copy(journal = completeJournal.copy(phase = StoryPhase.FREE_ROAM)) to blink,
+            pier.copy(settings = ExplorationSettings(smoothMovement = true)) to compass,
+            pier.copy(shipDirection = "") to "左手握拳前后走 · 右手握拳左右转",
+            pier to compass,
+            beacon.copy(journal = completeJournal.copy(phase = StoryPhase.FREE_ROAM)) to compass,
         )
         for ((hud, expected) in cases) {
             assertHandHud(hud)
@@ -345,15 +347,15 @@ class PilotGuidanceTest {
             locked.copy(notice = "信号已丢失") to "信号已丢失",
             manual.copy(recentTitle = "启航星火") to "启航星火 · 0/6",
             manual.copy(journal = completeJournal.copy(phase = StoryPhase.FINALE_SYMPHONY)) to "星海合鸣",
-            locked.copy(mode = FlightSubMode.LANDING_ASSIST) to "降落 · 下压悬浮球缓降",
+            locked.copy(mode = FlightSubMode.LANDING_ASSIST) to "降落 · 左拳下压缓降",
             locked.copy(velocityMatched = true) to "速度已匹配",
             locked.copy(braking = true) to "匹配速度",
             manual.copy(journal = completeJournal) to "翻左手掌 · 星海合鸣",
             manual.copy(canReceive = true, landingAvailable = true) to "面板 · 共鸣采集",
-            locked.copy(landingAvailable = true) to "翻左手掌 · 降落模式",
-            locked to "连竖拇指2次 · 自动巡航",
+            locked.copy(landingAvailable = true) to "点「降落」辅助着陆",
+            locked to "点「巡航」自动驾驶",
             manual.copy(lockedName = "SUN-44") to "锁定 SUN-44",
-            manual.copy(candidateName = "B-612") to "快竖拇指锁定 B-612",
+            manual.copy(candidateName = "B-612") to "点「锁定」B-612",
             manual to "自由飞行",
             idle to "停泊就绪",
             manual.copy(phase = GamePhase.BOARDING_BEAM) to "光束登船",
@@ -372,10 +374,10 @@ class PilotGuidanceTest {
         for (tracked in listOf(true, false)) {
             val hud = idle.copy(handsTracked = tracked)
             assertHandHud(hud)
-            assertEquals("左拳前推起飞 · 翻掌下船", oledReadout(hud).fields.last().first)
+            assertEquals("左手握拳向上提起飞 · 开舱下船", oledReadout(hud).fields.last().first)
         }
         val trackedOnly = idle.copy(handsPrimary = false, handsTracked = true)
-        assertEquals("左拳起飞 · 翻掌下船", oledReadout(trackedOnly).fields.last().first)
+        assertEquals("左手握拳向上提起飞 · 开舱下船", oledReadout(trackedOnly).fields.last().first)
         for (radial in listOf(-125.4, 0.0, 125.4)) {
             val hud = locked.copy(lockedRadialSpeed = radial)
             assertHandHud(hud)
@@ -390,23 +392,23 @@ class PilotGuidanceTest {
         val locked = manual.copy(lockedName = "B-612", canAutopilot = true)
         val landing = locked.copy(mode = FlightSubMode.LANDING_ASSIST)
         val receive = "点面板上的「共鸣采集」收录附近的旋律。"
-        val takeoff = "左手横握拳前推（或上推右侧悬浮球）起飞。快竖右手大拇指或翻左手掌下船。"
-        val descend = "右手抓悬浮六向球向下压（或左手横握拳后拉）缓降，松手悬停。翻左手掌退出降落模式。"
+        val takeoff = "$takeoffControls。也可点「垂直起飞」或「开舱下船」。"
+        val descend = "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退降落」退出。"
         val cases = listOf(
             manual.copy(phase = GamePhase.ON_FOOT_SURFACE) to
-                "靠近地标即可收录信号。靠近船底光束后快竖右手大拇指、轻点光束或翻左手掌登船。",
+                "靠近地标即可收录信号。$surfaceControls。",
             manual.copy(phase = GamePhase.BOARDING_BEAM) to "牵引光束正在将你送入驾驶位。",
             manual.copy(phase = GamePhase.DISEMBARKING) to "正在开舱，落地后可选择落点。",
             manual.copy(phase = GamePhase.LANDED_IDLE) to takeoff,
             manual.copy(phase = GamePhase.LANDED_IDLE, canReceive = true) to receive + takeoff,
             landing to descend,
             landing.copy(canReceive = true) to receive + descend,
-            locked.copy(landingAvailable = true) to "翻左手掌或系统面板开启降落模式，待船身扶正后下压悬浮球缓降。",
-            manual.copy(lockedName = "B-613") to "仅可手动靠泊。左手张掌向前「停」匹配目标速度。",
+            locked.copy(landingAvailable = true) to "点「降落」开启降落模式，待船身扶正后左手握拳下压缓降。",
+            manual.copy(lockedName = "B-613") to "仅可手动靠泊。点「刹停」匹配目标速度。",
             manual.copy(canReceive = true) to receive + "慢慢靠近地表，等待降落模式可用。",
-            manual to "让星球进入机头前方，快竖右手大拇指或打开面板锁定。",
+            manual to "$steeringControls。对准星球后点「锁定」。",
             locked.copy(mode = FlightSubMode.AUTOPILOT_COMPLETE) to "自动驾驶完成，手动靠近地表后开启降落模式。",
-            locked to "注视目标，右手连续快竖大拇指两次或打开面板开始自动驾驶。",
+            locked to "点「巡航」开始自动驾驶。",
         )
         for ((hud, expected) in cases) {
             assertHandHud(hud)
@@ -416,7 +418,7 @@ class PilotGuidanceTest {
         for (mode in listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL, FlightSubMode.AUTOPILOT_BRAKE)) {
             val hud = locked.copy(mode = mode, canReceive = true)
             assertHandHud(hud)
-            assertEquals(receive + "翻左手掌或系统面板中止自动驾驶。推拉推力或倾斜摇杆即可接管。", hud.pilotHint())
+            assertEquals(receive + "点「停巡航」中止自动驾驶，或握拳移动任一只手接管。", hud.pilotHint())
         }
     }
 
@@ -424,11 +426,117 @@ class PilotGuidanceTest {
         assertFalse(flight.handsPrimary)
         assertTrue("按住 T" in boardingLabel(HudTelemetry()))
         assertTrue("F 登船" in boardingLabel(HudTelemetry(canBoard = true)))
-        assertEquals("捏住右手或按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。",
+        assertEquals("按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。",
             settingsMovementHint(smoothMovement = false, handsPrimary = false))
-        assertEquals("左手横握拳推拉或 WASD 行走，上提跳跃。右手竖大拇指或方向键转向。",
+        assertEquals("用 WASD 行走，方向键转向。J 跳跃，V 切换移动方式。",
             settingsMovementHint(smoothMovement = true, handsPrimary = false))
         assertEquals("TAB · B-612", oledReadout(flight.copy(candidateName = "B-612")).fields.first().first)
         assertEquals("E 起飞 · F 下船", oledReadout(flight.copy(phase = GamePhase.LANDED_IDLE)).fields.last().first)
+    }
+
+    @Test fun fallbackPromptsAlsoAvoidRetiredGestures() {
+        val labels = buildList {
+            for (smooth in listOf(false, true)) add(settingsMovementHint(smooth, handsPrimary = false))
+            for (phase in GamePhase.entries) {
+                val hud = HudTelemetry(phase = phase)
+                add(boardingLabel(hud.copy(canBoard = true, shipMeters = 7)))
+                add(boardingLabel(hud))
+                add(hud.pilotHint())
+                for (mode in FlightSubMode.entries) {
+                    val locked = hud.copy(mode = mode, lockedName = "B-612", canAutopilot = true)
+                    add(locked.pilotHint())
+                    add(locked.copy(canAutopilot = false).pilotHint())
+                    add(locked.copy(landingAvailable = true).pilotHint())
+                    addAll(oledReadout(locked).fields.map { it.first })
+                    addAll(oledReadout(hud.copy(mode = mode, candidateName = "B-612")).fields.map { it.first })
+                }
+            }
+        }
+        for (label in labels) assertFalse("Retired gesture in «$label»", '拇' in label || '捏' in label)
+    }
+
+    @Test fun recenteringOverridesNoticesAndRecentSignalsOnAllDisplays() {
+        val prompt = "请平视正前方 · 即将校准"
+        for (hands in listOf(false, true)) {
+            for (phase in listOf(GamePhase.ON_FOOT_SURFACE, GamePhase.LANDED_IDLE, GamePhase.COCKPIT_FLIGHT)) {
+                val hud = HudTelemetry(phase = phase, handsPrimary = hands, recentering = true,
+                    notice = "信号已丢失", recentTitle = "启航星火", altitudeMeters = 12345)
+                assertEquals(prompt, boardingLabel(hud))
+                assertEquals(prompt, hud.consoleTitle())
+                assertEquals(prompt, oledReadout(hud).fields.first().first)
+                if (hands) assertHandHud(hud)
+                val done = hud.copy(recentering = false)
+                assertEquals(done.notice, oledReadout(done).fields.first().first)
+                assertEquals(done.notice, done.consoleTitle())
+                assertFalse(boardingLabel(done) == prompt)
+            }
+        }
+        val locked = flight.copy(lockedName = "B-612", lockedDistanceMeters = 1400,
+            lockedRadialSpeed = -125.4, speedMetersPerSec = 160, recentering = true)
+        val strip = oledReadout(locked)
+        assertTrue(strip.em > oledReadout(locked.copy(recentering = false)).em)
+        assertEquals(strip.em, oledReadout(locked.copy(handsPrimary = true)).em, .001f)
+    }
+
+    @Test fun surfaceDockAlwaysDispatchesBoardAndHidesInTransit() {
+        val deck = FlightDeck()
+        for (near in listOf(true, false)) {
+            val actions = dockActions(HudTelemetry(canBoard = near))
+            val label = if (near) "✦ 乘光束登船" else "↩ 回船登船"
+            assertEquals(listOf("⟲ 左转", "▲ 前进", "右转 ⟳", label), actions.map { it.label })
+            assertTrue(actions.all { it.enabled })
+            actions.last().activate(deck)
+            assertTrue(deck.input.sample(.016, GamePhase.ON_FOOT_SURFACE).board)
+            assertFalse(deck.input.sample(.016, GamePhase.ON_FOOT_SURFACE).board)
+        }
+        for (phase in listOf(GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING)) {
+            assertTrue(dockActions(HudTelemetry(phase = phase)).isEmpty())
+        }
+    }
+
+    @Test fun dockKeepsInstantRecenterCenteredAndDispatchesDistinctDeckCallbacks() {
+        val deck = FlightDeck()
+        val calls = mutableListOf<String>()
+        deck.onRecenter = { calls += "instant" }
+        deck.onDelayedRecenter = { calls += "delayed" }
+        deck.onAssistTakeoff = { calls += "lift" }
+        deck.onBrakePulse = { calls += "brake" }
+        val idle = flight.copy(phase = GamePhase.LANDED_IDLE)
+        assertEquals(listOf("▲ 垂直起飞", "悬浮六向球", "校准坐姿", "教学", "开舱下船"),
+            dockActions(idle).map { it.label })
+        assertEquals(listOf("锁定", "巡航", "刹停", "悬浮球", "校准坐姿", "面板"),
+            dockActions(flight).map { it.label })
+        val idleActions = dockActions(idle)
+        val idleCenter = idleActions.indexOfFirst { it.label == "校准坐姿" }
+        assertEquals(idleActions.take(idleCenter).sumOf { it.weight.toDouble() },
+            idleActions.drop(idleCenter + 1).sumOf { it.weight.toDouble() }, .0001)
+        deck.onDelayedRecenter()
+        for (hud in listOf(idle, flight)) {
+            val actions = dockActions(hud)
+            actions.single { it.label == "校准坐姿" }.activate(deck)
+            val command = if (hud == idle) "▲ 垂直起飞" else "刹停"
+            actions.single { it.label == command }.activate(deck)
+        }
+        assertEquals(listOf("delayed", "instant", "lift", "instant", "brake"), calls)
+    }
+
+    @Test fun flightDockPrioritizesLandingAndRespectsLockAndCruiseAvailability() {
+        val deck = FlightDeck()
+        fun action(hud: HudTelemetry, label: String) = dockActions(hud).single { it.label == label }
+        assertFalse(action(flight, "锁定").enabled)
+        assertFalse(action(flight, "巡航").enabled)
+        assertTrue(action(flight.copy(candidateName = "B-612"), "锁定").enabled)
+        val locked = flight.copy(lockedName = "B-612", canAutopilot = true)
+        assertTrue(action(locked, "解锁").enabled)
+        assertTrue(action(locked, "巡航").enabled)
+        val cruise = locked.copy(mode = FlightSubMode.AUTOPILOT_ACCEL)
+        action(cruise, "停巡航").activate(deck)
+        assertTrue(deck.input.sample(.016).toggleAutopilot)
+        val approach = cruise.copy(landingAvailable = true)
+        assertFalse(dockActions(approach).any { "巡航" in it.label })
+        action(approach, "降落").activate(deck)
+        assertTrue(deck.input.sample(.016).toggleLanding)
+        assertTrue(action(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "退降落").enabled)
+        assertTrue(action(flight.copy(thrustOrbFloating = true), "收球").enabled)
     }
 }
