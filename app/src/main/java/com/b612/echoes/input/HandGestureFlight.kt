@@ -135,7 +135,6 @@ class HandGestureFlight {
 
     private val rightFist = Dwell(FIST_DWELL_S, FIST_RELEASE_GRACE_S)
     private var rightAnchor = Vec.ZERO
-    private var rightBaseBank = Vec.RIGHT
     private var rightAxis = Vec.UP
     private var rightFade = 0.0
 
@@ -213,19 +212,15 @@ class HandGestureFlight {
         rightFist.updateFist(if (steeringBlocked) null else right, safeDt)
         var pitch = 0.0
         var yaw = 0.0
-        var roll = 0.0
         // Grace preserves the anchor, but moving a UI pointer must never steer.
         if (rightFist.active && right != null && !right.isPointerPinch()) {
-            val bank = projectBankAxis(right.knuckleAxis)
-            if (!wasSteering) {
-                rightAnchor = right.palmPosition
-                rightBaseBank = bank
-            }
+            if (!wasSteering) rightAnchor = right.palmPosition
             val delta = right.palmPosition - rightAnchor
-            if (inCockpit || onFoot) yaw = responseCurve(delta.x)
             if (inCockpit) {
-                pitch = responseCurve(delta.y)
-                roll = rollResponseCurve(signedTwistRadians(rightBaseBank, bank))
+                yaw = responseCurve(delta.x) * HAND_STEER_SCALE
+                pitch = responseCurve(delta.y) * HAND_STEER_SCALE
+            } else if (onFoot) {
+                yaw = responseCurve(delta.x)
             }
             val tilt = Vec((delta.x / FULL_TRAVEL_M).coerceIn(-1.0, 1.0), 0.0,
                 -(delta.y / FULL_TRAVEL_M).coerceIn(-1.0, 1.0))
@@ -248,14 +243,16 @@ class HandGestureFlight {
         // Spring displacement is purely visual as soon as the grip opens.
         val grabbed = spatialOrbDragging || orbGrabbed
         val orb = if (grabbed) knobOffset else Vec.ZERO
+        // Clamp the combined command before scaling so two hands share one cockpit limit.
+        val cruiseScale = if (inCockpit) HAND_CRUISE_SCALE else 1.0
         val input = if (!tracked && !grabbed) FlightInputState.IDLE else FlightInputState(
-            right = (leftRight + orbResponseCurve(orb.x)).coerceIn(-1.0, 1.0),
-            lift = (leftLift + orbResponseCurve(orb.y)).coerceIn(-1.0, 1.0),
-            forward = (leftForward + orbResponseCurve(-orb.z)).coerceIn(-1.0, 1.0),
+            right = (leftRight + orbResponseCurve(orb.x)).coerceIn(-1.0, 1.0) * cruiseScale,
+            lift = if (inCockpit) (leftLift + orbResponseCurve(orb.y)).coerceIn(-1.0, 1.0) * HAND_LIFT_SCALE else 0.0,
+            forward = (leftForward + orbResponseCurve(-orb.z)).coerceIn(-1.0, 1.0) * cruiseScale,
             jump = walking && responseCurve(delta.y) > 0.62,
             pitch = pitch,
             yaw = yaw,
-            roll = roll,
+            roll = 0.0,
         )
         return HandGestureOutput(
             input = input,
@@ -291,18 +288,20 @@ class HandGestureFlight {
     private fun HandPoseSample.isPointerPinch() = middleRingLittleAvgDist > 0.088 && holdsPinch()
 
     private fun Dwell.updateFist(hand: HandPoseSample?, dt: Double) {
-        if (hand == null) {
+        if (hand == null || hand.palmPosition.y < ACTIVE_DROP_Y) {
             clear()
             return
         }
+        // Only initial engagement needs chest height. Allow a deliberate downward pull.
+        val inActiveZone = hand.palmPosition.y >= ACTIVE_MIN_Y && hand.palmPosition.z <= ACTIVE_MAX_Z
         val width = hand.knuckleAxis.length
         val distance = hand.fourFingerAvgDist
         // Some providers supply a unit direction instead of a measured knuckle span.
         val ratio = if (width > 0.04 && width <= 0.16) distance / width else Double.POSITIVE_INFINITY
         val pointerPinch = hand.isPointerPinch()
         update(
-            engage = !pointerPinch && (distance < FIST_ENGAGE_M || ratio < 0.96),
-            keep = !pointerPinch && (distance <= FIST_RELEASE_M || ratio <= 1.15),
+            engage = inActiveZone && !pointerPinch && (distance < FIST_ENGAGE_M || ratio < FIST_ENGAGE_RATIO),
+            keep = !pointerPinch && (distance <= FIST_RELEASE_M || ratio <= FIST_RELEASE_RATIO),
             dt = dt,
         )
     }
@@ -417,9 +416,14 @@ class HandGestureFlight {
 
     companion object {
         private val IDENTITY = Attitude()
-        const val FIST_ENGAGE_M = 0.072
-        const val FIST_RELEASE_M = 0.088
-        const val FIST_DWELL_S = 0.04
+        const val ACTIVE_MIN_Y = -0.45
+        const val ACTIVE_DROP_Y = -0.52
+        const val ACTIVE_MAX_Z = -0.14
+        const val FIST_ENGAGE_M = 0.060
+        const val FIST_RELEASE_M = 0.076
+        const val FIST_ENGAGE_RATIO = 0.82
+        const val FIST_RELEASE_RATIO = 1.02
+        const val FIST_DWELL_S = 0.07
         const val FIST_RELEASE_GRACE_S = 0.10
         const val OPEN_PALM_MIN_M = 0.090
         const val OPEN_PALM_RELEASE_M = 0.078
@@ -427,9 +431,12 @@ class HandGestureFlight {
         const val PALM_RELEASE_DOT = 0.58
         const val PALM_HOLD_S = 0.30
         const val PALM_COOLDOWN_S = 0.45
-        const val DEADZONE_M = 0.022
-        const val FULL_TRAVEL_M = 0.130
-        const val CURVE_EXP = 1.7
+        const val DEADZONE_M = 0.036
+        const val FULL_TRAVEL_M = 0.200
+        const val CURVE_EXP = 2.0
+        const val HAND_LIFT_SCALE = 0.62
+        const val HAND_CRUISE_SCALE = 0.45
+        const val HAND_STEER_SCALE = 0.62
 
         val CONSOLE_ORB_POS = Vec(0.0, -0.645, -0.68)
         const val CONSOLE_GRAB_RADIUS = 0.16
@@ -437,10 +444,10 @@ class HandGestureFlight {
         const val FLOAT_GRAB_RADIUS = 0.20
         const val ORB_GRAB_ENGAGE_M = 0.076
         const val ORB_GRAB_RELEASE_M = 0.090
-        const val ORB_MAX_TRAVEL_M = 0.095
-        const val ORB_DEADZONE_M = 0.012
-        const val ORB_FULL_TRAVEL_M = 0.082
-        const val ORB_CURVE_EXP = 1.5
+        const val ORB_MAX_TRAVEL_M = 0.125
+        const val ORB_DEADZONE_M = 0.020
+        const val ORB_FULL_TRAVEL_M = 0.110
+        const val ORB_CURVE_EXP = 2.0
         const val ORB_DEPLOY_SECONDS = 0.25
         const val ORB_SPRING_RATE = 18.0
 

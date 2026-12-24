@@ -177,7 +177,7 @@ class FullPlaythroughTest {
     private fun lock(body: Body) {
         val aim = gaze(body)
         val side = (aim cross (if (abs(aim.y) < .9) Vec.UP else Vec.RIGHT)).unit()
-        val limit = if (body.lockable) 18.0 else 4.0
+        val limit = if (body.lockable) 28.0 else 4.0
         val outside = aim + side * Math.tan(Math.toRadians(limit + .1))
         assertNotEquals(body, Pilot.candidate(state, outside, manual = true)?.orbit?.body)
         assertEquals(context(), body, Pilot.candidate(state, aim, manual = true)?.orbit?.body)
@@ -572,6 +572,7 @@ class FullPlaythroughTest {
         val open = fist.copy(middleRingLittleAvgDist = .095, fourFingerAvgDist = .095)
         val openRight = open.moved(Vec.RIGHT * .62)
         val dt = .05
+        val travel = HandGestureFlight.FULL_TRAVEL_M
         fun sample(seconds: Double = dt): FlightInputState {
             val control = input.sample(seconds, state.phase, state.player.localPosition, state.player.localYaw,
                 state.player.surfaceBasis, state.settings.smoothMovement,
@@ -593,14 +594,15 @@ class FullPlaythroughTest {
             }
             return control
         }
-        fun checkThrust(expected: Vec, control: FlightInputState) {
+        fun checkThrust(axes: Vec, control: FlightInputState) {
+            val expected = Vec(axes.x * .45, axes.y * .62, axes.z * .45)
             assertEquals(context(), GamePhase.COCKPIT_FLIGHT, state.phase)
             assertEquals("Expected $expected, got ${control.thrust}", 0.0, (expected - control.thrust).length, 1e-9)
             assertEquals(control.thrust, state.systems.thrust)
             assertEquals(0.0, abs(control.yaw) + abs(control.pitch) + abs(control.roll), 0.0)
         }
         fun releaseRightFist() {
-            assertEquals(idle, frame(right = rightFist))
+            assertEquals(idle, frame(right = rightFist, seconds = .1))
             repeat(4) { assertEquals(idle, frame(right = openRight)) }
         }
 
@@ -610,17 +612,17 @@ class FullPlaythroughTest {
         assertFalse(state.settings.smoothMovement)
         val signs = listOf(1.0, -1.0)
         for (sign in signs) {
-            assertEquals(idle, frame(fist, rightFist))
+            assertEquals(idle, frame(fist, rightFist, seconds = .1))
             repeat(2) {
                 val before = state.player
-                val walk = frame(fist.moved(Vec.FORWARD * (.13 * sign)), rightFist)
+                val walk = frame(fist.moved(Vec.FORWARD * (travel * sign)), rightFist)
                 assertEquals(sign, walk.forward, 1e-9)
                 val stride = before.localOrientation.rotate(Vec.FORWARD) * (Walk.WALK_SPEED * dt * sign)
                 assertEquals(0.0, (state.player.localPosition - before.localPosition - stride).length, 1e-9)
                 assertNull(state.player.blinkDestination)
             }
             val yaw = state.player.localYaw
-            val turn = frame(fist, rightFist.moved(Vec.RIGHT * (.13 * sign)))
+            val turn = frame(fist, rightFist.moved(Vec.RIGHT * (travel * sign)))
             assertEquals(sign, turn.yaw, 1e-9)
             assertEquals(yaw - sign * Math.PI / 6, state.player.localYaw, 1e-9)
             repeat(3) { assertEquals(idle, frame(open, openRight)) }
@@ -653,60 +655,61 @@ class FullPlaythroughTest {
             board()
             releaseRightFist()
             assertEquals(GamePhase.LANDED_IDLE, state.phase)
-            assertEquals(idle, frame(fist))
-            assertEquals(Vec.ZERO, frame(fist.moved(Vec.UP * -.13)).thrust)
-            assertEquals(Vec.ZERO, frame(fist.moved(Vec.FORWARD * .13)).thrust)
+            assertEquals(idle, frame(fist, seconds = .1))
+            assertEquals(Vec.ZERO, frame(fist.moved(Vec.UP * -travel)).thrust)
+            assertEquals(Vec.ZERO, frame(fist.moved(Vec.FORWARD * travel)).thrust)
             assertEquals(GamePhase.LANDED_IDLE, state.phase)
-            val raised = fist.moved(Vec.UP * .13)
+            val raised = fist.moved(Vec.UP * travel)
             val lift = frame(raised)
-            assertEquals(1.0, lift.lift, 1e-9)
+            assertEquals(.62, lift.lift, 1e-9)
             assertEquals(0.0, lift.forward, 0.0)
             checkThrust(Vec.UP, lift)
-            repeat(17) { checkThrust(Vec.UP, frame(raised)) }
+            // Leave enough altitude to coast through the steering and orb checks at capped lift.
+            repeat(33) { checkThrust(Vec.UP, frame(raised)) }
             assertTrue(requireNotNull(LandingController.nearby(state)).height > 0.0)
             return lift
         }
         boardAndLaunch()
         for (sign in signs) {
-            val sideways = Vec.RIGHT * (.13 * sign)
-            val throttle = frame(fist.moved(sideways + Vec.FORWARD * (.13 * sign)))
+            val sideways = Vec.RIGHT * (travel * sign)
+            val throttle = frame(fist.moved(sideways + Vec.FORWARD * (travel * sign)))
             assertEquals(0.0, throttle.right, 0.0)
             checkThrust(Vec.FORWARD * sign, throttle)
-            checkThrust(Vec.UP * sign, frame(fist.moved(sideways + Vec.UP * (.13 * sign))))
+            checkThrust(Vec.UP * sign, frame(fist.moved(sideways + Vec.UP * (travel * sign))))
             val combined = (Vec.UP + Vec.FORWARD) * sign
-            checkThrust(combined, frame(fist.moved(sideways + combined * .13)))
+            checkThrust(combined, frame(fist.moved(sideways + combined * travel)))
         }
         // A tracked opening keeps the anchor through 11 physics steps and releases at 0.10 s.
         val forwardPalm = open.copy(palmNormal = Vec.FORWARD)
-        val raisedPalm = forwardPalm.moved(Vec.UP * .13)
-        checkThrust(Vec.UP, frame(fist.moved(Vec.UP * .13)))
+        val raisedPalm = forwardPalm.moved(Vec.UP * travel)
+        checkThrust(Vec.UP, frame(fist.moved(Vec.UP * travel)))
         checkThrust(Vec.UP, frame(raisedPalm, seconds = 11 * DT))
         checkThrust(Vec.ZERO, frame(raisedPalm, seconds = DT))
         repeat(6) { assertEquals(idle, frame(forwardPalm)) }
 
-        assertEquals(idle, frame(right = rightFist))
+        assertEquals(idle, frame(right = rightFist, seconds = .1))
         assertTrue(input.lastHandOutput.joystick.active)
         fun twist(degrees: Double): HandPoseSample {
             val radians = Math.toRadians(degrees)
             return rightFist.copy(knuckleAxis = Vec(Math.cos(radians), -Math.sin(radians), 0.0))
         }
         for (sign in signs) {
-            val yaw = frame(right = rightFist.moved(Vec.RIGHT * (.13 * sign)))
-            assertEquals(sign, yaw.yaw, 1e-9)
+            val yaw = frame(right = rightFist.moved(Vec.RIGHT * (travel * sign)))
+            assertEquals(.62 * sign, yaw.yaw, 1e-9)
             assertEquals(0.0, yaw.pitch, 0.0)
             assertTrue(state.ship.angularVelocity.y * sign < 0.0)
-            val pitch = frame(right = rightFist.moved(Vec.UP * (.13 * sign)))
-            assertEquals(sign, pitch.pitch, 1e-9)
+            val pitch = frame(right = rightFist.moved(Vec.UP * (travel * sign)))
+            assertEquals(.62 * sign, pitch.pitch, 1e-9)
             assertEquals(0.0, pitch.yaw, 0.0)
             assertTrue(state.ship.angularVelocity.x * sign > 0.0)
-            assertEquals(0.0, frame(right = twist(31.9 * sign)).roll, 0.0)
-            assertTrue(frame(right = twist(33.0 * sign)).roll * sign > 0.0)
-            assertTrue(state.ship.angularVelocity.z * sign < 0.0)
+            assertEquals(idle, frame(right = twist(60.0 * sign)))
+            assertEquals(idle, frame(right = twist(90.0 * sign)))
+            assertEquals(0.0, state.ship.angularVelocity.z, 0.0)
         }
         // A UI pinch with three extended fingers must not steer, even during release grace.
-        val pointer = openRight.copy(pinchDistance = .02, fourFingerAvgDist = .070)
+        val pointer = openRight.copy(pinchDistance = .02, fourFingerAvgDist = .059)
         repeat(4) {
-            assertEquals(idle, frame(right = pointer.moved(Vec(.13, .13, 0.0) * signs[it % 2])))
+            assertEquals(idle, frame(right = pointer.moved(Vec(travel, travel, 0.0) * signs[it % 2])))
         }
         releaseRightFist()
         assertFalse(input.lastHandOutput.joystick.active)
@@ -727,7 +730,7 @@ class FullPlaythroughTest {
             checkThrust(Vec.ZERO, frame(right = grip(Vec.ZERO)))
             assertTrue(input.lastHandOutput.thrustOrb.grabbed)
             for (direction in directions) {
-                checkThrust(direction, frame(right = grip(direction * .09)))
+                checkThrust(direction, frame(right = grip(direction * .12)))
                 assertFalse(input.lastHandOutput.joystick.active)
             }
             val diagonal = Vec(.05, .05, -.05)
@@ -747,7 +750,7 @@ class FullPlaythroughTest {
         input.beginSpatialOrbDrag()
         var offset = Vec.ZERO
         for (direction in directions) {
-            val next = direction * .09
+            val next = direction * .12
             input.addSpatialOrbDrag(next - offset)
             offset = next
             checkThrust(direction, sample())
@@ -785,7 +788,7 @@ class FullPlaythroughTest {
             hidden(palm.moved(Vec.RIGHT * .016)) // 0.32 m/s in both directions
             hidden(palm)
         }
-        hidden(fist.copy(palmPosition = palm.palmPosition))
+        repeat(2) { hidden(fist.copy(palmPosition = palm.palmPosition)) }
         repeat(2) { hidden(palm) } // 0.10 s fist release
         repeat(9) { hidden(palm) } // 0.45 s cooldown
         repeat(5) { hidden(palm) }
@@ -799,13 +802,13 @@ class FullPlaythroughTest {
         frame(palm)
         assertTrue(input.lastHandOutput.palmMenu.visible)
 
-        assertEquals(idle, frame(fist))
-        val lowered = fist.moved(Vec.UP * -.13)
+        assertEquals(idle, frame(fist, seconds = .1))
+        val lowered = fist.moved(Vec.UP * -travel)
         val descentStart = state.time
         do {
             assertEquals(FlightSubMode.LANDING_ASSIST, state.systems.mode)
             val down = frame(lowered)
-            assertEquals(-1.0, down.lift, 1e-9)
+            assertEquals(-.62, down.lift, 1e-9)
             assertEquals(0.0, down.forward, 0.0)
             assertEquals(0.0, down.right, 0.0)
         } while (state.phase == GamePhase.COCKPIT_FLIGHT && state.time - descentStart < 10.0)

@@ -27,6 +27,7 @@ import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 import org.junit.Assert.*
 import org.junit.Test
@@ -273,14 +274,14 @@ class ShipPhysicsAndAutopilotTest {
         assertEquals(14.2, closingLock.radialSpeed, 0.2)
     }
 
-    @Test fun lockUsesNearestBodyInsideEighteenDegreesAndDoesNotFollowTheBow() {
+    @Test fun lockUsesNearestBodyInsideTwentyEightDegreesAndDoesNotFollowTheBow() {
         val start = Flight.approachingRose()
         fun looking(degrees: Double) = start.copy(
             ship = start.ship.copy(orientation = start.ship.orientation * Attitude.axisAngle(Vec.UP, Math.toRadians(degrees))),
             bodies = start.bodies.filter { it.body == Solar.rose },
         )
-        assertNull(Flight.forwardTargetLock(looking(18.1)))
-        assertNotNull(Flight.forwardTargetLock(looking(17.9)))
+        assertNull(Flight.forwardTargetLock(looking(28.1)))
+        assertEquals(Solar.rose, Flight.forwardTargetLock(looking(27.9))?.orbit?.body)
         val aligned = looking(0.0)
         val second = Solar.ridge.at(0.0).copy(center = aligned.ship.position + aligned.ship.orientation.rotate(Vec(35.0, 0.0, -260.0)))
         assertEquals(Solar.rose, Pilot.candidate(aligned.copy(bodies = listOf(second) + aligned.bodies))!!.orbit.body)
@@ -292,6 +293,126 @@ class ShipPhysicsAndAutopilotTest {
         repeat(120) { sim.advance(1.0 / 60, FlightInputState(yaw = 1.0)) }
         assertEquals(Solar.rose, Pilot.locked(sim.state)!!.orbit.body)
         assertNull(sim.advance(1.0 / 60, lock).systems.lockedBodyId)
+    }
+
+    @Test fun directLockBehindTheShipTurnsAtComfortRateAndCompletesCruise() {
+        val start = Flight.approachingBody(Solar.rose, 410.0)
+        val reversed = start.ship.orientation * Attitude.axisAngle(Vec.UP, PI)
+        val sim = FlightSimulation(start.copy(ship = start.ship.copy(orientation = reversed)))
+        val target = requireNotNull(Pilot.locked(sim.state, Solar.rose.id))
+        assertEquals(-1.0, reversed.rotate(Vec.FORWARD) dot target.direction, 1e-9)
+        assertNotEquals(Solar.rose, Pilot.candidate(sim.state)?.orbit?.body)
+        val lock = sim.advance(dt, FlightInputState(lockBodyId = Solar.rose.id, toggleLock = true))
+        assertEquals(Solar.rose.id, lock.systems.lockedBodyId)
+        assertEquals(FlightSubMode.MANUAL, lock.systems.mode)
+        assertEquals("已锁定 B-612 · 点「自动巡航」", lock.systems.notice)
+
+        val stages = mutableListOf<FlightSubMode>()
+        for (step in 1..3600) {
+            val before = sim.state.ship.orientation.rotate(Vec.FORWARD)
+            val state = sim.advance(dt, if (step == 1) FlightInputState(toggleAutopilot = true) else idle)
+            val after = state.ship.orientation.rotate(Vec.FORWARD)
+            val turn = acos((before dot after).coerceIn(-1.0, 1.0))
+            if (step == 1) assertEquals(.62 * dt, turn, 1e-9)
+            assertTrue(turn <= .62 * dt + 1e-9)
+            assertEquals(Solar.rose.id, state.systems.lockedBodyId)
+            val mode = state.systems.mode
+            if (stages.lastOrNull() != mode) stages += mode
+            if (mode == FlightSubMode.AUTOPILOT_COMPLETE && state.systems.velocityMatched) break
+        }
+        assertEquals(listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL,
+            FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE), stages)
+        val arrival = requireNotNull(Pilot.locked(sim.state))
+        assertTrue(arrival.surfaceDistance in 19.0..25.0)
+        near(Vec.ZERO, arrival.relativeVelocity)
+    }
+
+    @Test fun directSelectionCanReplaceAnAutomaticTargetOrStartCruiseWithSolarProtection() {
+        val start = Flight.approachingRose()
+        val engage = FlightInputState(lockBodyId = Solar.rose.id, toggleAutopilot = true)
+        val cruise = Flight.step(start, engage, dt)
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, cruise.systems.mode)
+        assertEquals(Solar.rose.id, cruise.systems.lockedBodyId)
+        val switch = FlightInputState(lockBodyId = Solar.ring.id, toggleLock = true)
+        for (mode in listOf(FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE)) {
+            val current = cruise.systems.copy(mode = mode, braking = mode == FlightSubMode.AUTOPILOT_BRAKE,
+                velocityMatched = mode == FlightSubMode.AUTOPILOT_COMPLETE)
+            val selected = Pilot.select(cruise, switch, current)
+            assertEquals(Solar.ring.id, selected.lockedBodyId)
+            assertEquals(FlightSubMode.MANUAL, selected.mode)
+            assertFalse(selected.braking || selected.velocityMatched)
+            assertEquals("已锁定 RING-04 · 点「自动巡航」", selected.notice)
+        }
+
+        val opposite = start.copy(ship = Ship(Solar.rose.at(start.time).center * -1.0, Vec.ZERO))
+        val blocked = Flight.step(opposite, engage, dt).systems
+        assertEquals(Solar.rose.id, blocked.lockedBodyId)
+        assertEquals(FlightSubMode.MANUAL, blocked.mode)
+        assertTrue(blocked.notice.orEmpty().contains("太阳"))
+    }
+
+    @Test fun invalidDirectSelectionsPreserveAValidLockAndItsCruise() {
+        val start = Flight.approachingRose()
+        val sim = FlightSimulation(start)
+        val locked = sim.advance(dt, FlightInputState(lockBodyId = Solar.rose.id)).systems
+        for (id in listOf(Solar.sun.id, Solar.station.id, Solar.shadow.id, "unknown")) {
+            val request = FlightInputState(lockBodyId = id)
+            assertNull(Pilot.select(start, request, start.systems).lockedBodyId)
+            assertEquals(locked, sim.advance(dt, request).systems)
+        }
+        sim.advance(dt, FlightInputState(toggleAutopilot = true))
+        val retained = sim.advance(dt, FlightInputState(lockBodyId = Solar.shadow.id)).systems
+        assertEquals(Solar.rose.id, retained.lockedBodyId)
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, retained.mode)
+        assertNull(retained.notice)
+    }
+
+    @Test fun visibleSecretsKeepFourDegreePrecisionAndDirectLocksAreManualOnly() {
+        for (body in listOf(Solar.station, Solar.shadow)) {
+            val start = Flight.approachingBody(body, 28.0)
+            val isolated = start.copy(bodies = start.bodies.filter { it.body == body })
+            fun aimed(degrees: Double) = Attitude.axisAngle(Vec.UP, Math.toRadians(degrees)).rotate(Vec.FORWARD)
+            assertEquals(body, Pilot.candidate(isolated, aimed(3.9), manual = true)?.orbit?.body)
+            assertNull(Pilot.candidate(isolated, aimed(4.1), manual = true))
+            val sim = FlightSimulation(start)
+            val direct = sim.advance(dt, FlightInputState(lockBodyId = body.id)).systems
+            assertEquals(body.id, direct.lockedBodyId)
+            assertEquals("已锁定 ${body.displayName} · 请手动靠泊", direct.notice)
+            val denied = sim.advance(dt, FlightInputState(toggleAutopilot = true)).systems
+            assertEquals(FlightSubMode.MANUAL, denied.mode)
+            assertEquals(body.id, denied.lockedBodyId)
+        }
+    }
+
+    @Test fun parkedSelectionExcludesHomeAllowsUnlockAndCarriesOverToLiftoff() {
+        val sim = FlightSimulation.seated()
+        val home = FlightInputState(lockBodyId = Solar.home.id)
+        val select = FlightInputState(lockBodyId = Solar.rose.id, toggleAutopilot = true)
+        val cruise = FlightInputState(toggleAutopilot = true)
+        assertNull(sim.advance(dt, home).systems.lockedBodyId)
+        val parked = sim.advance(dt, select)
+        assertEquals(GamePhase.LANDED_IDLE, parked.phase)
+        assertEquals(FlightSubMode.MANUAL, parked.systems.mode)
+        assertEquals(Solar.rose.id, parked.systems.lockedBodyId)
+        assertEquals("已锁定 B-612 · 点「自动巡航」", parked.systems.notice)
+        assertEquals(parked.systems, sim.advance(dt, home).systems)
+        assertEquals(parked.systems, sim.advance(dt, cruise).systems)
+        val cleared = sim.advance(dt, FlightInputState(toggleLock = true, toggleAutopilot = true))
+        assertNull(cleared.systems.lockedBodyId)
+        assertEquals("已取消锁定", cleared.systems.notice)
+        sim.advance(dt, select)
+        repeat(241) { sim.advance(dt, idle) }
+        assertNull(sim.state.systems.notice)
+        assertEquals(GamePhase.LANDED_IDLE, sim.advance(dt, FlightInputState(lift = .30)).phase)
+        assertEquals(GamePhase.COCKPIT_FLIGHT, Flight.step(sim.state, FlightInputState(lift = .31), dt).phase)
+        val launch = sim.advance(dt, FlightInputState(lift = .62))
+        assertEquals(GamePhase.COCKPIT_FLIGHT, launch.phase)
+        assertEquals(Solar.rose.id, launch.systems.lockedBodyId)
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, sim.advance(dt, cruise).systems.mode)
+
+        val exit = Flight.step(Flight.onPad(), select.copy(disembark = true, lift = .62), dt)
+        assertEquals(GamePhase.DISEMBARKING, exit.phase)
+        assertNull(exit.systems.lockedBodyId)
     }
 
     @Test fun matchingUsesLockedOrbitOutsideItsSoiAndReleasesIntoCoast() {
@@ -714,7 +835,7 @@ class ShipPhysicsAndAutopilotTest {
         // Boost into space so we have significant velocity.
         repeat(240) { sim.advance(1.0 / 60, lift) }
         assertTrue(sim.state.ship.velocity.length > 40.0)
-        // Hold brake (left-hand fist / Space) until velocity converges to 0 in deep space.
+        // Hold brake until velocity converges to 0 in deep space.
         repeat(300) { sim.advance(1.0 / 60, FlightInputState(brake = true)) }
         assertTrue(sim.state.systems.velocityMatched)
         assertEquals(0.0, sim.state.ship.velocity.length, 0.05)
@@ -767,7 +888,7 @@ class ShipPhysicsAndAutopilotTest {
         near(Vec.FORWARD, tilted.orientation.rotate(Vec.FORWARD))
         assertTrue(tilted.orientation.rotate(Vec.UP).x > 0.0)
 
-        // Direct simultaneous wrist roll works identically without rollMode toggle.
+        // An explicit roll command still works without the controller rollMode toggle.
         val directRoll = Flight.integrate(origin, FlightInputState(roll = 1.0), Vec.ZERO, 0.5)
         near(tilted.orientation.rotate(Vec.UP), directRoll.orientation.rotate(Vec.UP), 1e-9)
 
@@ -776,6 +897,47 @@ class ShipPhysicsAndAutopilotTest {
         assertTrue(moving.velocity.x > 0.0)
         near(moving.velocity, drift.velocity)
         assertTrue(drift.angularVelocity.length < 0.01)
+    }
+
+    @Test fun releasedGyroStopsFullRateAndHandRateTurnsWithinComfortLimits() {
+        val turning = Flight.integrate(origin, FlightInputState(yaw = 1.0), Vec.ZERO, 1.0)
+        assertEquals(-.56, turning.angularVelocity.y, 1e-9)
+        var full = turning
+        var hand = origin.copy(angularVelocity = Vec.RIGHT * .35)
+        repeat(18) {
+            full = Flight.integrate(full, idle, Vec.ZERO, dt)
+            hand = Flight.integrate(hand, idle, Vec.ZERO, dt)
+        }
+        assertEquals(.56 * .62.pow(9), full.angularVelocity.length, 1e-9)
+        assertTrue(full.angularVelocity.length < .56 * .015)
+        val single = Flight.integrate(turning, idle, Vec.ZERO, .15)
+        near(full.angularVelocity, single.angularVelocity)
+        assertTrue(hand.angularVelocity.length > .004)
+        assertEquals(Vec.ZERO, Flight.integrate(hand, idle, Vec.ZERO, dt).angularVelocity) // 19/120 s
+        repeat(3) { full = Flight.integrate(full, idle, Vec.ZERO, dt) }
+        assertEquals(Vec.ZERO, full.angularVelocity) // 21/120 s
+        assertEquals(Vec.ZERO, Flight.integrate(turning, idle, Vec.ZERO, .18).angularVelocity)
+        val fine = Flight.integrate(origin, FlightInputState(pitch = .001), Vec.ZERO, dt)
+        assertTrue(fine.angularVelocity.x > 0.0 && fine.angularVelocity.x < .004)
+    }
+
+    @Test fun brakeFreezesSpinInOneStepButStillAcceptsDeliberateRotation() {
+        val base = Flight.approachingRose()
+        val ship = base.ship.copy(angularVelocity = Vec(.21, -.56, .18))
+        val start = base.copy(ship = ship, systems = ShipSystems(lockedBodyId = Solar.rose.id))
+        val brake = FlightInputState(brake = true)
+        val stopped = Flight.step(start, brake, dt)
+        assertEquals(ship.orientation, stopped.ship.orientation)
+        assertEquals(Vec.ZERO, stopped.ship.angularVelocity)
+        assertTrue(stopped.systems.velocityMatched)
+        near(Solar.rose.at(stopped.time).velocity, stopped.ship.velocity)
+        for (command in listOf(brake.copy(pitch = .5), brake.copy(yaw = .5), brake.copy(roll = .5))) {
+            val turn = Flight.integrate(ship, command, Vec.ZERO, dt)
+            val result = Flight.step(start, command, dt)
+            assertEquals(turn.orientation, result.ship.orientation)
+            assertEquals(turn.angularVelocity, result.ship.angularVelocity)
+            assertTrue(result.systems.velocityMatched)
+        }
     }
 
     @Test fun simpleContactPreventsSurfacePenetration() {

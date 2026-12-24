@@ -35,7 +35,7 @@ object AutopilotController {
     const val BRAKE_DECELERATION = 6.0
     const val MAX_JERK = 20.0
     const val DOCK_GAIN = 0.90
-    private val cone = cos(18.0 * PI / 180.0)
+    private val cone = cos(28.0 * PI / 180.0)
     private val aligned = cos(3.0 * PI / 180.0)
     private val precisionCone = cos(4.0 * PI / 180.0)
     // Extended gear, hull, and a margin for steering and discrete braking.
@@ -156,8 +156,13 @@ object AutopilotController {
         return null
     }
 
-    internal fun resolveTarget(state: GameState, input: FlightInputState, current: ShipSystems): TargetLock? =
-        locked(state, current.lockedBodyId) ?: if (input.toggleLock) candidate(state, input.aim, manual = true) else null
+    internal fun resolveTarget(state: GameState, input: FlightInputState, current: ShipSystems): TargetLock? {
+        if (input.lockBodyId != null && input.lockBodyId != state.landedBodyId) {
+            locked(state, input.lockBodyId)?.let { return it }
+        }
+        return locked(state, current.lockedBodyId)
+            ?: if (input.toggleLock) candidate(state, input.aim, manual = true) else null
+    }
 
     fun select(state: GameState, input: FlightInputState, current: ShipSystems): ShipSystems =
         select(state, input, current, resolveTarget(state, input, current))
@@ -167,10 +172,17 @@ object AutopilotController {
     ): ShipSystems {
         val t = state.time
         var systems = if (current.notice != null && t >= current.noticeUntil) current.copy(notice = null) else current
-        if (systems.lockedBodyId != null && target?.orbit?.body?.id != systems.lockedBodyId) {
+        val directTarget = if (input.lockBodyId != null && target?.orbit?.body?.id == input.lockBodyId) target else null
+        if (directTarget == null && systems.lockedBodyId != null && target?.orbit?.body?.id != systems.lockedBodyId) {
             systems = systems.idle().announce("信号已丢失", t)
         }
-        if (input.toggleLock) {
+        if (directTarget != null) {
+            val body = directTarget.orbit.body
+            val hint = if (body.lockable) "点「自动巡航」" else "请手动靠泊"
+            systems = systems.copy(
+                lockedBodyId = body.id, mode = FlightSubMode.MANUAL, braking = false, velocityMatched = false,
+            ).announce("已锁定 ${body.displayName} · $hint", t)
+        } else if (input.toggleLock) {
             if (systems.lockedBodyId != null) return systems.idle().announce("已取消锁定", t)
             if (target == null) return systems.announce("请将星球移入视野中央", t)
             systems = systems.copy(lockedBodyId = target.orbit.body.id, notice = null)
@@ -232,11 +244,14 @@ object AutopilotController {
         gravity: Vec, dt: Double, targetVelocity: Vec,
     ): Motion {
         val desired = (targetVelocity - state.ship.velocity) * (1.0 / dt)
-        val turn = ShipFlightPhysics.integrate(state.ship, input, Vec.ZERO, dt)
         val matched = (desired - gravity).length <= ACCELERATION + 1e-8
         val active = systems.copy(
             mode = FlightSubMode.MATCHING_VELOCITY, velocityMatched = matched, braking = !matched, notice = null,
         )
+        if (input.pitch == 0.0 && input.yaw == 0.0 && input.roll == 0.0) {
+            return propel(state.ship, active, state.ship.orientation, gravity, desired, dt, spin = Vec.ZERO)
+        }
+        val turn = ShipFlightPhysics.integrate(state.ship, input, Vec.ZERO, dt)
         return propel(state.ship, active, turn.orientation, gravity, desired, dt, turn.angularVelocity)
     }
 
@@ -279,7 +294,7 @@ object AutopilotController {
         val body = target.orbit.body
         val forward = ship.orientation.rotate(Vec.FORWARD)
         val line = target.direction
-        val turn = Attitude.between(forward, line, 1.1 * dt)
+        val turn = Attitude.between(forward, line, 0.62 * dt)
         val pose = turn * ship.orientation
         val remaining = target.surfaceDistance - STANDOFF
         val closing = target.radialSpeed

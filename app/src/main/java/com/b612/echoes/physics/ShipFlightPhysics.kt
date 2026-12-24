@@ -19,10 +19,10 @@ object ShipFlightPhysics {
     const val ACCELERATION = 22.0
     /** Seated eye to the common skid and Harbor deck plane in Sahara.glb, in metres. */
     const val EYE_CLEARANCE = 4.20
-    private const val TURN_RATE = 1.1 // radians/s
+    private const val TURN_RATE = 0.56 // radians/s
     private const val BOARDING_DURATION = 1.6
     private const val DISEMBARK_DURATION = 1.55
-    private val stepDamping = 0.9.pow(FlightSimulation.STEP * 60.0)
+    private val stepDamping = 0.62.pow(FlightSimulation.STEP * 60.0)
     internal val seatedRig = PlayerRig()
 
     /** Exact ship-local glTF (Y-up, -Z forward) anchor points matching rebuilt bubble-canopy Sahara.glb. */
@@ -190,9 +190,12 @@ object ShipFlightPhysics {
         val steering = control.yaw.coerceIn(-1.0, 1.0)
         val yawRate = if (control.rollMode) 0.0 else -steering
         val rollRate = if (control.rollMode) -steering else -control.roll.coerceIn(-1.0, 1.0)
-        val desired = Vec(control.pitch.coerceIn(-1.0, 1.0), yawRate, rollRate) * TURN_RATE
-        val damping = if (dt == FlightSimulation.STEP) stepDamping else 0.9.pow(dt * 60.0)
-        val angular = ship.angularVelocity * damping + desired * (1.0 - damping)
+        // Vec equality distinguishes -0.0 from 0.0 on the inverted axes.
+        val desired = if (control.pitch == 0.0 && yawRate == 0.0 && rollRate == 0.0) Vec.ZERO
+            else Vec(control.pitch.coerceIn(-1.0, 1.0), yawRate, rollRate) * TURN_RATE
+        val damping = if (dt == FlightSimulation.STEP) stepDamping else 0.62.pow(dt * 60.0)
+        val damped = ship.angularVelocity * damping + desired * (1.0 - damping)
+        val angular = if (desired == Vec.ZERO && damped.length < 0.004) Vec.ZERO else damped
         val pose = ship.orientation * Attitude.axisAngle(angular, angular.length * dt)
         val thrust = pose.rotate(axes) * ACCELERATION
         val velocity = (ship.velocity + (thrust + gravity) * dt).limited(MAX_SPEED)
@@ -340,11 +343,19 @@ object ShipFlightPhysics {
     ): GameState {
         // Opening the hatch wins over lift, including when both arrive in one step.
         val exiting = input.disembark || input.interact
-        if (!exiting && input.lift > 0.45) {
+        if (!exiting && input.lift > 0.30) {
             return stepFlight(
                 state.copy(phase = GamePhase.COCKPIT_FLIGHT, player = seatedRig),
                 input, nextTime, dt, systems,
             )
+        }
+        var nav = if (systems.velocityMatched || systems.braking)
+            systems.copy(velocityMatched = false, braking = false) else systems
+        if (!exiting && (input.lockBodyId != null || (input.toggleLock && nav.lockedBodyId != null))) {
+            // A parked pilot can choose a destination, but cruise requires a fresh command after liftoff.
+            nav = AutopilotController.select(state, input.copy(toggleAutopilot = false), nav)
+        } else if (nav.notice != null && state.time >= nav.noticeUntil) {
+            nav = nav.copy(notice = null)
         }
         val bodies = SolarSystemConfig.sample(nextTime)
         val ship = parkedShipFor(state, nextTime, bodies)
@@ -354,8 +365,7 @@ object ShipFlightPhysics {
             ship = ship,
             phase = if (exiting) GamePhase.DISEMBARKING else GamePhase.LANDED_IDLE,
             player = seatedRig,
-            systems = if (systems.velocityMatched || systems.braking)
-                systems.copy(velocityMatched = false, braking = false) else systems,
+            systems = nav,
         )
     }
 
