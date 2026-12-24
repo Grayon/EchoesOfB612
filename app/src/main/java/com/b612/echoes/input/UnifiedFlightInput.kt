@@ -11,7 +11,7 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 /**
- * Unified input arbiter combining rodless pinch hand gestures, PICO controllers, keyboard,
+ * Unified input arbiter combining tactile hand gestures, PICO controllers, keyboard,
  * palm micro-menu clicks, and accessibility commands. Sampled once per ECS SceneEvents.Update.
  */
 class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime() }) {
@@ -27,6 +27,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     @Volatile private var latestHands: HandTrackingFrame? = null
     @Volatile var lastHandOutput: HandGestureOutput = HandGestureOutput.IDLE
         private set
+    val thrustOrbFloating: Boolean get() = handGesture.orbFloating
 
     private var gripDuration = 0.0
     private var gripUsedAsModifier = false
@@ -161,6 +162,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     }
 
     fun toggleRoll() { roll = !roll }
+    fun toggleThrustOrb() { handGesture.toggleThrustOrb() }
     fun triggerInteract() { pending = pending.copy(interact = true) }
     fun triggerBoard() { pending = pending.copy(board = true) }
     fun triggerDisembark() { pending = pending.copy(disembark = true) }
@@ -311,7 +313,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
             smoothMovement, surfaceBasis)
         lastHandOutput = handOut
         val hand = handOut.input
-        // Defer a single in-flight tap so an intentional double pinch never
+        // Defer a single in-flight pulse so an intentional double thumbs-up never
         // unlocks the very target that should be approached.
         if (phase != GamePhase.COCKPIT_FLIGHT || blocked || handOut.palmMenu.visible || hand.steering) {
             tapDelay = 0.0
@@ -327,7 +329,10 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
             }
         } else if (tapDelay > 0.0) {
             tapDelay -= dt
-            if (tapDelay <= 0.0) pending = pending.copy(toggleLock = true, aim = tapAim)
+            if (tapDelay <= 1e-9) {
+                tapDelay = 0.0
+                pending = pending.copy(toggleLock = true, aim = tapAim)
+            }
         }
         val foot = phase == GamePhase.ON_FOOT_SURFACE
         val teleport = foot && !smoothMovement
@@ -358,7 +363,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
             forward = forward.coerceIn(-1.0, 1.0), pitch = pitch.coerceIn(-1.0, 1.0),
             yaw = yaw.coerceIn(-1.0, 1.0), roll = hand.roll.coerceIn(-1.0, 1.0),
             rollMode = rollMode, brake = brake, teleportAim = aimOffset,
-            teleportOrigin = if (aimSource == AIM_HAND) frame?.right?.pinchPoint else null,
+            teleportOrigin = if (aimSource == AIM_HAND) frame?.right?.aimOrigin ?: frame?.right?.palmPosition else null,
         )
         unsampled.clear()
         if (manual.steering || manual.brake || commands.returnToPad || commands.toggleAutopilot ||

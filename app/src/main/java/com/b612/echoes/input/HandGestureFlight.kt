@@ -5,32 +5,44 @@ import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.Vec
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sign
+import kotlin.math.sqrt
 
-/** Single-hand pose already converted into SeatedOrigin / cockpit local space (metres, Y-up, -Z forward). */
+/** Single-hand pose in SeatedOrigin space (metres, Y-up, -Z forward). */
 data class HandPoseSample(
+    // Retained for callers that still supply the original joint measurements.
     val pinchPoint: Vec,
     val pinchDistance: Double,
     val sdkPinchValue: Double? = null,
     val palmPosition: Vec,
     val palmNormal: Vec,
-    val knuckleAxis: Vec, // (indexProximal - littleProximal) for twist roll measurement
+    val knuckleAxis: Vec, // indexProximal - littleProximal
     val middleRingLittleAvgDist: Double,
     val fourFingerAvgDist: Double,
     val aimOrigin: Vec? = null,
     val aimDirection: Vec? = null,
+    val thumbAxis: Vec = Vec.UP,
+    val thumbExtensionDist: Double = 0.0,
+    val indexExtensionDist: Double = 0.0,
 ) {
     fun isFinite(): Boolean =
         pinchPoint.isFinite() &&
             palmPosition.isFinite() &&
             palmNormal.isFinite() &&
             knuckleAxis.isFinite() &&
+            thumbAxis.isFinite() &&
+            thumbExtensionDist.isFinite() &&
+            indexExtensionDist.isFinite() &&
             pinchDistance.isFinite() &&
             middleRingLittleAvgDist.isFinite() &&
             fourFingerAvgDist.isFinite() &&
+            (aimOrigin == null || aimOrigin.isFinite()) &&
+            (aimDirection == null || aimDirection.isFinite()) &&
             (pinchPoint.length > 1e-4 || palmPosition.length > 1e-4)
 
     companion object {
@@ -47,7 +59,7 @@ data class HandTrackingFrame(
     val timestampNanos: Long = 0L,
 )
 
-/** Minimal 3D visual tether rendered ONLY while pinching (plus short fade-out). */
+/** The throttle tether retains its last endpoints during release. */
 data class PinchTetherVisual(
     val active: Boolean = false,
     val alpha: Double = 0.0,
@@ -55,7 +67,22 @@ data class PinchTetherVisual(
     val tip: Vec = Vec.ZERO,
 )
 
-/** State of the left-hand palm flip micro-menu (zero permanent floating HUD). */
+data class ThrustOrbVisual(
+    val floating: Boolean = false,
+    val grabbed: Boolean = false,
+    val deployProgress: Double = 0.0,
+    val center: Vec = HandGestureFlight.FLOAT_ORB_POS,
+    val knobOffset: Vec = Vec.ZERO,
+)
+
+data class JoystickVisual(
+    val active: Boolean = false,
+    val alpha: Double = 0.0,
+    val origin: Vec = Vec.ZERO,
+    val neutralAxis: Vec = Vec.UP,
+    val currentAxis: Vec = Vec.UP,
+)
+
 data class PalmMenuVisual(
     val visible: Boolean = false,
     val palmPosition: Vec = Vec.ZERO,
@@ -75,52 +102,65 @@ data class HandGestureOutput(
     val palmMenu: PalmMenuVisual = PalmMenuVisual(),
     val teleportAim: TeleportAimVisual = TeleportAimVisual(),
     val trackingActive: Boolean = false,
+    val thrustOrb: ThrustOrbVisual = ThrustOrbVisual(),
+    val joystick: JoystickVisual = JoystickVisual(),
 ) {
     companion object {
         val IDLE = HandGestureOutput()
     }
 }
 
-/**
- * Pure Kotlin rodless hand-gesture flight controller ("Dynamic Air-Anchor").
- *
- * - Left pinch + 3D drag -> 6DoF linear thrust (deadzone 2cm, full at 12cm, curve x^1.8); release coasts.
- * - Left fist held -> velocity brake / match relative velocity.
- * - Left palm flipped toward eyes (> 0.25s) -> reveals compact palm micro-menu.
- * - Right pinch + planar drag -> yaw (X) & pitch (Y), plus simultaneous wrist-twist roll (+/-20..65 deg).
- * - Right quick pinch tap (< 0.28s, < 2.2cm) -> contextual interact (direct board / direct disembark).
- * - On foot: left pinch-drag walks smoothly; right pinch-hold aims ground teleport reticle, release teleports.
- * - Tracking drop / stale timestamps (> 0.20s) immediately drop anchors to zero unintended thrust or spin.
- */
+/** Pure hand controls. Tracking gates commands, while visual feedback runs on the scene clock. */
 class HandGestureFlight {
-    private var lastTimestampNanos: Long = -1L
-    private var staleSeconds: Double = 0.0
+    private var lastTimestampNanos = -1L
+    private var staleSeconds = 0.0
 
-    // Left hand state
-    private var leftPinching = false
+    private val fist = Dwell(FIST_DWELL_S)
+    private val stopPalm = Dwell(STOP_PALM_DWELL_S)
+    private val palmMenu = Dwell(PALM_HOLD_S)
     private var leftAnchor = Vec.ZERO
-    private var leftLastTip = Vec.ZERO
+    private var leftLastPalm = Vec.ZERO
     private var leftFade = 0.0
-    private var leftFistCandidate = 0.0
-    private var leftFisting = false
-    private var palmFlipHold = 0.0
-    private var palmMenuOpen = false
 
-    // Right hand state
-    private var rightPinching = false
-    private var rightAnchor = Vec.ZERO
-    private var rightLastTip = Vec.ZERO
-    private var rightFade = 0.0
+    var orbFloating = false
+        private set
+    private var consoleGrip = false
+    private var orbGrabbed = false
+    private var deployProgress = 0.0
+    private var knobOffset = Vec.ZERO
+
+    private var steering = false
+    private var rightThumbNeutral = Vec.UP
+    private var rightBasis = Vec.RIGHT
+    private var forwardBasis = Vec.FORWARD
     private var rightBaseBank = Vec.RIGHT
-    private var rightPinchDuration = 0.0
-    private var rightMaxTravel = 0.0
+    private var rightHoldDuration = 0.0
+    private var rightMaxTiltRad = 0.0
     private var rightCanTeleport = false
     private var pendingTeleportOffset: Vec? = null
+    private var rightOrigin = Vec.ZERO
+    private var rightAxis = Vec.UP
+    private var rightFade = 0.0
 
     fun reset() {
         lastTimestampNanos = -1L
         staleSeconds = 0.0
-        releaseAllOnTrackingLoss(FADE_DURATION)
+        fist.clear()
+        stopPalm.clear()
+        palmMenu.clear()
+        leftFade = 0.0
+        cancelSteering()
+        rightFade = 0.0
+        consoleGrip = false
+        orbFloating = false
+        orbGrabbed = false
+        deployProgress = 0.0
+        knobOffset = Vec.ZERO
+    }
+
+    fun toggleThrustOrb() {
+        orbFloating = !orbFloating
+        if (!orbFloating) orbGrabbed = false
     }
 
     fun update(
@@ -132,311 +172,302 @@ class HandGestureFlight {
         smoothMovement: Boolean = false,
         surfaceBasis: Attitude = IDENTITY,
     ): HandGestureOutput {
-        val safeDt = dt.coerceIn(0.0, 0.1)
-        if (frame == null || frame.timestampNanos <= 0L) {
-            return lostTracking(safeDt)
-        }
-        if (frame.timestampNanos == lastTimestampNanos) {
-            staleSeconds += safeDt
-        } else {
-            lastTimestampNanos = frame.timestampNanos
-            staleSeconds = 0.0
-        }
-        if (staleSeconds > STALE_TIMEOUT) {
-            return lostTracking(safeDt)
-        }
+        val safeDt = if (dt.isFinite()) dt.coerceIn(0.0, 0.1) else 0.0
+        val fresh = frame?.takeIf { isFresh(it.timestampNanos, safeDt) }
+        val left = fresh?.left?.takeIf { it.isFinite() }
+        val right = fresh?.right?.takeIf { it.isFinite() }
+        val tracked = left != null || right != null
+        val inCockpit = phase == GamePhase.LANDED_IDLE || phase == GamePhase.COCKPIT_FLIGHT
+        val onFoot = phase == GamePhase.ON_FOOT_SURFACE
+        val walking = onFoot && smoothMovement
+        val teleport = onFoot && !smoothMovement
 
-        val left = frame.left?.takeIf { it.isFinite() }
-        val right = frame.right?.takeIf { it.isFinite() }
-        if (left == null && right == null) return lostTracking(safeDt)
-        val headPos = frame.headPosition
+        updateLeft(left, fresh?.headPosition ?: Vec.ZERO, phase, safeDt)
+        // Always tick deployment and spring return, including panel and emulator frames.
+        val orbOwnsHand = updateOrb(if (palmMenu.active) null else right, inCockpit, safeDt)
 
-        // --- LEFT HAND: Fist (brake), Palm Flip (micro-menu), Pinch Air-Anchor (6DoF thrust / walk) ---
-        var thrustRight = 0.0
-        var thrustLift = 0.0
-        var thrustForward = 0.0
-        var brake = false
-        var palmPos = Vec.ZERO
-        var palmNorm = Vec.UP
-
-        if (left == null) {
-            leftPinching = false
-            leftFistCandidate = 0.0
-            leftFisting = false
-            palmFlipHold = 0.0
-            palmMenuOpen = false
-            leftFade = (leftFade - safeDt / FADE_DURATION).coerceAtLeast(0.0)
-        } else {
-            palmPos = left.palmPosition
-            palmNorm = left.palmNormal.unit()
-
-            // 1. Fist detection (with dwell & hysteresis)
-            if (leftFisting) {
-                if (left.fourFingerAvgDist > FIST_RELEASE_M) {
-                    leftFisting = false
-                    leftFistCandidate = 0.0
-                }
-            } else if (left.fourFingerAvgDist < FIST_ENGAGE_M) {
-                leftFistCandidate += safeDt
-                if (leftFistCandidate >= FIST_DWELL_S) {
-                    leftFisting = true
-                    leftPinching = false
-                }
-            } else {
-                leftFistCandidate = 0.0
-            }
-
-            // 2. Palm flip toward HMD (blocked while fisting or pinching)
-            val toHead = (headPos - left.palmPosition).unit()
-            val facingDot = if (toHead.length > 0.5) palmNorm dot toHead else 0.0
-            if (leftFisting || leftPinching) {
-                palmFlipHold = 0.0
-                palmMenuOpen = false
-            } else if (palmMenuOpen) {
-                if (facingDot < PALM_RELEASE_DOT) {
-                    palmMenuOpen = false
-                    palmFlipHold = 0.0
-                }
-            } else if (facingDot > PALM_ENGAGE_DOT) {
-                palmFlipHold += safeDt
-                if (palmFlipHold >= PALM_HOLD_S) {
-                    palmMenuOpen = true
-                }
-            } else {
-                palmFlipHold = 0.0
-            }
-
-            // 3. Left pinch Air-Anchor (disabled while fisting or palm menu open)
-            if (leftFisting || palmMenuOpen) {
-                leftPinching = false
-            } else if (leftPinching) {
-                if (isPinchReleased(left)) {
-                    leftPinching = false
-                }
-            } else if (isPinchEngaged(left)) {
-                leftPinching = true
-                leftAnchor = left.pinchPoint
-            }
-
-            if (leftPinching) {
-                leftLastTip = left.pinchPoint
-                leftFade = 1.0
-                val delta = left.pinchPoint - leftAnchor
-                thrustRight = responseCurve(delta.x)
-                thrustLift = responseCurve(delta.y)
-                thrustForward = responseCurve(-delta.z)
-            } else {
-                leftFade = (leftFade - safeDt / FADE_DURATION).coerceAtLeast(0.0)
-            }
-            brake = leftFisting && (phase == GamePhase.COCKPIT_FLIGHT)
-        }
-
-        // --- RIGHT HAND: Pinch Air-Anchor (Pitch/Yaw + Wrist-Twist Roll), Quick Tap Interact, On-Foot Teleport ---
         var pitch = 0.0
         var yaw = 0.0
         var roll = 0.0
         var interact = false
         var teleportTarget: Vec? = null
-        var teleportVisual = HandGestureOutput.IDLE.teleportAim
-
-        val onFoot = phase == GamePhase.ON_FOOT_SURFACE
-        if (!onFoot || smoothMovement) {
-            rightCanTeleport = false
-            pendingTeleportOffset = null
-        }
-        if (right == null || palmMenuOpen) {
-            rightPinching = false
-            rightCanTeleport = false
-            rightPinchDuration = 0.0
-            rightMaxTravel = 0.0
-            pendingTeleportOffset = null
-            rightFade = (rightFade - safeDt / FADE_DURATION).coerceAtLeast(0.0)
-        } else {
-            val wasPinching = rightPinching
-            if (rightPinching) {
-                if (isPinchReleased(right)) {
-                    rightPinching = false
-                }
-            } else if (isPinchEngaged(right)) {
-                rightPinching = true
-                rightCanTeleport = onFoot && !smoothMovement
-                rightAnchor = right.pinchPoint
-                rightBaseBank = projectBankAxis(right.knuckleAxis)
-                rightPinchDuration = 0.0
-                rightMaxTravel = 0.0
-                pendingTeleportOffset = null
+        if (right == null || palmMenu.active || orbOwnsHand) {
+            // Losing a pose or transferring control must never synthesize a release action.
+            cancelSteering()
+            if (orbOwnsHand || palmMenu.active) rightFade = 0.0
+        } else if (isThumbsUp(right)) {
+            rightAxis = right.thumbAxis.unit()
+            rightOrigin = right.palmPosition
+            if (!steering) startSteering(right, teleport)
+            rightHoldDuration += safeDt
+            val alignment = (rightAxis dot rightThumbNeutral).coerceIn(-1.0, 1.0)
+            rightMaxTiltRad = maxOf(rightMaxTiltRad, acos(alignment))
+            if (inCockpit || walking) {
+                yaw = tiltResponseCurve(atan2(rightAxis dot rightBasis, alignment))
             }
-
-            if (rightPinching) {
-                rightLastTip = right.pinchPoint
-                rightFade = 1.0
-                rightPinchDuration += safeDt
-                val delta = right.pinchPoint - rightAnchor
-                rightMaxTravel = maxOf(rightMaxTravel, delta.length)
-
-                if (onFoot) {
-                    if (smoothMovement) {
-                        yaw = responseCurve(delta.x)
-                    } else if (rightCanTeleport &&
-                        (rightPinchDuration > TAP_MAX_DURATION || rightMaxTravel > TAP_MAX_TRAVEL_M)) {
-                        val hit = projectDeckTeleport(right)
-                        pendingTeleportOffset = hit
-                        if (hit != null) {
-                            teleportVisual = TeleportAimVisual(active = true, localOffsetFromEye = hit)
-                        }
-                    }
-                } else {
-                    yaw = responseCurve(delta.x)
-                    pitch = responseCurve(delta.y)
-                    val currentBank = projectBankAxis(right.knuckleAxis)
-                    val twistRad = signedTwistRadians(rightBaseBank, currentBank)
-                    roll = rollResponseCurve(twistRad)
-                }
-            } else {
-                if (wasPinching) {
-                    if (rightPinchDuration <= TAP_MAX_DURATION && rightMaxTravel <= TAP_MAX_TRAVEL_M) {
-                        interact = true
-                    } else if (onFoot && !smoothMovement && pendingTeleportOffset != null) {
-                        // Preserve heading and tilt even after walking over a pole.
-                        val offset = pendingTeleportOffset!!
-                        val cosY = kotlin.math.cos(playerLocalYaw)
-                        val sinY = kotlin.math.sin(playerLocalYaw)
-                        val shipDx = cosY * offset.x + sinY * offset.z
-                        val shipDz = -sinY * offset.x + cosY * offset.z
-                        teleportTarget = playerLocalPos + surfaceBasis.rotate(Vec(shipDx, 0.0, shipDz))
-                    }
-                }
-                rightPinchDuration = 0.0
-                rightMaxTravel = 0.0
-                pendingTeleportOffset = null
-                rightFade = (rightFade - safeDt / FADE_DURATION).coerceAtLeast(0.0)
+            if (inCockpit) {
+                pitch = tiltResponseCurve(atan2(-(rightAxis dot forwardBasis), alignment))
+                roll = rollResponseCurve(signedTwistRadians(rightBaseBank, projectBankAxis(right.knuckleAxis)))
             }
+            rightCanTeleport = rightCanTeleport && teleport
+            pendingTeleportOffset = if (rightCanTeleport && !isQuickPulse()) projectDeckTeleport(right) else null
+        } else if (steering) {
+            interact = isQuickPulse()
+            if (!interact && teleport) {
+                // Resolve the last preview in the same tangent frame used by surface locomotion.
+                teleportTarget = pendingTeleportOffset?.let {
+                    val orientation = surfaceBasis * Attitude.axisAngle(Vec.UP, playerLocalYaw)
+                    playerLocalPos + orientation.rotate(it.copy(y = 0.0))
+                }
+            }
+            cancelSteering()
         }
+        rightFade = fade(rightFade, steering, safeDt)
 
-        val input = FlightInputState(
-            right = if (onFoot && !smoothMovement) 0.0 else thrustRight,
-            lift = if (phase == GamePhase.COCKPIT_FLIGHT || phase == GamePhase.LANDED_IDLE) thrustLift else 0.0,
-            forward = if (onFoot && !smoothMovement) 0.0 else thrustForward,
-            jump = onFoot && smoothMovement && thrustLift > .58,
+        val idle = HandGestureOutput.IDLE
+        val orbIdle = !orbFloating && deployProgress == 0.0 && knobOffset == Vec.ZERO
+        if (!tracked && leftFade == 0.0 && rightFade == 0.0 && orbIdle) return idle
+
+        val delta = if (fist.active && (inCockpit || walking)) leftLastPalm - leftAnchor else Vec.ZERO
+        // Spring displacement is purely visual as soon as the grip opens.
+        val orb = if (orbGrabbed) knobOffset else Vec.ZERO
+        val lift = responseCurve(delta.y)
+        val input = if (!tracked) FlightInputState.IDLE else FlightInputState(
+            right = (responseCurve(delta.x) + orbResponseCurve(orb.x)).coerceIn(-1.0, 1.0),
+            lift = if (inCockpit) (lift + orbResponseCurve(orb.y)).coerceIn(-1.0, 1.0) else 0.0,
+            forward = (responseCurve(-delta.z) + orbResponseCurve(-orb.z)).coerceIn(-1.0, 1.0),
+            jump = walking && lift > 0.58,
             pitch = pitch,
             yaw = yaw,
             roll = roll,
-            brake = brake,
+            brake = stopPalm.active,
             interact = interact,
             teleportTarget = teleportTarget,
         )
-        return buildOutput(
+        return HandGestureOutput(
             input = input,
-            palmInfo = if (palmMenuOpen) palmPos to palmNorm else null,
-            teleportVisual = teleportVisual,
-            trackingActive = true,
+            trackingActive = tracked,
+            leftTether = if (leftFade == 0.0) idle.leftTether
+                else PinchTetherVisual(true, leftFade, leftAnchor, leftLastPalm),
+            rightTether = idle.rightTether,
+            palmMenu = if (palmMenu.active && left != null)
+                PalmMenuVisual(true, left.palmPosition, left.palmNormal.unit()) else idle.palmMenu,
+            teleportAim = pendingTeleportOffset?.let { TeleportAimVisual(true, it) } ?: idle.teleportAim,
+            thrustOrb = if (orbIdle) idle.thrustOrb
+                else ThrustOrbVisual(orbFloating, orbGrabbed, deployProgress, knobOffset = knobOffset),
+            joystick = if (rightFade == 0.0) idle.joystick
+                else JoystickVisual(true, rightFade, rightOrigin, rightThumbNeutral, rightAxis),
         )
     }
 
-    private fun lostTracking(dt: Double): HandGestureOutput {
-        releaseAllOnTrackingLoss(dt)
-        if (leftFade == 0.0 && rightFade == 0.0) return HandGestureOutput.IDLE
-        return buildOutput(FlightInputState.IDLE, null, trackingActive = false)
+    private fun isFresh(timestamp: Long, dt: Double): Boolean {
+        if (timestamp <= 0L || timestamp < lastTimestampNanos) return false
+        if (timestamp == lastTimestampNanos) {
+            staleSeconds += dt
+        } else {
+            lastTimestampNanos = timestamp
+            staleSeconds = 0.0
+        }
+        return staleSeconds <= STALE_TIMEOUT
     }
 
-    private fun releaseAllOnTrackingLoss(dt: Double) {
-        leftPinching = false
-        rightPinching = false
-        leftFistCandidate = 0.0
-        leftFisting = false
-        palmFlipHold = 0.0
-        palmMenuOpen = false
-        rightPinchDuration = 0.0
-        rightMaxTravel = 0.0
+    private fun updateLeft(left: HandPoseSample?, head: Vec, phase: GamePhase, dt: Double) {
+        if (left == null) {
+            fist.clear()
+            stopPalm.clear()
+            palmMenu.clear()
+        } else {
+            val distance = left.fourFingerAvgDist
+            val wasFisting = fist.active
+            fist.update(distance < FIST_ENGAGE_M, distance <= FIST_RELEASE_M, dt)
+            if (fist.active) {
+                if (!wasFisting) leftAnchor = left.palmPosition
+                leftLastPalm = left.palmPosition
+                stopPalm.clear()
+                palmMenu.clear()
+            } else {
+                val normal = left.palmNormal.unit()
+                val forward = normal dot Vec.FORWARD
+                val towardEyes = normal dot (head - left.palmPosition).unit()
+                val open = distance > OPEN_PALM_MIN_M
+                val stillOpen = distance >= OPEN_PALM_RELEASE_M
+                if (phase == GamePhase.COCKPIT_FLIGHT) {
+                    stopPalm.update(open && forward > STOP_PALM_ENGAGE_DOT,
+                        stillOpen && forward >= STOP_PALM_RELEASE_DOT, dt)
+                } else stopPalm.clear()
+                if (stopPalm.active) palmMenu.clear()
+                else palmMenu.update(open && towardEyes > PALM_ENGAGE_DOT,
+                    stillOpen && towardEyes >= PALM_RELEASE_DOT, dt)
+            }
+        }
+        leftFade = fade(leftFade, fist.active, dt)
+    }
+
+    /** Returns whether this hand is reserved for the console or the floating hub. */
+    private fun updateOrb(right: HandPoseSample?, inCockpit: Boolean, dt: Double): Boolean {
+        if (!inCockpit) orbFloating = false
+        val nearConsole = inCockpit && right != null &&
+            right.palmPosition.distanceTo(CONSOLE_ORB_POS) <= CONSOLE_GRAB_RADIUS
+        val closing = right != null && right.fourFingerAvgDist < ORB_GRAB_ENGAGE_M
+        val holding = right != null && right.fourFingerAvgDist <= ORB_GRAB_RELEASE_M
+        // A single pickup cannot also steer, issue a pulse or undo a panel stow.
+        if (!nearConsole || !holding) consoleGrip = false
+        if (nearConsole && !orbFloating && closing && !consoleGrip) {
+            consoleGrip = true
+            orbFloating = true
+        }
+        val step = dt / ORB_DEPLOY_SECONDS
+        val progress = deployProgress + if (orbFloating) step else -step
+        deployProgress = when {
+            progress < 1e-9 -> 0.0
+            progress > 1.0 - 1e-9 -> 1.0
+            else -> progress
+        }
+
+        orbGrabbed = orbFloating && deployProgress > 0.65 && right != null &&
+            if (orbGrabbed) holding
+            else closing && right.palmPosition.distanceTo(FLOAT_ORB_POS) <= FLOAT_GRAB_RADIUS
+
+        if (orbGrabbed && right != null) {
+            knobOffset = (right.palmPosition - FLOAT_ORB_POS).limited(ORB_MAX_TRAVEL_M)
+        } else if (knobOffset != Vec.ZERO) {
+            knobOffset *= exp(-ORB_SPRING_RATE * dt)
+            if (knobOffset.length < 1e-4) knobOffset = Vec.ZERO
+        }
+        return orbGrabbed || consoleGrip || (nearConsole && !orbFloating)
+    }
+
+    private fun isThumbsUp(hand: HandPoseSample): Boolean {
+        if (hand.thumbAxis.length <= 0.5) return false
+        return if (steering) {
+            hand.fourFingerAvgDist <= 0.076 && hand.thumbExtensionDist >= 0.052
+        } else {
+            hand.fourFingerAvgDist < 0.060 && hand.thumbExtensionDist > 0.064 && hand.thumbAxis.unit().y > 0.25
+        }
+    }
+
+    private fun startSteering(right: HandPoseSample, teleport: Boolean) {
+        steering = true
+        rightThumbNeutral = rightAxis
+        rightBaseBank = projectBankAxis(right.knuckleAxis)
+        rightHoldDuration = 0.0
+        rightMaxTiltRad = 0.0
+        rightCanTeleport = teleport
+        val u = rightThumbNeutral
+        rightBasis = (Vec.RIGHT - u * (Vec.RIGHT dot u)).let { if (it.length < 1e-4) Vec.RIGHT else it.unit() }
+        forwardBasis = (u cross rightBasis).unit()
+    }
+
+    private fun cancelSteering() {
+        steering = false
         rightCanTeleport = false
         pendingTeleportOffset = null
-        leftFade = (leftFade - dt / FADE_DURATION).coerceAtLeast(0.0)
-        rightFade = (rightFade - dt / FADE_DURATION).coerceAtLeast(0.0)
     }
 
-    private fun buildOutput(
-        input: FlightInputState,
-        palmInfo: Pair<Vec, Vec>?,
-        teleportVisual: TeleportAimVisual = HandGestureOutput.IDLE.teleportAim,
-        trackingActive: Boolean,
-    ) = HandGestureOutput(
-        input = input,
-        leftTether = if (leftFade == 0.0) HandGestureOutput.IDLE.leftTether
-            else PinchTetherVisual(leftPinching || leftFade > 0.01, leftFade, leftAnchor, leftLastTip),
-        rightTether = if (rightFade == 0.0) HandGestureOutput.IDLE.rightTether
-            else PinchTetherVisual(rightPinching || rightFade > 0.01, rightFade, rightAnchor, rightLastTip),
-        palmMenu = if (palmInfo != null) PalmMenuVisual(true, palmInfo.first, palmInfo.second)
-            else HandGestureOutput.IDLE.palmMenu,
-        teleportAim = teleportVisual,
-        trackingActive = trackingActive,
-    )
-
-    private fun isPinchEngaged(hand: HandPoseSample): Boolean {
-        if (hand.middleRingLittleAvgDist <= ANTI_FIST_MIN_DIST_M) return false
-        val byDist = hand.pinchDistance < PINCH_ENGAGE_M
-        val bySdk = hand.sdkPinchValue != null && hand.sdkPinchValue >= SDK_PINCH_ENGAGE
-        return byDist || bySdk
-    }
-
-    private fun isPinchReleased(hand: HandPoseSample): Boolean {
-        val byDist = hand.pinchDistance > PINCH_RELEASE_M
-        val bySdk = hand.sdkPinchValue == null || hand.sdkPinchValue <= SDK_PINCH_RELEASE
-        return byDist && bySdk
-    }
+    private fun isQuickPulse() =
+        rightHoldDuration <= TAP_MAX_DURATION + 1e-9 && rightMaxTiltRad <= TAP_MAX_TILT_RAD + 1e-9
 
     private fun projectDeckTeleport(right: HandPoseSample): Vec? {
-        val origin = right.aimOrigin ?: right.pinchPoint
-        val dir = (right.aimDirection ?: Vec.FORWARD).unit()
-        // Ballistic range on the tangent plane. Locomotion resolves the actual
-        // terrain height and normal both for the preview and on release.
+        val origin = right.aimOrigin ?: right.palmPosition
+        // An upright thumb aims ahead. Its lateral tilt and downward angle refine the
+        // fallback ray on trackers that have joint data but no hand aim pose.
+        val dir = (right.aimDirection ?: Vec(rightAxis.x, minOf(0.0, rightAxis.y),
+            rightAxis.z - maxOf(0.0, rightAxis.y))).unit()
         if (dir.y > .7 || dir.length < .5) return null
         val velocity = dir * 7.0 + Vec.UP * 2.0
         val discriminant = velocity.y * velocity.y + 2 * 9.8 * (origin.y + EYE_HEIGHT_M)
         if (discriminant <= 0.0) return null
-        val t = (velocity.y + kotlin.math.sqrt(discriminant)) / 9.8
+        val t = (velocity.y + sqrt(discriminant)) / 9.8
         val hit = (origin + velocity * t).copy(y = 0.0).limited(MAX_TELEPORT_RANGE_M)
         if (hypot(hit.x, hit.z) < .2) return null
         return Vec(hit.x, -EYE_HEIGHT_M, hit.z)
     }
 
+    /** Debounce engagement only. A release or tracking loss clears the full dwell. */
+    private class Dwell(private val duration: Double) {
+        var active = false
+            private set
+        private var elapsed = 0.0
+
+        fun update(engage: Boolean, keep: Boolean, dt: Double) {
+            if (active) {
+                if (!keep) clear()
+            } else {
+                elapsed = if (engage) elapsed + dt else 0.0
+                active = elapsed + 1e-9 >= duration
+            }
+        }
+
+        fun clear() {
+            active = false
+            elapsed = 0.0
+        }
+    }
+
     companion object {
         private val IDENTITY = Attitude()
-        const val PINCH_ENGAGE_M = 0.028
-        const val PINCH_RELEASE_M = 0.042
-        const val SDK_PINCH_ENGAGE = 0.80
-        const val SDK_PINCH_RELEASE = 0.45
-        const val ANTI_FIST_MIN_DIST_M = 0.058
-        const val FIST_ENGAGE_M = 0.055
-        const val FIST_RELEASE_M = 0.072
-        const val FIST_DWELL_S = 0.08
-        const val PALM_ENGAGE_DOT = 0.72
+        const val FIST_ENGAGE_M = 0.058
+        const val FIST_RELEASE_M = 0.074
+        const val FIST_DWELL_S = 0.04
+        const val OPEN_PALM_MIN_M = 0.082
+        const val OPEN_PALM_RELEASE_M = 0.072
+        const val STOP_PALM_ENGAGE_DOT = 0.68
+        const val STOP_PALM_RELEASE_DOT = 0.52
+        const val STOP_PALM_DWELL_S = 0.08
+        const val PALM_ENGAGE_DOT = 0.70
         const val PALM_RELEASE_DOT = 0.52
-        const val PALM_HOLD_S = 0.25
-        const val DEADZONE_M = 0.020
-        const val FULL_TRAVEL_M = 0.120
-        const val CURVE_EXP = 1.8
-        const val ROLL_DEADZONE_RAD = 20.0 * PI / 180.0
-        const val ROLL_FULL_RAD = 65.0 * PI / 180.0
-        const val TAP_MAX_DURATION = 0.28
-        const val TAP_MAX_TRAVEL_M = 0.022
+        const val PALM_HOLD_S = 0.22
+        const val DEADZONE_M = 0.022
+        const val FULL_TRAVEL_M = 0.130
+        const val CURVE_EXP = 1.7
+
+        val CONSOLE_ORB_POS = Vec(0.0, -0.645, -0.68)
+        const val CONSOLE_GRAB_RADIUS = 0.16
+        val FLOAT_ORB_POS = Vec(0.27, -0.24, -0.44)
+        const val FLOAT_GRAB_RADIUS = 0.12
+        const val ORB_GRAB_ENGAGE_M = 0.062
+        const val ORB_GRAB_RELEASE_M = 0.076
+        const val ORB_MAX_TRAVEL_M = 0.095
+        const val ORB_DEADZONE_M = 0.012
+        const val ORB_FULL_TRAVEL_M = 0.082
+        const val ORB_CURVE_EXP = 1.5
+        const val ORB_DEPLOY_SECONDS = 0.25
+        const val ORB_SPRING_RATE = 18.0
+
+        const val TILT_DEADZONE_RAD = 8.0 * PI / 180.0
+        const val TILT_FULL_RAD = 38.0 * PI / 180.0
+        const val ROLL_DEADZONE_RAD = 28.0 * PI / 180.0
+        const val ROLL_FULL_RAD = 70.0 * PI / 180.0
+        const val TAP_MAX_DURATION = 0.30
+        const val TAP_MAX_TILT_RAD = 10.0 * PI / 180.0
         const val STALE_TIMEOUT = 0.20
         const val FADE_DURATION = 0.15
         const val EYE_HEIGHT_M = 1.43
         const val MAX_TELEPORT_RANGE_M = 10.0
 
-        fun responseCurve(displacementMeters: Double): Double {
-            val mag = abs(displacementMeters)
-            if (mag <= DEADZONE_M) return 0.0
-            val norm = ((mag - DEADZONE_M) / (FULL_TRAVEL_M - DEADZONE_M)).coerceIn(0.0, 1.0)
-            return sign(displacementMeters) * norm.pow(CURVE_EXP)
+        private fun fade(alpha: Double, active: Boolean, dt: Double): Double {
+            if (active) return 1.0
+            val remaining = alpha - dt / FADE_DURATION
+            return if (remaining < 1e-9) 0.0 else remaining
         }
 
-        fun rollResponseCurve(twistRadians: Double): Double {
-            val mag = abs(twistRadians)
-            if (mag <= ROLL_DEADZONE_RAD) return 0.0
-            val norm = ((mag - ROLL_DEADZONE_RAD) / (ROLL_FULL_RAD - ROLL_DEADZONE_RAD)).coerceIn(0.0, 1.0)
-            return sign(twistRadians) * norm.pow(1.5)
+        private fun curve(value: Double, deadzone: Double, full: Double, exponent: Double): Double {
+            if (abs(value) <= deadzone) return 0.0
+            val fraction = ((abs(value) - deadzone) / (full - deadzone)).coerceAtMost(1.0)
+            return sign(value) * fraction.pow(exponent)
         }
+
+        fun responseCurve(displacementMeters: Double) =
+            curve(displacementMeters, DEADZONE_M, FULL_TRAVEL_M, CURVE_EXP)
+
+        fun orbResponseCurve(displacementMeters: Double) =
+            curve(displacementMeters, ORB_DEADZONE_M, ORB_FULL_TRAVEL_M, ORB_CURVE_EXP)
+
+        fun tiltResponseCurve(tiltRadians: Double) =
+            curve(tiltRadians, TILT_DEADZONE_RAD, TILT_FULL_RAD, 1.6)
+
+        fun rollResponseCurve(twistRadians: Double) =
+            curve(twistRadians, ROLL_DEADZONE_RAD, ROLL_FULL_RAD, 1.5)
 
         fun projectBankAxis(knuckleAxis: Vec): Vec {
             val planar = Vec(knuckleAxis.x, knuckleAxis.y, 0.0)

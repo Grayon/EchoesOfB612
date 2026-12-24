@@ -43,7 +43,6 @@ import com.pico.spatial.core.lifecycle.Cancellable
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hand.HandAim
 import com.pico.spatial.tracking.hand.HandJoint
-import com.pico.spatial.tracking.hand.HandPinch
 import com.pico.spatial.tracking.hand.HandPose
 import com.pico.spatial.tracking.hand.HandTrackingData
 import com.pico.spatial.tracking.hmd.HMDPose
@@ -242,9 +241,14 @@ internal class FlightScene(
     private var running = false
 
     val beamTrigger: Entity? get() = live?.ship?.beamTrigger
-    val orbTrigger: Entity? get() = null
+    val orbTrigger: Entity? get() = live?.ship?.orbTrigger
 
-    fun toggleThrustOrb() {}
+    fun toggleThrustOrb() {
+        val phase = simulation.state.phase
+        if (phase != GamePhase.LANDED_IDLE && phase != GamePhase.COCKPIT_FLIGHT) return
+        input.toggleThrustOrb()
+        refreshHud()
+    }
 
     fun onHandData(data: HandTrackingData) {
         latestRawHands = Hands(data, System.nanoTime())
@@ -451,6 +455,7 @@ internal class FlightScene(
             ensureCurrent(token)
             val prepared = System.nanoTime()
             cleanup.onClose { content.clearAccessibilityActions(ship.beamTrigger) }
+            cleanup.onClose { content.clearAccessibilityActions(ship.orbTrigger) }
             cleanup.onClose { content.clearAccessibilityActions(shipStatus) }
             configureAccessibility(content, ship, shipStatus)
             val state = simulation.state
@@ -536,7 +541,7 @@ internal class FlightScene(
             val recalibrated = head != null &&
                 calibration.onHmdSample(head.position.vec(), head.rotation.attitude()) != null
             session.rig.sync(force = recalibrated, head = head)
-            // Release any pinch anchored in the previous coordinate system before sampling again.
+            // Release anchors captured in the previous coordinate system before sampling again.
             val blocked = input.panelVisible || guidePressed || releaseHandAnchors || recalibrated
             releaseHandAnchors = false
             val hands = if (blocked) null else latestRawHands?.takeIf {
@@ -595,11 +600,13 @@ internal class FlightScene(
             if (state.journal.phase == StoryPhase.FINALE_SYMPHONY) input.auditionId = null
             val listening = if (walking) handForward ?: headRotation.rotate(Vec.FORWARD) else Vec.FORWARD
             music.update(state, listening, dt, if (input.panelVisible) input.auditionId else null)
-            audio.gesture(handOut.leftTether.active || handOut.rightTether.active || handOut.palmMenu.visible)
+            audio.gesture(handOut.leftTether.active || handOut.joystick.active ||
+                handOut.thrustOrb.grabbed || handOut.palmMenu.visible)
             audio.update(state.phase, state.player.hatchOpen, state.systems.thrust.length,
                 state.systems.braking, state.systems.velocityMatched)
 
             val changed = prev.demo != state.demo || state.time < prev.time ||
+                handOut.thrustOrb.floating != lastTelemetry.thrustOrbFloating ||
                 prev.phase != state.phase || prev.systems.mode != state.systems.mode ||
                 prev.systems.lockedBodyId != state.systems.lockedBodyId || prev.settings != state.settings ||
                 state.journal !== prev.journal ||
@@ -609,7 +616,12 @@ internal class FlightScene(
                 hudAt = state.time + 0.12
                 val hud = lastTelemetry
                 val last = lastAccessible
+                if (last?.thrustOrbFloating != hud.thrustOrbFloating) {
+                    ship.orbTrigger.components.get<AccessibilityComponent>()?.value =
+                        if (hud.thrustOrbFloating) "已浮出" else "已收回"
+                }
                 if (last == null || last.phase != hud.phase || last.mode != hud.mode ||
+                    last.thrustOrbFloating != hud.thrustOrbFloating ||
                     last.lockedName != hud.lockedName || last.speedMetersPerSec != hud.speedMetersPerSec ||
                     last.altitudeMeters != hud.altitudeMeters
                 ) {
@@ -689,6 +701,7 @@ internal class FlightScene(
             guideVisible = guideVisible,
             guideDismissed = guideDismissed,
             handsPrimary = !keyboardOnly || handOut.trackingActive,
+            thrustOrbFloating = input.thrustOrbFloating,
             journal = state.journal,
             recentTitle = state.journal.recent(state.time)?.title,
             signalId = signal?.signal?.id,
@@ -751,8 +764,8 @@ internal class FlightScene(
     private fun convertHands(seatedOrigin: Entity, sample: Hands, headPos: Vec, headFwd: Vec): HandTrackingFrame {
         val data = sample.data
         return HandTrackingFrame(
-            left = data.left?.let { sampleHand(seatedOrigin, it, data.leftPinch, data.leftAim, isLeft = true) },
-            right = data.right?.let { sampleHand(seatedOrigin, it, data.rightPinch, data.rightAim, isLeft = false) },
+            left = data.left?.let { sampleHand(seatedOrigin, it, data.leftAim, isLeft = true) },
+            right = data.right?.let { sampleHand(seatedOrigin, it, data.rightAim, isLeft = false) },
             headPosition = headPos,
             headForward = headFwd,
             timestampNanos = sample.receivedNanos,
@@ -762,7 +775,6 @@ internal class FlightScene(
     private fun sampleHand(
         seatedOrigin: Entity,
         pose: HandPose,
-        pinch: HandPinch?,
         aim: HandAim?,
         isLeft: Boolean,
     ): HandPoseSample? {
@@ -776,6 +788,7 @@ internal class FlightScene(
         val wrist = seatedOrigin.convertPositionFrom(rawWrist, null).vec()
         val palm = seatedOrigin.convertPositionFrom(rawPalm, null).vec()
         val thumbTip = joint(HandJoint.Index.THUMB_TIP)
+        val thumbProx = joint(HandJoint.Index.THUMB_PROXIMAL)
         val indexTip = joint(HandJoint.Index.INDEX_TIP)
         val middleTip = joint(HandJoint.Index.MIDDLE_TIP)
         val ringTip = joint(HandJoint.Index.RING_TIP)
@@ -789,45 +802,34 @@ internal class FlightScene(
         val palmNormal = (if (isLeft) vLittle cross vIndex else vIndex cross vLittle).unit()
         val knuckleAxis = indexProx - littleProx
 
-        val pinchPoint = if (pinch != null && pinch.isReady) {
-            seatedOrigin.convertPositionFrom(pinch.pinchPose.position, null).vec()
-        } else {
-            (thumbTip + indexTip) * 0.5
-        }
-        val pinchDist = (thumbTip - indexTip).length
-        val sdkPinch = if (pinch != null && pinch.isReady) pinch.pinchValue.toDouble() else null
-
+        val indexExtension = (indexTip - palm).length
         val threeAvg = ((middleTip - palm).length + (ringTip - palm).length + (littleTip - palm).length) / 3.0
-        val fourAvg = ((indexTip - palm).length + threeAvg * 3.0) / 4.0
-
-        val aimOrigin = if (aim != null && aim.isReady) {
-            seatedOrigin.convertPositionFrom(aim.aimPose.position, null).vec()
-        } else {
-            indexProx
-        }
-        val aimDir = if (aim != null && aim.isReady) {
-            seatedOrigin.convertRotationFrom(aim.aimPose.rotation, null).attitude().rotate(Vec.FORWARD)
-        } else {
-            (indexTip - indexProx).unit()
-        }
+        val fourAvg = (indexExtension + threeAvg * 3.0) / 4.0
+        // A curled index finger is a poor substitute for an unavailable aim ray.
+        val ray = aim?.takeIf { it.isReady }?.aimPose
 
         return HandPoseSample(
-            pinchPoint = pinchPoint,
-            pinchDistance = pinchDist,
-            sdkPinchValue = sdkPinch,
+            pinchPoint = (thumbTip + indexTip) * 0.5,
+            pinchDistance = (thumbTip - indexTip).length,
             palmPosition = palm,
             palmNormal = palmNormal,
             knuckleAxis = knuckleAxis,
             middleRingLittleAvgDist = threeAvg,
             fourFingerAvgDist = fourAvg,
-            aimOrigin = aimOrigin,
-            aimDirection = aimDir,
+            aimOrigin = ray?.let { seatedOrigin.convertPositionFrom(it.position, null).vec() },
+            aimDirection = ray?.let { seatedOrigin.convertRotationFrom(it.rotation, null).attitude().rotate(Vec.FORWARD) },
+            thumbAxis = (thumbTip - thumbProx).unit(),
+            thumbExtensionDist = (thumbTip - indexProx).length,
+            indexExtensionDist = indexExtension,
         )
     }
 
     private fun configureAccessibility(content: SpatialViewContent, ship: CockpitBuilder, shipStatus: Entity) {
         ship.beamTrigger.components.set(
             AccessibilityComponent("船底牵引光束", "登船直入驾驶座").apply { isAccessibilityElement = true }
+        )
+        ship.orbTrigger.components.set(
+            AccessibilityComponent("六向推力球", "已收回").apply { isAccessibilityElement = true }
         )
         shipStatus.components.set(
             AccessibilityComponent("沙漠号飞船", phaseLabel(simulation.state.phase)).apply {
@@ -838,9 +840,16 @@ internal class FlightScene(
         content.setAccessibilityActions(ship.beamTrigger, "boarding.beam") {
             onClick { input.triggerBoard(); true }
         }
+        content.setAccessibilityActions(ship.orbTrigger, "flight.thrustOrb") {
+            onClick { toggleThrustOrb(); true }
+            customActions = listOf(
+                CustomAccessibilityAction("浮出或收回六向推力球") { toggleThrustOrb(); true },
+            )
+        }
         content.setAccessibilityActions(shipStatus, "flight.ship") {
             customActions = listOf(
                 CustomAccessibilityAction("牵引光束登船") { input.triggerBoard(); true },
+                CustomAccessibilityAction("切换悬浮六向推力球") { toggleThrustOrb(); true },
                 CustomAccessibilityAction("上升四秒") { input.actuate(FlightInputState(lift = 1.0), 4.0) },
                 CustomAccessibilityAction("前推两秒") { input.actuate(FlightInputState(forward = 1.0), 2.0) },
                 CustomAccessibilityAction("速度匹配刹车") { input.actuate(FlightInputState(brake = true), 2.5) },

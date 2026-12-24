@@ -559,63 +559,106 @@ class FullPlaythroughTest {
 
     @Test fun handGestureAndEdgeCaseResilience() {
         val input = UnifiedFlightInput()
-        val left = HandPoseSample(
-            pinchPoint = Vec(-.2, -.25, -.38), pinchDistance = .018,
+        val fist = HandPoseSample(
+            pinchPoint = Vec(-.2, -.25, -.38), pinchDistance = .07,
             palmPosition = Vec(-.2, -.28, -.33), palmNormal = Vec.UP * -1.0,
-            knuckleAxis = Vec.RIGHT, middleRingLittleAvgDist = .095, fourFingerAvgDist = .095,
+            knuckleAxis = Vec.RIGHT, middleRingLittleAvgDist = .045, fourFingerAvgDist = .045,
+            thumbExtensionDist = .04,
         )
-        val right = left.copy(pinchPoint = Vec(.2, -.25, -.38))
-        var timestamp = 0L
-        fun sample(l: HandPoseSample? = null, r: HandPoseSample? = null, aim: Vec = Vec.FORWARD): FlightInputState {
-            timestamp += 50_000_000L
-            input.handsChanged(HandTrackingFrame(l, r, headForward = aim, timestampNanos = timestamp))
-            return input.sample(.05, state.phase, state.player.localPosition, state.player.localYaw,
+        val open = fist.copy(middleRingLittleAvgDist = .095, fourFingerAvgDist = .095)
+        val thumb = fist.copy(palmPosition = Vec(.42, -.25, -.38), thumbAxis = Vec.UP, thumbExtensionDist = .082)
+        val openRight = open.copy(palmPosition = thumb.palmPosition)
+        val dt = .05
+        fun frame(left: HandPoseSample? = null, right: HandPoseSample? = null, aim: Vec = Vec.FORWARD): FlightInputState {
+            val timestamp = ((state.time + dt) * 1e9).toLong()
+            input.handsChanged(HandTrackingFrame(left, right, headForward = aim, timestampNanos = timestamp))
+            val control = input.sample(dt, state.phase, state.player.localPosition, state.player.localYaw,
                 state.player.surfaceBasis, state.settings.smoothMovement)
+            tick(control, dt)
+            return control
         }
-        fun tap(aim: Vec = Vec.FORWARD): FlightInputState {
-            sample(r = right, aim = aim)
-            return sample(r = right.copy(pinchDistance = .07), aim = aim)
+        fun pulse(aim: Vec = Vec.FORWARD): FlightInputState {
+            assertFalse(frame(right = thumb, aim = aim).interact)
+            return frame(right = openRight, aim = aim)
         }
-        tick(tap())
-        awaitState("tap boarding", 1, { state.phase == GamePhase.BOARDING_BEAM })
-        board()
-        assertFalse(sample(left).steering)
-        val lift = sample(left.copy(pinchPoint = left.pinchPoint + Vec.UP * .13))
-        assertEquals(1.0, lift.lift, 1e-8)
-        repeat(75) { tick(lift) }
-        assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
-        sample(r = right)
-        val steer = sample(r = right.copy(pinchPoint = right.pinchPoint + Vec(.13, .13, .0),
-            knuckleAxis = Vec.UP * -1.0))
+        fun boardAndLaunch(): FlightInputState {
+            assertEquals(GamePhase.ON_FOOT_SURFACE, state.phase)
+            assertTrue(pulse().interact)
+            assertEquals(Flight.BOARDING_RING, state.player.blinkDestination)
+            awaitState("thumbs-up boarding", 1, { state.phase == GamePhase.BOARDING_BEAM })
+            board()
+            assertFalse(frame(left = fist).steering)
+            val up = fist.copy(palmPosition = fist.palmPosition + Vec.UP * .13)
+            val lift = frame(left = up)
+            assertEquals(1.0, lift.lift, 1e-8)
+            repeat(11) { frame(left = up) }
+            assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
+            return lift
+        }
+
+        assertEquals(Flight.PIER_START, state.player.localPosition)
+        boardAndLaunch()
+        assertFalse(frame(right = thumb).steering)
+        val steer = frame(right = thumb.copy(thumbAxis = Vec(1.0, 1.0, 1.0).unit(), knuckleAxis = Vec.UP * -1.0))
         assertTrue(steer.yaw > .99 && steer.pitch > .99 && steer.roll > .99)
-        tick(steer)
-        val fist = left.copy(middleRingLittleAvgDist = .04, fourFingerAvgDist = .04)
-        assertFalse(sample(fist).brake)
-        val brake = sample(fist)
+        assertTrue(input.lastHandOutput.joystick.active)
+        assertFalse(frame(right = openRight).interact)
+
+        input.toggleThrustOrb()
+        repeat(5) { frame() }
+        assertTrue(input.lastHandOutput.thrustOrb.floating)
+        assertEquals(1.0, input.lastHandOutput.thrustOrb.deployProgress, 0.0)
+        val center = com.b612.echoes.input.HandGestureFlight.FLOAT_ORB_POS
+        val grip = fist.copy(palmPosition = center)
+        assertEquals(Vec.ZERO, frame(right = grip).thrust)
+        assertTrue(input.lastHandOutput.thrustOrb.grabbed)
+        val dragged = grip.copy(palmPosition = center + Vec(.05, .05, -.05))
+        val drag = frame(right = dragged)
+        assertTrue(drag.right > 0.0 && drag.lift > 0.0 && drag.forward > 0.0)
+        assertTrue(input.lastHandOutput.thrustOrb.grabbed)
+        assertEquals(drag.thrust, state.systems.thrust)
+        val release = frame(right = openRight.copy(palmPosition = dragged.palmPosition))
+        assertFalse(release.steering || release.interact || input.lastHandOutput.thrustOrb.grabbed)
+        assertEquals(Vec.ZERO, state.systems.thrust)
+        input.toggleThrustOrb()
+        repeat(7) { assertFalse(frame().steering) }
+        val stowed = input.lastHandOutput.thrustOrb
+        assertFalse(stowed.floating || stowed.grabbed)
+        assertEquals(0.0, stowed.deployProgress, 0.0)
+        assertEquals(Vec.ZERO, stowed.knobOffset)
+
+        val stop = open.copy(palmNormal = Vec.FORWARD)
+        assertFalse(frame(left = stop).brake)
+        val brake = frame(left = stop)
         assertTrue(brake.brake && !brake.steering)
-        repeat(120) { tick(brake) }
+        repeat(20) { frame(left = stop) }
         assertTrue(state.systems.velocityMatched)
-        val palm = left.copy(pinchDistance = .07, palmNormal = (Vec.ZERO - left.palmPosition).unit())
-        repeat(6) { sample(palm) }
-        assertTrue(input.lastHandOutput.palmMenu.visible)
-        input.triggerLanding() // HomeStage's in-flight palm button
-        assertEquals(FlightSubMode.LANDING_ASSIST, tick(sample(palm)).systems.mode)
-        repeat(5) { input.sample(.05, state.phase) } // no new tracking timestamp
+
+        val palm = open.copy(palmNormal = (Vec.ZERO - open.palmPosition).unit())
+        repeat(4) { frame(left = palm) }
+        assertFalse(input.lastHandOutput.palmMenu.visible)
+        frame(left = palm)
+        assertTrue(input.lastHandOutput.trackingActive && input.lastHandOutput.palmMenu.visible)
+        input.triggerLanding()
+        frame(left = palm)
+        assertEquals(FlightSubMode.LANDING_ASSIST, state.systems.mode)
+        repeat(5) { tick(input.sample(dt, state.phase), dt) } // No new tracking timestamp.
         assertFalse(input.lastHandOutput.trackingActive || input.lastHandOutput.palmMenu.visible)
         val landKey = FlightInputState(toggleLanding = true)
         repeat(3) {
             assertEquals(FlightSubMode.MANUAL, tick(landKey).systems.mode)
             assertEquals(FlightSubMode.LANDING_ASSIST, tick(landKey).systems.mode)
         }
-        sample(left)
-        val down = sample(left.copy(pinchPoint = left.pinchPoint - Vec.UP * .13))
+        frame(left = fist)
+        val down = frame(left = fist.copy(palmPosition = fist.palmPosition - Vec.UP * .13))
         assertTrue(down.lift < -.99)
         awaitState("gesture descent", 6, { state.phase == GamePhase.LANDED_IDLE }) { down }
-        assertEquals(GamePhase.DISEMBARKING, tick(tap()).phase)
+        assertTrue(pulse().interact)
+        assertEquals(GamePhase.DISEMBARKING, state.phase)
         repeat(8) { tick(FlightInputState(disembark = true, toggleLanding = true, toggleAutopilot = true)) }
-        awaitState("tap exit", 2, { state.phase == GamePhase.ON_FOOT_SURFACE })
-        board()
-        launch()
+        awaitState("thumbs-up exit", 2, { state.phase == GamePhase.ON_FOOT_SURFACE })
+        val lift = boardAndLaunch()
+        flyAbove(Solar.home, 330.0)
 
         for (invalid in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             val old = state
@@ -627,17 +670,20 @@ class FullPlaythroughTest {
         assertNull(state.systems.lockedBodyId)
         assertEquals(Vec.ZERO, Vec.ZERO.unit())
 
-        val aim = gaze(Solar.home)
-        assertFalse(tap(aim).toggleLock)
-        val single = List(10) { sample(aim = aim) }.single { it.toggleLock }
-        tick(single)
+        fun singlePulse(aim: Vec) {
+            assertFalse(pulse(aim).toggleLock)
+            val single = List(10) { frame(aim = aim) }.single { it.toggleLock }
+            assertEquals(aim, single.aim)
+        }
+        singlePulse(gaze(Solar.home))
         assertEquals(Solar.home.id, state.systems.lockedBodyId)
-        assertFalse(tap(aim).toggleLock)
-        val double = tap(aim)
-        assertTrue(double.toggleAutopilot && double.requireTargetGaze)
-        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, tick(double).systems.mode)
+        val aim = gaze(Solar.home)
+        assertFalse(pulse(aim).toggleLock)
+        val double = pulse(aim)
+        assertTrue(double.toggleAutopilot && double.requireTargetGaze && !double.toggleLock)
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, state.systems.mode)
         awaitState("reverse burn", 15, { state.systems.mode == FlightSubMode.AUTOPILOT_BRAKE })
-        tick(FlightInputState(toggleLock = true))
+        singlePulse(gaze(Solar.home))
         assertNull(state.systems.lockedBodyId)
         assertEquals(FlightSubMode.MANUAL, state.systems.mode)
         val other = worlds.drop(1).first { Pilot.candidate(state, gaze(it), manual = true)?.orbit?.body == it }
