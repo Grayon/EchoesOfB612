@@ -34,6 +34,7 @@ class SeatedOriginCalibrator(seatHeightStep: Int = 0) {
         if (!delaySeconds.isFinite() || delaySeconds <= 0.0) {
             requestRecenter()
         } else {
+            recenterPending = false
             recenterCountdownSeconds = delaySeconds
         }
     }

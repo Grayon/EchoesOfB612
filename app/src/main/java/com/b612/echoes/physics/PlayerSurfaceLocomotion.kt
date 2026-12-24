@@ -122,20 +122,25 @@ object PlayerSurfaceLocomotion {
         val now = state.time + dt
         val body = requireNotNull(state.landedBody)
         val yawAxis = input.yaw.coerceIn(-1.0, 1.0)
-        val turn = if (!state.settings.snapTurn) yawAxis * 1.7 * dt
-            else if (abs(yawAxis) > .55 && !prev.turnLatched) sign(yawAxis) * PI / 6 else 0.0
+        val turn = when {
+            input.snapTurnStep != 0 -> input.snapTurnStep.coerceIn(-1, 1) * (PI / 6.0)
+            !state.settings.snapTurn -> yawAxis * 1.7 * dt
+            abs(yawAxis) > .55 && !prev.turnLatched -> sign(yawAxis) * PI / 6
+            else -> 0.0
+        }
         val yaw = atan2(sin(prev.localYaw - turn), cos(prev.localYaw - turn))
         val latched = abs(yawAxis) > if (prev.turnLatched) .23 else .55
         val next = if (yaw == prev.localYaw && latched == prev.turnLatched && prev.hatchOpen == 1.0) prev
             else prev.copy(localYaw = yaw, turnLatched = latched, hatchOpen = 1.0)
 
-        val board = (input.board || input.interact || input.disembark) && canBoard(state)
-        // The pier is a boarding interaction, even where its end lies beyond blink range.
-        if (board) return next.copy(blinkStart = now, blinkDestination = Flight.BOARDING_RING)
-        val request = input.teleportTarget
-        if (request != null && prev.blinkDestination == null && prev.jumpHeight == 0.0 &&
-            request.distanceTo(prev.localPosition) <= MAX_TELEPORT + .01) {
-            return next.copy(blinkStart = now, blinkDestination = request)
+        if (state.phase == GamePhase.ON_FOOT_SURFACE && prev.blinkDestination == null && prev.jumpHeight == 0.0) {
+            // Explicit boarding can recall a seated explorer anywhere on this surface.
+            val destination = when {
+                input.board || ((input.interact || input.disembark) && canBoard(state)) -> Flight.BOARDING_RING
+                input.stepForward -> aimPoint(state.copy(player = next), Vec.FORWARD * 3.5).eye
+                else -> input.teleportTarget?.takeIf { it.distanceTo(prev.localPosition) <= MAX_TELEPORT + .01 }
+            }
+            if (destination != null) return next.copy(blinkStart = now, blinkDestination = destination)
         }
         if (prev.blinkDestination != null && now - prev.blinkStart < BLINK_SECONDS / 2) return next
         val wanted = prev.blinkDestination ?: if (input.right == 0.0 && input.forward == 0.0) prev.localPosition

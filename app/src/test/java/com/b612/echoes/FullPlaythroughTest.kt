@@ -566,123 +566,257 @@ class FullPlaythroughTest {
             knuckleAxis = Vec.RIGHT, middleRingLittleAvgDist = .045, fourFingerAvgDist = .045,
             thumbExtensionDist = .04,
         )
+        fun HandPoseSample.moved(delta: Vec) =
+            copy(palmPosition = palmPosition + delta, pinchPoint = pinchPoint + delta)
+        val rightFist = fist.moved(Vec.RIGHT * .62).copy(thumbExtensionDist = .082)
         val open = fist.copy(middleRingLittleAvgDist = .095, fourFingerAvgDist = .095)
-        val thumb = fist.copy(palmPosition = Vec(.42, -.25, -.38), thumbAxis = Vec.UP, thumbExtensionDist = .082)
-        val openRight = open.copy(palmPosition = thumb.palmPosition)
-        val center = HandGestureFlight.FLOAT_ORB_POS
-        val grip = fist.copy(palmPosition = center)
+        val openRight = open.moved(Vec.RIGHT * .62)
         val dt = .05
-        fun frame(left: HandPoseSample? = null, right: HandPoseSample? = null, aim: Vec = Vec.FORWARD): FlightInputState {
-            val timestamp = ((state.time + dt) * 1e9).toLong()
-            input.handsChanged(HandTrackingFrame(left, right, headForward = aim, timestampNanos = timestamp))
-            val control = input.sample(dt, state.phase, state.player.localPosition, state.player.localYaw,
+        fun sample(seconds: Double = dt): FlightInputState {
+            val control = input.sample(seconds, state.phase, state.player.localPosition, state.player.localYaw,
                 state.player.surfaceBasis, state.settings.smoothMovement,
                 landingAssist = state.systems.mode == FlightSubMode.LANDING_ASSIST)
-            tick(control, dt)
+            tick(control, seconds)
             return control
         }
-        fun pulse(aim: Vec = Vec.FORWARD): FlightInputState {
-            assertFalse(frame(right = thumb, aim = aim).interact)
-            return frame(right = openRight, aim = aim)
+        fun frame(left: HandPoseSample? = null, right: HandPoseSample? = null, seconds: Double = dt): FlightInputState {
+            val hands = if (left == null && right == null) null else {
+                HandTrackingFrame(left, right, timestampNanos = ((state.time + seconds) * 1e9).toLong())
+            }
+            input.handsChanged(hands)
+            val control = sample(seconds)
+            if (hands != null) {
+                assertFalse("Unexpected hand action: $control", control.interact || control.board ||
+                    control.disembark || control.brake ||
+                    control.toggleLock || control.toggleAutopilot)
+                assertNull(control.teleportTarget)
+            }
+            return control
         }
+        fun checkThrust(expected: Vec, control: FlightInputState) {
+            assertEquals(context(), GamePhase.COCKPIT_FLIGHT, state.phase)
+            assertEquals("Expected $expected, got ${control.thrust}", 0.0, (expected - control.thrust).length, 1e-9)
+            assertEquals(control.thrust, state.systems.thrust)
+            assertEquals(0.0, abs(control.yaw) + abs(control.pitch) + abs(control.roll), 0.0)
+        }
+        fun releaseRightFist() {
+            assertEquals(idle, frame(right = rightFist))
+            repeat(4) { assertEquals(idle, frame(right = openRight)) }
+        }
+
+        // Hands walk continuously even when the stick would aim a blink.
+        assertEquals(GamePhase.ON_FOOT_SURFACE, state.phase)
+        assertEquals(Flight.PIER_START, state.player.localPosition)
+        assertFalse(state.settings.smoothMovement)
+        val signs = listOf(1.0, -1.0)
+        for (sign in signs) {
+            assertEquals(idle, frame(fist, rightFist))
+            repeat(2) {
+                val before = state.player
+                val walk = frame(fist.moved(Vec.FORWARD * (.13 * sign)), rightFist)
+                assertEquals(sign, walk.forward, 1e-9)
+                val stride = before.localOrientation.rotate(Vec.FORWARD) * (Walk.WALK_SPEED * dt * sign)
+                assertEquals(0.0, (state.player.localPosition - before.localPosition - stride).length, 1e-9)
+                assertNull(state.player.blinkDestination)
+            }
+            val yaw = state.player.localYaw
+            val turn = frame(fist, rightFist.moved(Vec.RIGHT * (.13 * sign)))
+            assertEquals(sign, turn.yaw, 1e-9)
+            assertEquals(yaw - sign * Math.PI / 6, state.player.localYaw, 1e-9)
+            repeat(3) { assertEquals(idle, frame(open, openRight)) }
+            assertNull(state.player.blinkDestination)
+            assertEquals(GamePhase.ON_FOOT_SURFACE, state.phase)
+        }
+
+        // Turn away from the ship and step off the pier, beyond even ordinary teleport range.
+        repeat(4) {
+            val yaw = state.player.localYaw
+            input.triggerSnapTurn(1)
+            assertEquals(1, frame().snapTurnStep)
+            assertEquals(yaw - Math.PI / 6, state.player.localYaw, 1e-9)
+        }
+        val step = Walk.aimPoint(state, Vec.FORWARD * 3.5)
+        input.triggerStepForward()
+        assertTrue(frame().stepForward)
+        assertEquals(0.0, (step.eye - requireNotNull(state.player.blinkDestination)).length, 1e-8)
+        awaitState("seated step", 1, { state.player.blinkDestination == null })
+        assertEquals(0.0, (step.eye - state.player.localPosition).length, 1e-8)
+        assertFalse(Walk.canBoard(state))
+        assertTrue(Walk.distanceToBeam(state.player.localPosition) > 10.01)
+
         fun boardAndLaunch(): FlightInputState {
             assertEquals(GamePhase.ON_FOOT_SURFACE, state.phase)
-            assertTrue(pulse().interact)
+            input.triggerBoard()
+            assertTrue(frame().board)
             assertEquals(Flight.BOARDING_RING, state.player.blinkDestination)
-            awaitState("thumbs-up boarding", 1, { state.phase == GamePhase.BOARDING_BEAM })
+            awaitState("boarding recall", 1, { state.phase == GamePhase.BOARDING_BEAM })
             board()
-            input.toggleThrustOrb()
-            repeat(5) { frame() }
-            assertFalse(frame(left = fist).steering)
-            val lift = frame(left = fist.copy(palmPosition = fist.palmPosition + Vec.FORWARD * .13))
-            assertEquals(1.0, lift.lift, 1e-8)
+            releaseRightFist()
+            assertEquals(GamePhase.LANDED_IDLE, state.phase)
+            assertEquals(idle, frame(fist))
+            assertEquals(Vec.ZERO, frame(fist.moved(Vec.UP * -.13)).thrust)
+            assertEquals(Vec.ZERO, frame(fist.moved(Vec.FORWARD * .13)).thrust)
+            assertEquals(GamePhase.LANDED_IDLE, state.phase)
+            val raised = fist.moved(Vec.UP * .13)
+            val lift = frame(raised)
+            assertEquals(1.0, lift.lift, 1e-9)
             assertEquals(0.0, lift.forward, 0.0)
-            assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
-            // After takeoff only the orb can sustain the vertical climb.
-            val up = grip.copy(palmPosition = center + Vec.UP * .09)
-            repeat(11) { assertEquals(Vec.UP, frame(right = up).thrust) }
-            input.toggleThrustOrb()
-            assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
+            checkThrust(Vec.UP, lift)
+            repeat(17) { checkThrust(Vec.UP, frame(raised)) }
+            assertTrue(requireNotNull(LandingController.nearby(state)).height > 0.0)
             return lift
         }
-
-        assertEquals(Flight.PIER_START, state.player.localPosition)
         boardAndLaunch()
-        assertFalse(frame(left = fist).steering)
-        for (travel in listOf(0.0, .13, -.13)) {
-            val moved = frame(left = fist.copy(palmPosition = fist.palmPosition + Vec(.15, -.15, -travel)))
-            assertEquals(0.0, moved.right, 0.0)
-            assertEquals(0.0, moved.lift, 0.0)
-            assertEquals(travel / .13, moved.forward, 1e-8)
+        for (sign in signs) {
+            val sideways = Vec.RIGHT * (.13 * sign)
+            val throttle = frame(fist.moved(sideways + Vec.FORWARD * (.13 * sign)))
+            assertEquals(0.0, throttle.right, 0.0)
+            checkThrust(Vec.FORWARD * sign, throttle)
+            checkThrust(Vec.UP * sign, frame(fist.moved(sideways + Vec.UP * (.13 * sign))))
+            val combined = (Vec.UP + Vec.FORWARD) * sign
+            checkThrust(combined, frame(fist.moved(sideways + combined * .13)))
         }
-        assertFalse(frame(right = thumb).steering)
-        val steer = frame(right = thumb.copy(thumbAxis = Vec(1.0, 1.0, 1.0).unit(), knuckleAxis = Vec.UP * -1.0))
-        assertTrue(steer.yaw > .99 && steer.pitch > .99 && steer.roll > .99)
-        assertTrue(input.lastHandOutput.joystick.active)
-        assertFalse(frame(right = openRight).interact)
+        // A tracked opening keeps the anchor through 11 physics steps and releases at 0.10 s.
+        val forwardPalm = open.copy(palmNormal = Vec.FORWARD)
+        val raisedPalm = forwardPalm.moved(Vec.UP * .13)
+        checkThrust(Vec.UP, frame(fist.moved(Vec.UP * .13)))
+        checkThrust(Vec.UP, frame(raisedPalm, seconds = 11 * DT))
+        checkThrust(Vec.ZERO, frame(raisedPalm, seconds = DT))
+        repeat(6) { assertEquals(idle, frame(forwardPalm)) }
 
+        assertEquals(idle, frame(right = rightFist))
+        assertTrue(input.lastHandOutput.joystick.active)
+        fun twist(degrees: Double): HandPoseSample {
+            val radians = Math.toRadians(degrees)
+            return rightFist.copy(knuckleAxis = Vec(Math.cos(radians), -Math.sin(radians), 0.0))
+        }
+        for (sign in signs) {
+            val yaw = frame(right = rightFist.moved(Vec.RIGHT * (.13 * sign)))
+            assertEquals(sign, yaw.yaw, 1e-9)
+            assertEquals(0.0, yaw.pitch, 0.0)
+            assertTrue(state.ship.angularVelocity.y * sign < 0.0)
+            val pitch = frame(right = rightFist.moved(Vec.UP * (.13 * sign)))
+            assertEquals(sign, pitch.pitch, 1e-9)
+            assertEquals(0.0, pitch.yaw, 0.0)
+            assertTrue(state.ship.angularVelocity.x * sign > 0.0)
+            assertEquals(0.0, frame(right = twist(31.9 * sign)).roll, 0.0)
+            assertTrue(frame(right = twist(33.0 * sign)).roll * sign > 0.0)
+            assertTrue(state.ship.angularVelocity.z * sign < 0.0)
+        }
+        // A UI pinch with three extended fingers must not steer, even during release grace.
+        val pointer = openRight.copy(pinchDistance = .02, fourFingerAvgDist = .070)
+        repeat(4) {
+            assertEquals(idle, frame(right = pointer.moved(Vec(.13, .13, 0.0) * signs[it % 2])))
+        }
+        releaseRightFist()
+        assertFalse(input.lastHandOutput.joystick.active)
+        assertNull(state.systems.lockedBodyId)
+        assertEquals(FlightSubMode.MANUAL, state.systems.mode)
+
+        // Physical pickup follows the initially grabbed point, even for an off-centre pinch.
+        val center = HandGestureFlight.FLOAT_ORB_POS
+        val directions = listOf(Vec.RIGHT, Vec.UP, Vec.FORWARD).flatMap { listOf(it, it * -1.0) }
         input.toggleThrustOrb()
-        repeat(5) { frame() }
+        repeat(5) { assertEquals(idle, frame()) }
         assertTrue(input.lastHandOutput.thrustOrb.floating)
         assertEquals(1.0, input.lastHandOutput.thrustOrb.deployProgress, 0.0)
-        assertEquals(Vec.ZERO, frame(right = grip).thrust)
-        assertTrue(input.lastHandOutput.thrustOrb.grabbed)
-        for (axis in listOf(Vec.RIGHT, Vec.UP, Vec.FORWARD)) {
-            for (sign in listOf(1.0, -1.0)) {
-                val direction = axis * sign
-                val thrust = frame(right = grip.copy(palmPosition = center + direction * .09)).thrust
-                assertEquals(0.0, (direction - thrust).length, 1e-9)
-                assertEquals(thrust, state.systems.thrust)
+        for (pinch in listOf(false, true)) {
+            fun grip(delta: Vec) = if (pinch) openRight.copy(
+                pinchPoint = center + Vec.RIGHT * .03 + delta, pinchDistance = .02,
+            ) else rightFist.copy(palmPosition = center + delta)
+            checkThrust(Vec.ZERO, frame(right = grip(Vec.ZERO)))
+            assertTrue(input.lastHandOutput.thrustOrb.grabbed)
+            for (direction in directions) {
+                checkThrust(direction, frame(right = grip(direction * .09)))
+                assertFalse(input.lastHandOutput.joystick.active)
             }
+            val diagonal = Vec(.05, .05, -.05)
+            val drag = frame(right = grip(diagonal))
+            assertTrue(drag.right > 0.0 && drag.lift > 0.0 && drag.forward > 0.0)
+            assertEquals(drag.thrust, state.systems.thrust)
+            val release = grip(diagonal).copy(pinchDistance = .07, fourFingerAvgDist = .095)
+            checkThrust(Vec.ZERO, frame(right = release))
+            assertFalse(input.lastHandOutput.thrustOrb.grabbed)
+            assertTrue(input.lastHandOutput.thrustOrb.knobOffset.length > 0.0)
         }
-        val dragged = grip.copy(palmPosition = center + Vec(.05, .05, -.05))
-        val drag = frame(right = dragged)
-        assertTrue(drag.right > 0.0 && drag.lift > 0.0 && drag.forward > 0.0)
-        assertTrue(input.lastHandOutput.thrustOrb.grabbed)
-        assertEquals(drag.thrust, state.systems.thrust)
-        val release = frame(right = openRight.copy(palmPosition = dragged.palmPosition))
-        assertFalse(release.steering || release.interact || input.lastHandOutput.thrustOrb.grabbed)
-        assertEquals(Vec.ZERO, state.systems.thrust)
+
+        // Native drags deliver incremental deltas without any optical tracking frames.
+        input.handsChanged(null)
+        repeat(8) { checkThrust(Vec.ZERO, sample()) }
+        assertEquals(Vec.ZERO, input.lastHandOutput.thrustOrb.knobOffset)
+        input.beginSpatialOrbDrag()
+        var offset = Vec.ZERO
+        for (direction in directions) {
+            val next = direction * .09
+            input.addSpatialOrbDrag(next - offset)
+            offset = next
+            checkThrust(direction, sample())
+            assertFalse(input.lastHandOutput.trackingActive)
+            assertTrue(input.lastHandOutput.thrustOrb.grabbed)
+        }
+        input.endSpatialOrbDrag()
+        checkThrust(Vec.ZERO, sample())
+        assertFalse(input.lastHandOutput.thrustOrb.grabbed)
         input.toggleThrustOrb()
-        repeat(7) { assertFalse(frame().steering) }
+        repeat(8) { checkThrust(Vec.ZERO, sample()) }
         val stowed = input.lastHandOutput.thrustOrb
         assertFalse(stowed.floating || stowed.grabbed)
         assertEquals(0.0, stowed.deployProgress, 0.0)
         assertEquals(Vec.ZERO, stowed.knobOffset)
 
-        val stop = open.copy(palmNormal = Vec.FORWARD)
-        assertFalse(frame(left = stop).brake)
-        val brake = frame(left = stop)
-        assertTrue(brake.brake && !brake.steering)
-        repeat(20) { frame(left = stop) }
-        assertTrue(state.systems.velocityMatched)
-
-        val palm = open.copy(palmNormal = (Vec.ZERO - open.palmPosition).unit())
-        repeat(4) { frame(left = palm) }
-        assertFalse(input.lastHandOutput.palmMenu.visible)
-        frame(left = palm)
-        assertTrue(input.lastHandOutput.trackingActive && input.lastHandOutput.palmMenu.visible)
         input.triggerLanding()
-        frame(left = palm)
+        assertTrue(frame().toggleLanding)
         assertEquals(FlightSubMode.LANDING_ASSIST, state.systems.mode)
-        repeat(5) { tick(input.sample(dt, state.phase), dt) } // No new tracking timestamp.
-        assertFalse(input.lastHandOutput.trackingActive || input.lastHandOutput.palmMenu.visible)
         val landKey = FlightInputState(toggleLanding = true)
         repeat(3) {
             assertEquals(FlightSubMode.MANUAL, tick(landKey).systems.mode)
             assertEquals(FlightSubMode.LANDING_ASSIST, tick(landKey).systems.mode)
         }
-        frame(left = fist)
-        val down = frame(left = fist.copy(palmPosition = fist.palmPosition - Vec.FORWARD * .13))
-        assertTrue(down.lift < -.99)
-        assertEquals(0.0, down.forward, 0.0)
-        assertEquals(0.0, down.right, 0.0)
-        awaitState("gesture descent", 6, { state.phase == GamePhase.LANDED_IDLE }) { down }
+
+        // Hover while testing the three independent menu gates and the release timer.
+        val palm = open.copy(palmPosition = Vec(0.0, 0.0, -.45), palmNormal = Vec.FORWARD * -1.0)
+        fun hidden(pose: HandPoseSample) {
+            assertEquals(idle, frame(pose))
+            assertFalse(input.lastHandOutput.palmMenu.visible)
+        }
+        repeat(6) { hidden(palm.copy(fourFingerAvgDist = .090)) }
+        repeat(6) { hidden(palm.copy(palmNormal = Vec(.63, 0.0, .77).unit())) }
+        repeat(3) {
+            hidden(palm.moved(Vec.RIGHT * .016)) // 0.32 m/s in both directions
+            hidden(palm)
+        }
+        hidden(fist.copy(palmPosition = palm.palmPosition))
+        repeat(2) { hidden(palm) } // 0.10 s fist release
+        repeat(9) { hidden(palm) } // 0.45 s cooldown
+        repeat(5) { hidden(palm) }
+        frame(palm) // 0.30 s of fresh dwell
+        assertTrue(input.lastHandOutput.trackingActive && input.lastHandOutput.palmMenu.visible)
+        repeat(4) { sample() } // Frozen timestamp through the 0.20 s tracking timeout.
+        assertTrue(input.lastHandOutput.palmMenu.visible)
+        sample()
+        assertFalse(input.lastHandOutput.trackingActive || input.lastHandOutput.palmMenu.visible)
+        repeat(5) { hidden(palm) }
+        frame(palm)
+        assertTrue(input.lastHandOutput.palmMenu.visible)
+
+        assertEquals(idle, frame(fist))
+        val lowered = fist.moved(Vec.UP * -.13)
+        val descentStart = state.time
+        do {
+            assertEquals(FlightSubMode.LANDING_ASSIST, state.systems.mode)
+            val down = frame(lowered)
+            assertEquals(-1.0, down.lift, 1e-9)
+            assertEquals(0.0, down.forward, 0.0)
+            assertEquals(0.0, down.right, 0.0)
+        } while (state.phase == GamePhase.COCKPIT_FLIGHT && state.time - descentStart < 10.0)
+        assertEquals(context(), GamePhase.LANDED_IDLE, state.phase)
+        assertTrue(state.systems.impactTime > descentStart)
         assertTrue(state.systems.impactSpeed <= LandingController.SOFT_IMPACT)
-        assertTrue(pulse().interact)
+        input.triggerDisembark()
+        assertTrue(frame().disembark)
         assertEquals(GamePhase.DISEMBARKING, state.phase)
         repeat(8) { tick(FlightInputState(disembark = true, toggleLanding = true, toggleAutopilot = true)) }
-        awaitState("thumbs-up exit", 2, { state.phase == GamePhase.ON_FOOT_SURFACE })
+        awaitState("explicit exit", 2, { state.phase == GamePhase.ON_FOOT_SURFACE })
         val lift = boardAndLaunch()
         flyAbove(Solar.home, 330.0)
 
@@ -696,20 +830,13 @@ class FullPlaythroughTest {
         assertNull(state.systems.lockedBodyId)
         assertEquals(Vec.ZERO, Vec.ZERO.unit())
 
-        fun singlePulse(aim: Vec) {
-            assertFalse(pulse(aim).toggleLock)
-            val single = List(10) { frame(aim = aim) }.single { it.toggleLock }
-            assertEquals(aim, single.aim)
-        }
-        singlePulse(gaze(Solar.home))
-        assertEquals(Solar.home.id, state.systems.lockedBodyId)
-        val aim = gaze(Solar.home)
-        assertFalse(pulse(aim).toggleLock)
-        val double = pulse(aim)
-        assertTrue(double.toggleAutopilot && double.requireTargetGaze && !double.toggleLock)
+        lock(Solar.home)
+        input.triggerAutopilot()
+        assertTrue(frame().toggleAutopilot)
         assertEquals(FlightSubMode.AUTOPILOT_ALIGN, state.systems.mode)
         awaitState("reverse burn", 15, { state.systems.mode == FlightSubMode.AUTOPILOT_BRAKE })
-        singlePulse(gaze(Solar.home))
+        input.triggerLock()
+        assertTrue(frame().toggleLock)
         assertNull(state.systems.lockedBodyId)
         assertEquals(FlightSubMode.MANUAL, state.systems.mode)
         val other = worlds.drop(1).first { Pilot.candidate(state, gaze(it), manual = true)?.orbit?.body == it }

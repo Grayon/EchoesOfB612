@@ -118,6 +118,57 @@ class SeatedCalibrationTest {
         assertVec(Vec.ZERO, requireNotNull(seat.recenterNow(Vec.ZERO, turned)).worldPosition)
     }
 
+    @Test fun scheduledRecenterDefersTheInitialSampleAndFiresOnlyOnce() {
+        val seat = SeatedOriginCalibrator()
+        seat.scheduleRecenter()
+        assertEquals(1.2, seat.recenterCountdownSeconds, 0.0)
+        assertNull(seat.onHmdSample(eye, Attitude()))
+        assertFalse(seat.tickCountdown(.7))
+        assertEquals(.5, seat.recenterCountdownSeconds, 1e-9)
+        assertNull(seat.onHmdSample(eye, Attitude()))
+        assertFalse(seat.calibrated)
+        assertTrue(seat.tickCountdown(.5))
+        assertEquals(0.0, seat.recenterCountdownSeconds, 0.0)
+        assertFalse(seat.tickCountdown(1.0))
+        assertNull(seat.onHmdSample(Vec.ZERO, Attitude()))
+        val moved = eye + Vec.RIGHT
+        assertVec(moved, requireNotNull(seat.onHmdSample(moved, Attitude())).worldPosition)
+        assertNull(seat.onHmdSample(eye, Attitude()))
+    }
+
+    @Test fun reschedulingSuspendsPendingRecenterAndIgnoresInvalidTicks() {
+        val seat = SeatedOriginCalibrator()
+        val original = requireNotNull(seat.onHmdSample(eye, Attitude()))
+        seat.requestRecenter()
+        seat.scheduleRecenter(.5)
+        val moved = eye + Vec.UP
+        assertNull(seat.onHmdSample(moved, Attitude()))
+        assertFalse(seat.tickCountdown(.4))
+        seat.scheduleRecenter(.75)
+        for (dt in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            assertFalse(seat.tickCountdown(dt))
+            assertEquals(.75, seat.recenterCountdownSeconds, 0.0)
+        }
+        assertFalse(seat.tickCountdown(.5))
+        assertNull(seat.onHmdSample(moved, Attitude()))
+        assertEquals(original, seat.currentPose)
+        assertTrue(seat.tickCountdown(2.0))
+        assertEquals(0.0, seat.recenterCountdownSeconds, 0.0)
+        assertVec(moved, requireNotNull(seat.onHmdSample(moved, Attitude())).worldPosition)
+    }
+
+    @Test fun nonPositiveAndNonFiniteDelaysCancelCountdownAndRequestImmediateRecenter() {
+        val seat = SeatedOriginCalibrator()
+        for (delay in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            seat.scheduleRecenter(1.0)
+            seat.scheduleRecenter(delay)
+            assertEquals(0.0, seat.recenterCountdownSeconds, 0.0)
+            assertFalse(seat.tickCountdown(1.0))
+            assertVec(eye, requireNotNull(seat.onHmdSample(eye, Attitude())).worldPosition)
+            assertNull(seat.onHmdSample(eye, Attitude()))
+        }
+    }
+
     @Test fun preferencesKeepClampedHeightAndIndependentTrackDismissals() {
         val initial = ShipFlightPhysics.onPier()
         val defaults = SavedProgress.from(initial)

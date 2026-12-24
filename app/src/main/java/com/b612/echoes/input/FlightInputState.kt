@@ -38,6 +38,8 @@ data class FlightInputState(
     val teleportTarget: Vec? = null,
     val teleportAim: Vec? = null,
     val teleportOrigin: Vec? = null,
+    val snapTurnStep: Int = 0,
+    val stepForward: Boolean = false,
 ) {
     // Horizontal thrust is limited independently of lift. Physics and the instruments
     // read the same immutable vector several times per frame.
@@ -66,6 +68,8 @@ data class FlightInputState(
         finale = finale || previous.finale,
         visit = visit ?: previous.visit,
         jump = jump || previous.jump,
+        snapTurnStep = if (snapTurnStep != 0) snapTurnStep else previous.snapTurnStep,
+        stepForward = stepForward || previous.stepForward,
         aim = if (previous.toggleLock || previous.toggleAutopilot) previous.aim else aim,
         returnToPad = returnToPad || previous.returnToPad,
         // A release can be queued for less than one physics step when the mode changes.
@@ -77,6 +81,7 @@ data class FlightInputState(
         !interact && !board && !disembark && !toggleHeadlights && !toggleLock && !toggleAutopilot &&
             !requireTargetGaze && !toggleLanding && !toggleMovement && !toggleTurning && !toggleMR &&
             !collect && !finale && visit == null && !jump && aim == Vec.FORWARD && !returnToPad &&
+            snapTurnStep == 0 && !stepForward &&
             teleportTarget == null && teleportAim == null && teleportOrigin == null -> this
         else -> FlightInputState(right, lift, forward, pitch, yaw, roll, rollMode, brake)
     }

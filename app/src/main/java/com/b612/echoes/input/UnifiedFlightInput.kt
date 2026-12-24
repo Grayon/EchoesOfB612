@@ -35,8 +35,6 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     private var roll = false
     private var lastButtons = 0
     private var pending = FlightInputState.IDLE
-    private var tapDelay = 0.0
-    private var tapAim = Vec.FORWARD
     private var aimSource = 0
     private var aimHeld = 0
     private var aimOffset: Vec? = null
@@ -46,7 +44,10 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     var panelVisible = false
         set(value) {
             field = value
-            if (value) cancelAim()
+            if (value) {
+                cancelAim()
+                endSpatialOrbDrag()
+            }
         }
     // The active album page owns this selection across pause/resume. Its DisposableEffect
     // clears it on page change or dismissal, independently of physical input resets.
@@ -163,11 +164,13 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
 
     fun toggleRoll() { roll = !roll }
     fun toggleThrustOrb() { handGesture.toggleThrustOrb() }
-    fun beginSpatialOrbDrag() { handGesture.beginSpatialOrbDrag() }
+    fun beginSpatialOrbDrag() { if (!panelVisible) handGesture.beginSpatialOrbDrag() }
     fun addSpatialOrbDrag(deltaMeters: Vec) { handGesture.addSpatialOrbDrag(deltaMeters) }
     fun endSpatialOrbDrag() { handGesture.endSpatialOrbDrag() }
-    fun triggerSnapTurn(sign: Int) {}
-    fun triggerStepForward() {}
+    fun triggerSnapTurn(sign: Int) {
+        if (sign != 0) pending = pending.copy(snapTurnStep = sign.coerceIn(-1, 1))
+    }
+    fun triggerStepForward() { pending = pending.copy(stepForward = true) }
     fun triggerInteract() { pending = pending.copy(interact = true) }
     fun triggerBoard() { pending = pending.copy(board = true) }
     fun triggerDisembark() { pending = pending.copy(disembark = true) }
@@ -207,7 +210,6 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         pulseSeconds = 0.0
         pulse = FlightInputState.IDLE
         pending = FlightInputState.IDLE
-        tapDelay = 0.0
         cancelAim()
         aimHeld = 0
         holdMatch = false
@@ -232,13 +234,12 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     /** Only the source that started a blink in teleport mode can release it.
      * Track holds even while blocked, so closing a panel cannot re-arm a held stick. */
     private fun updateAim(
-        allowed: Boolean, stickX: Double, stickY: Double, hand: HandGestureOutput,
+        allowed: Boolean, stickX: Double, stickY: Double,
         position: Vec, yaw: Double, basis: Attitude,
     ) {
         var heldNow = 0
         if (down(KeyEvent.KEYCODE_T)) heldNow = heldNow or AIM_KEY
         if (stickY > .18) heldNow = heldNow or AIM_STICK
-        if (hand.teleportAim.active) heldNow = heldNow or AIM_HAND
         val started = heldNow and aimHeld.inv()
         aimHeld = heldNow
         if (!allowed) {
@@ -249,20 +250,14 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
             aimSource = when {
                 started and AIM_KEY != 0 -> AIM_KEY
                 started and AIM_STICK != 0 -> AIM_STICK
-                started and AIM_HAND != 0 -> AIM_HAND
                 else -> return
             }
         }
         if (heldNow and aimSource != 0) {
-            aimOffset = when (aimSource) {
-                AIM_KEY -> KEY_OFFSET
-                AIM_STICK -> Vec(stickX, 0.0, -stickY).limited(1.0) * 8.5
-                else -> hand.teleportAim.localOffsetFromEye
-            }
+            aimOffset = if (aimSource == AIM_KEY) KEY_OFFSET else Vec(stickX, 0.0, -stickY).limited(1.0) * 8.5
             return
         }
-        // Tracking loss / invalid ray has no explicit hand release target.
-        val target = if (aimSource == AIM_HAND) hand.input.teleportTarget else aimOffset?.let {
+        val target = aimOffset?.let {
             position + (basis * Attitude.axisAngle(Vec.UP, yaw)).rotate(it)
         }
         cancelAim()
@@ -294,6 +289,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         if (panelKey) onPanel()
         val blocked = panelVisible || panelKey
         if (blocked) {
+            endSpatialOrbDrag()
             gripDuration = 0.0
             gripUsedAsModifier = grip
         } else if (grip) {
@@ -319,33 +315,12 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
             smoothMovement, surfaceBasis, landingAssist = landingAssist)
         lastHandOutput = handOut
         val hand = handOut.input
-        // Defer a single in-flight pulse so an intentional double thumbs-up never
-        // unlocks the very target that should be approached.
-        if (phase != GamePhase.COCKPIT_FLIGHT || blocked || handOut.palmMenu.visible || hand.steering) {
-            tapDelay = 0.0
-            if (hand.interact && !blocked && !handOut.palmMenu.visible) triggerInteract()
-        } else if (hand.interact) {
-            if (tapDelay > 0.0) {
-                pending = pending.copy(toggleAutopilot = true, requireTargetGaze = true,
-                    aim = frame?.headForward ?: tapAim)
-                tapDelay = 0.0
-            } else {
-                tapDelay = 0.4
-                tapAim = frame?.headForward ?: Vec.FORWARD
-            }
-        } else if (tapDelay > 0.0) {
-            tapDelay -= dt
-            if (tapDelay <= 1e-9) {
-                tapDelay = 0.0
-                pending = pending.copy(toggleLock = true, aim = tapAim)
-            }
-        }
         val foot = phase == GamePhase.ON_FOOT_SURFACE
         val teleport = foot && !smoothMovement
         val stickX = deadZone(leftPad?.thumbstickValue?.x ?: 0f)
         val stickY = deadZone(leftPad?.thumbstickValue?.y ?: 0f)
         updateAim(teleport && !pending.toggleMovement && !blocked && !handOut.palmMenu.visible,
-            stickX, stickY, handOut, playerLocalPos, playerLocalYaw, surfaceBasis)
+            stickX, stickY, playerLocalPos, playerLocalYaw, surfaceBasis)
         val jump = foot && (hand.jump || (rightPad?.triggerValue ?: 0f) > .65f)
         if (!blocked && jump && !jumpHeld) triggerJump()
         jumpHeld = jump
@@ -362,14 +337,13 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         val yaw = axis(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT) + hand.yaw +
             (if (blocked) 0.0 else deadZone(rightPad?.thumbstickValue?.x ?: 0f))
         val rollMode = (roll xor (!blocked && gripRoll)) || (grip && !gripUsedAsModifier && gripDuration >= .35)
-        val brake = down(KeyEvent.KEYCODE_SPACE) || rightPad?.aButtonPressed == true || hand.brake || holdMatch
+        val brake = down(KeyEvent.KEYCODE_SPACE) || rightPad?.aButtonPressed == true || holdMatch
         val manual = if (right == 0.0 && lift == 0.0 && forward == 0.0 && pitch == 0.0 && yaw == 0.0 &&
             hand.roll == 0.0 && !rollMode && !brake && aimOffset == null) commands else commands.copy(
             right = right.coerceIn(-1.0, 1.0), lift = lift.coerceIn(-1.0, 1.0),
             forward = forward.coerceIn(-1.0, 1.0), pitch = pitch.coerceIn(-1.0, 1.0),
             yaw = yaw.coerceIn(-1.0, 1.0), roll = hand.roll.coerceIn(-1.0, 1.0),
             rollMode = rollMode, brake = brake, teleportAim = aimOffset,
-            teleportOrigin = if (aimSource == AIM_HAND) frame?.right?.aimOrigin ?: frame?.right?.palmPosition else null,
         )
         unsampled.clear()
         if (manual.steering || manual.brake || commands.returnToPad || commands.toggleAutopilot ||
@@ -391,7 +365,6 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         private const val PANEL = 16
         private const val AIM_KEY = 1
         private const val AIM_STICK = 2
-        private const val AIM_HAND = 4
         private val IDENTITY = Attitude()
         private val KEY_OFFSET = Vec.FORWARD * 5.0
         private val mappedKeys = setOf(

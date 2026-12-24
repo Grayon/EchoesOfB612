@@ -422,7 +422,7 @@ class SurfaceLocomotionAndAudioTest {
         assertEquals(FlightSubMode.MANUAL, sim.advance(dt, FlightInputState(toggleLanding = true)).systems.mode)
     }
 
-    @Test fun teleportBlinksBeforeMovingAlignsUpAndCannotBoardAtDistance() {
+    @Test fun teleportBlinksBeforeMovingAlignsUpAndKeepsInteractionLocal() {
         val sim = touchdown(Solar.twilight)
         val start = ashore(sim)
         val point = Walk.aimPoint(start, Vec(6.0, 0.0, -4.0))
@@ -432,9 +432,94 @@ class SurfaceLocomotionAndAudioTest {
         val landed = sim.advance(.06, idle)
         assertTrue((point.eye - landed.player.localPosition).length < 1e-6)
         assertEquals(1.0, point.up dot landed.player.localOrientation.rotate(Vec.UP), 1e-8)
-        sim.advance(dt, FlightInputState(board = true))
+        assertFalse(Walk.canBoard(landed))
+        assertNull(sim.advance(dt, FlightInputState(interact = true)).player.blinkDestination)
+        assertNull(sim.advance(dt, FlightInputState(disembark = true)).player.blinkDestination)
         repeat(30) { sim.advance(dt, idle) }
         assertEquals(GamePhase.ON_FOOT_SURFACE, sim.state.phase)
+    }
+
+    @Test fun explicitBoardRecallsBeyondTeleportRangeAndWinsOverStepForward() {
+        val sim = touchdown(Solar.twilight)
+        ashore(sim)
+        repeat(4) {
+            sim.advance(dt, FlightInputState(stepForward = true))
+            sim.advance(.1, idle)
+        }
+        assertTrue(Walk.distanceToBeam(sim.state.player.localPosition) > 10.01)
+        assertFalse(Walk.canBoard(sim.state))
+        val ring = ShipFlightPhysics.BOARDING_RING
+        for (command in listOf(FlightInputState(interact = true), FlightInputState(disembark = true),
+            FlightInputState(teleportTarget = ring))) {
+            assertNull(sim.advance(dt, command).player.blinkDestination)
+        }
+        val before = sim.state.player.localPosition
+        val recall = sim.advance(dt, FlightInputState(board = true, stepForward = true))
+        assertEquals(before, recall.player.localPosition)
+        assertEquals(ring, recall.player.blinkDestination)
+        assertEquals(GamePhase.BOARDING_BEAM, sim.advance(.1, idle).phase)
+        assertEquals(ring, sim.state.player.transitionFrom)
+        repeat(18) { sim.advance(.1, idle) }
+        assertEquals(GamePhase.LANDED_IDLE, sim.state.phase)
+        assertEquals(Solar.twilight, sim.state.landedBody)
+    }
+
+    @Test fun seatedTurnClampsAndWrapsIndependentlyOfTurnModeAndStickLatch() {
+        val pier = ShipFlightPhysics.onPier()
+        for (snap in listOf(false, true)) for (latched in listOf(false, true)) {
+            val state = pier.copy(settings = pier.settings.copy(snapTurn = snap),
+                player = pier.player.copy(localYaw = PI - .05, turnLatched = latched))
+            val left = Walk.step(state, FlightInputState(snapTurnStep = -7, yaw = 1.0), dt)
+            assertEquals(-PI - .05 + PI / 6.0, left.localYaw, 1e-9)
+            assertTrue(left.turnLatched)
+            val right = Walk.step(state.copy(player = left), FlightInputState(snapTurnStep = 8), dt)
+            assertEquals(PI - .05, right.localYaw, 1e-9)
+            assertFalse(right.turnLatched)
+        }
+    }
+
+    @Test fun stepUsesTurnedTangentFrameAndEdgesSurviveAShortFrameOnlyOnce() {
+        val start = ashore(touchdown(Solar.rose))
+        for (smooth in listOf(false, true)) {
+            val initial = start.copy(settings = start.settings.copy(smoothMovement = smooth))
+            val sim = FlightSimulation(initial)
+            val turned = initial.copy(player = initial.player.copy(localYaw = -PI / 6))
+            val expected = Walk.aimPoint(turned, Vec.FORWARD * 3.5)
+            val command = FlightInputState(snapTurnStep = 1, stepForward = true)
+            assertEquals(initial, sim.advance(dt / 2, command))
+            val blinking = sim.advance(dt / 2, idle)
+            assertEquals(-PI / 6, blinking.player.localYaw, 1e-9)
+            assertEquals(initial.player.localPosition, blinking.player.localPosition)
+            assertTrue((expected.eye - requireNotNull(blinking.player.blinkDestination)).length < 1e-8)
+            val arrived = sim.advance(.1, idle).player
+            assertTrue((expected.eye - arrived.localPosition).length < 1e-8)
+            assertEquals(1.0, expected.up dot arrived.localOrientation.rotate(Vec.UP), 1e-8)
+            assertNull(arrived.blinkDestination)
+
+            val multiStep = FlightSimulation(initial).advance(.1, command.copy(brake = true)).player
+            assertEquals(-PI / 6, multiStep.localYaw, 1e-9)
+            assertNull(multiStep.blinkDestination)
+            assertTrue((expected.eye - multiStep.localPosition).length < 1e-8)
+        }
+    }
+
+    @Test fun stepAndBoardCannotInterruptABlinkOrStartMidJumpOrInTheSeat() {
+        val start = ShipFlightPhysics.onPier()
+        val blinking = Walk.step(start, FlightInputState(stepForward = true), dt)
+        assertNotNull(blinking.blinkDestination)
+        val midBlink = start.copy(time = start.time + dt * 2, player = blinking)
+        val airborne = start.copy(player = start.player.copy(jumpHeight = .5))
+        for (command in listOf(FlightInputState(board = true), FlightInputState(stepForward = true))) {
+            val continued = Walk.step(midBlink, command, dt)
+            assertEquals(blinking.blinkStart, continued.blinkStart, 0.0)
+            assertEquals(blinking.blinkDestination, continued.blinkDestination)
+            assertEquals(blinking.localPosition, continued.localPosition)
+            assertNull(Walk.step(airborne, command, dt).blinkDestination)
+            assertNull(Walk.step(ShipFlightPhysics.onPad(), command, dt).blinkDestination)
+        }
+        for (command in listOf(FlightInputState(interact = true), FlightInputState(disembark = true))) {
+            assertEquals(ShipFlightPhysics.BOARDING_RING, Walk.step(start, command, dt).blinkDestination)
+        }
     }
 
     @Test fun smoothWalkAndJumpRespectGravityAndSnapTurnFiresOncePerPress() {
