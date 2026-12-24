@@ -118,12 +118,14 @@ internal fun HomeStage(deck: FlightDeck) {
         deck.onCycleSeatHeight = scene::cycleSeatHeight
         deck.onToggleGuide = scene::toggleGuide
         deck.onDismissGuide = scene::dismissGuide
+        deck.onToggleThrustOrb = scene::toggleThrustOrb
         onDispose {
             deck.refreshPanel = {}
             deck.onRecenter = {}
             deck.onCycleSeatHeight = {}
             deck.onToggleGuide = {}
             deck.onDismissGuide = {}
+            deck.onToggleThrustOrb = {}
             startup.cancel()
             scene.close()
         }
@@ -151,7 +153,7 @@ internal fun HomeStage(deck: FlightDeck) {
     // Leave a gap between the boarding chip and the guide's lower-left calibration button.
     val promptWidth = remember(converter) { converter.lengthToDp(0.45f, LengthUnit.Meters) }
     val promptHeight = remember(converter) { converter.lengthToDp(0.076f, LengthUnit.Meters) }
-    val palmWidth = remember(converter) { converter.lengthToDp(0.46f, LengthUnit.Meters) }
+    val palmWidth = remember(converter) { converter.lengthToDp(0.54f, LengthUnit.Meters) }
     val palmHeight = remember(converter) { converter.lengthToDp(0.064f, LengthUnit.Meters) }
     val guideWidth = remember(converter) { converter.lengthToDp(0.50f, LengthUnit.Meters) }
     val guideHeight = remember(converter) { converter.lengthToDp(0.42f, LengthUnit.Meters) }
@@ -228,10 +230,12 @@ internal fun HomeStage(deck: FlightDeck) {
         .pointerInput(scene) {
             detectSpatialTapGesture(
                 context,
-                targetedToEntity = TargetEntity.any { it == scene.beamTrigger },
+                targetedToEntity = TargetEntity.any { it == scene.beamTrigger || it == scene.orbTrigger },
             ) { tap ->
-                if (tap.targetEntity == scene.beamTrigger) {
-                    input.triggerBoard()
+                val target = tap.targetEntity ?: return@detectSpatialTapGesture
+                when (target) {
+                    scene.beamTrigger -> input.triggerBoard()
+                    scene.orbTrigger -> scene.toggleThrustOrb()
                 }
             }
         }
@@ -346,7 +350,7 @@ private class StartupPrompt {
 
 private data class PalmState(
     val phase: GamePhase, val mode: FlightSubMode, val headlightsOn: Boolean, val primaryAvailable: Boolean,
-    val canToggleAutopilot: Boolean, val canToggleLock: Boolean,
+    val canToggleAutopilot: Boolean, val canToggleLock: Boolean, val thrustOrbFloating: Boolean,
 )
 
 private inline fun <T> trackingStep(name: String, operation: () -> T): T? =
@@ -431,16 +435,16 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         t.notice != null -> t.notice
         t.recentTitle != null -> "${t.recentTitle} · ${t.journal.count}/6"
         t.journal.phase == StoryPhase.FINALE_SYMPHONY -> "星海合鸣"
-        t.mode == FlightSubMode.LANDING_ASSIST -> if (hands) "降落 · 左捏下压缓降" else "降落 · Q 下降"
+        t.mode == FlightSubMode.LANDING_ASSIST -> if (hands) "降落 · 左拳下压缓降" else "降落 · Q 下降"
         t.mode.automatic -> t.mode.readout
         t.velocityMatched -> "速度已匹配"
         t.braking -> "匹配速度"
-        t.journal.complete && !t.journal.playing -> if (hands) "翻掌 · 星海合鸣" else "N · 星海合鸣"
+        t.journal.complete && !t.journal.playing -> if (hands) "翻左手掌 · 星海合鸣" else "N · 星海合鸣"
         t.canReceive -> if (hands) "面板 · 共鸣采集" else "H · 共鸣采集"
-        t.landingAvailable -> if (hands) "翻掌 · 开启降落模式" else "L · 降落模式"
-        hasLock && hands -> if (t.canAutopilot) "连捏两次 · 自动巡航" else "锁定 ${t.lockedName}"
+        t.landingAvailable -> if (hands) "翻左手掌 · 降落模式" else "L · 降落模式"
+        hasLock && hands -> if (t.canAutopilot) "连竖拇指2次 · 自动巡航" else "锁定 ${t.lockedName}"
         hasLock -> "LOCK ${t.lockedName}"
-        t.candidateName != null -> if (hands) "轻捏锁定 ${t.candidateName}" else "TAB · ${t.candidateName}"
+        t.candidateName != null -> if (hands) "快竖拇指锁定 ${t.candidateName}" else "TAB · ${t.candidateName}"
         t.phase == GamePhase.COCKPIT_FLIGHT -> if (hands) "自由飞行" else "FLIGHT"
         t.phase == GamePhase.LANDED_IDLE -> if (hands) "停泊就绪" else "READY"
         t.phase == GamePhase.BOARDING_BEAM -> if (hands) "光束登船" else "BOARDING"
@@ -474,8 +478,8 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         }
         if (t.phase == GamePhase.LANDED_IDLE) {
             val takeoff = when {
-                hands -> "左捏上提起飞 · 轻捏下船"
-                t.handsTracked -> "左捏起飞 · 轻捏下船"
+                hands -> "左拳上提起飞 · 翻掌下船"
+                t.handsTracked -> "左拳起飞 · 翻掌下船"
                 else -> "E 起飞 · F 下船"
             }
             add(takeoff to cyan)
@@ -531,14 +535,15 @@ internal fun boardingLabel(t: HudTelemetry): String = when {
     t.recentTitle != null -> "${t.recentTitle}  ·  ${t.journal.count}/6"
     t.journal.complete && !t.journal.playing ->
         if (t.handsPrimary) "六段旋律已集齐 · 翻左手掌开启星海合鸣" else "六段旋律已集齐 · N 合鸣"
-    t.handsPrimary && t.canBoard -> if (t.shipMeters > 6) "右手轻捏 / 点击光束登船 · 翻左手掌开菜单"
-        else "${t.shipDirection} 飞船 ${t.shipMeters} m · 右手轻捏登船"
+    t.handsPrimary && t.canBoard -> if (t.shipDirection.isNotEmpty() && t.shipMeters in 1..6)
+        "${t.shipDirection} 飞船 ${t.shipMeters} m · 竖大拇指登船"
+        else "竖大拇指 / 点光束登船 · 翻左手掌开菜单"
     t.canBoard && t.shipMeters > 6 -> "船底牵引光束 · 轻捏 / F 登船"
     t.signalId != null && t.signalId !in t.journal.discovered ->
         "${t.signalHeading} 信标 ${t.signalMeters} m  ·  ${t.shipDirection} 飞船 ${t.shipMeters} m"
     t.canBoard -> "${t.shipDirection} 飞船 ${t.shipMeters} m  ·  F 登船"
-    t.handsPrimary -> if (t.settings.smoothMovement) "左手捏合拖动行走 · 右手横移转向"
-        else "右手捏住瞄准地面松开瞬移 · 翻左手掌开菜单"
+    t.handsPrimary -> if (t.settings.smoothMovement) "左手横握拳推拉行走 · 右手竖拇指转向"
+        else "竖大拇指瞄准松开闪现 · 翻左手掌开菜单"
     else -> "${t.shipDirection} 飞船 ${t.shipMeters} m  ·  ${if (t.settings.smoothMovement) "平滑移动" else "按住 T 选点"}"
 }
 
@@ -567,9 +572,11 @@ private fun BoardingPromptChip(deck: FlightDeck, width: Dp, modifier: Modifier) 
 private fun PalmMicroMenu(deck: FlightDeck, width: Dp, height: Dp) {
     val input = deck.input
     val t = deck.observeHud {
-        PalmState(it.phase, it.mode, it.headlightsOn, it.primaryAvailable, it.canToggleAutopilot, it.canToggleLock)
+        PalmState(it.phase, it.mode, it.headlightsOn, it.primaryAvailable,
+            it.canToggleAutopilot, it.canToggleLock, it.thrustOrbFloating)
     }
-    val type = width.value / 28f / LocalDensity.current.fontScale
+    val inCockpit = t.phase == GamePhase.LANDED_IDLE || t.phase == GamePhase.COCKPIT_FLIGHT
+    val type = width.value / 32f / LocalDensity.current.fontScale
     val gap = width * .014f
     Row(
         modifier = Modifier.size(width, height).flightKeys(input)
@@ -595,8 +602,12 @@ private fun PalmMicroMenu(deck: FlightDeck, width: Dp, height: Dp) {
             t.canToggleAutopilot -> PalmChip(if (t.mode.automatic) "停巡航" else "巡航", type, cyan,
                 onClick = input::triggerAutopilot)
             t.canToggleLock -> PalmChip("锁定", type, cyan, onClick = input::triggerLock)
-            t.phase == GamePhase.COCKPIT_FLIGHT || t.phase == GamePhase.LANDED_IDLE ->
-                PalmChip(if (t.headlightsOn) "关灯" else "大灯", type, cyan, onClick = input::triggerToggleHeadlights)
+            inCockpit -> PalmChip(if (t.headlightsOn) "关灯" else "大灯", type, cyan,
+                onClick = input::triggerToggleHeadlights)
+        }
+        if (inCockpit) {
+            PalmChip(if (t.thrustOrbFloating) "收推力球" else "悬浮球", type,
+                if (t.thrustOrbFloating) gold else cyan) { deck.onToggleThrustOrb() }
         }
         PalmChip("校准坐姿", type, Color(0xFFD8E4F0)) { deck.onRecenter() }
         PalmChip("手势", type, gold) { deck.onToggleGuide() }

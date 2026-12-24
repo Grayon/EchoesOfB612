@@ -59,32 +59,32 @@ internal fun gestureGuideStage(t: HudTelemetry): Int {
     }
 }
 
-private data class GestureGuideStageSpec(
+internal data class GestureGuideStageSpec(
     val pill: String,
     val title: String,
     val gestures: List<Pair<String, String>>,
 )
 
-private val stages = listOf(
+internal val gestureGuideStages = listOf(
     GestureGuideStageSpec("1 登船", "登船与地表移动", listOf(
-        "右手快速轻捏 1 下（或轻点船底金色光束）" to "直接登船",
-        "右手捏住不放瞄准地面 → 松开" to "选点闪现移动",
+        "右手快竖大拇指（或轻点船底金色光束）" to "直接登船",
+        "右手竖大拇指瞄准地面 → 张手松开" to "选点闪现移动（平滑模式左手握拳推拉行走）",
         "翻起左手掌心面向自己" to "呼出掌心菜单 / 系统面板",
     )),
-    GestureGuideStageSpec("2 飞行", "起飞与自由飞行", listOf(
-        "左手随处捏住往上提" to "垂直起飞（前后左右拖曳 = 6DoF 推力，松手惯性滑行）",
-        "右手随处捏住拖曳" to "转向与俯仰（捏住同时拧腕 = 滚转）",
-        "左手握拳保持" to "匹配速度 / 刹停",
+    GestureGuideStageSpec("2 飞行", "握拳油门 · 拇指摇杆 · 悬浮球", listOf(
+        "左手握拳横放推拉 / 上提下压" to "前推加速、后拉减速、上提起飞，张手惯性滑行",
+        "右手握拳竖大拇指倾斜角度" to "虚拟摇杆控制俯仰与转向；左手张掌前推「停」刹停",
+        "抓起舱内六向指示器悬浮右侧" to "右手抓中间小球往哪拖就往哪加速，松手回中",
     )),
     GestureGuideStageSpec("3 巡航", "锁定星球与自动巡航", listOf(
-        "望向星球 · 右手轻捏 1 下" to "锁定目标",
-        "右手连续轻捏 2 下" to "自动巡航（随时推力或转向即可接管）",
-        "翻起左手掌" to "一键锁定 / 巡航 / 开大灯 / MR 透视",
+        "望向星球 · 右手快竖大拇指 1 次" to "锁定目标",
+        "右手连续快竖大拇指 2 次" to "启动自动巡航（随时推拉或转向接管）",
+        "翻起左手掌" to "一键锁定 / 巡航 / 浮出推力球 / 校准坐姿",
     )),
     GestureGuideStageSpec("4 降落", "舒适降落与采集信号", listOf(
         "翻左手掌点「降落模式」" to "飞船自动水平对准地面",
-        "左手捏住往下压" to "透过脚下透明圆窗缓降着陆",
-        "停稳后右手轻捏 1 下" to "开舱下船，靠近地标自动收录旋律",
+        "左手横握拳下压（或下拉悬浮球）" to "透过脚下圆窗缓降着陆",
+        "停稳后右手快竖大拇指 / 掌心点下船" to "开舱探索，靠近地标自动收录旋律",
     )),
 )
 
@@ -97,7 +97,7 @@ internal fun GestureGuideCard(deck: FlightDeck, width: Dp, height: Dp, modifier:
     val visible = deck.observeHud { it.guideVisible }
     // Browsing survives speed, distance and other telemetry updates within the same stage.
     var page by remember(stage, visible) { mutableIntStateOf(stage) }
-    val spec = stages[page]
+    val spec = gestureGuideStages[page]
     val type = width.value / LocalDensity.current.fontScale
     val gap = width * .018f
     val corners = RoundedCornerShape(width * .052f)
@@ -112,23 +112,23 @@ internal fun GestureGuideCard(deck: FlightDeck, width: Dp, height: Dp, modifier:
             Text("裸手手势教程", modifier = Modifier.weight(1f), color = Gold,
                 fontSize = (type * .038f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
             GuideChip("上一页", type, Modifier.weight(.52f), enabled = page > 0) { page-- }
-            GuideChip("下一页", type, Modifier.weight(.52f), enabled = page < stages.lastIndex) { page++ }
+            GuideChip("下一页", type, Modifier.weight(.52f), enabled = page < gestureGuideStages.lastIndex) { page++ }
         }
         Row(Modifier.fillMaxWidth().height(height * .114f), Arrangement.spacedBy(gap)) {
-            stages.forEachIndexed { index, item ->
+            gestureGuideStages.forEachIndexed { index, item ->
                 GuideChip(item.pill, type, Modifier.weight(1f).semantics { selected = page == index },
                     highlighted = page == index) { page = index }
             }
         }
-        Text(spec.title, color = Parchment, fontSize = (type * .052f).sp,
-            lineHeight = (type * .065f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(spec.title, color = Parchment, fontSize = (type * .048f).sp,
+            lineHeight = (type * .062f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.SpaceEvenly) {
             spec.gestures.forEach { (gesture, result) ->
                 Column {
                     Text(gesture, color = Gold, fontSize = (type * .038f).sp,
-                        lineHeight = (type * .048f).sp, fontWeight = FontWeight.Medium)
-                    Text(result, color = Parchment, fontSize = (type * .033f).sp,
-                        lineHeight = (type * .043f).sp)
+                        lineHeight = (type * .050f).sp, fontWeight = FontWeight.Medium)
+                    Text(result, color = Parchment, fontSize = (type * .035f).sp,
+                        lineHeight = (type * .046f).sp)
                 }
             }
         }

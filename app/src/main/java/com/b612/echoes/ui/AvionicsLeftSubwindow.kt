@@ -15,6 +15,7 @@ private data class AvionicsControls(
     val phase: GamePhase, val mode: FlightSubMode, val lockedName: String?, val candidateName: String?,
     val canToggleLock: Boolean, val canToggleAutopilot: Boolean, val velocityMatched: Boolean,
     val primaryAvailable: Boolean, val canAutopilot: Boolean, val headlightsOn: Boolean, val mixedReality: Boolean,
+    val thrustOrbFloating: Boolean,
 )
 
 @Composable
@@ -23,7 +24,7 @@ internal fun AvionicsLeftSubwindow(deck: FlightDeck) {
     val t = deck.observeHud {
         AvionicsControls(it.phase, it.mode, it.lockedName, it.candidateName, it.canToggleLock,
             it.canToggleAutopilot, it.velocityMatched, it.primaryAvailable, it.canAutopilot,
-            it.headlightsOn, it.settings.mixedReality)
+            it.headlightsOn, it.settings.mixedReality, it.thrustOrbFloating)
     }
     val flight = t.phase == GamePhase.COCKPIT_FLIGHT
     val locked = t.lockedName != null
@@ -53,6 +54,10 @@ internal fun AvionicsLeftSubwindow(deck: FlightDeck) {
             ShipBeacon(deck)
         } else if (t.phase == GamePhase.LANDED_IDLE) {
             Command("开舱下船", color = Gold) { input.triggerDisembark(); input.onPanel() }
+        }
+        if (flight || t.phase == GamePhase.LANDED_IDLE) {
+            Command(if (t.thrustOrbFloating) "收回六向推力球" else "浮出六向推力球",
+                color = if (t.thrustOrbFloating) Gold else null, action = deck.onToggleThrustOrb)
         }
         Command(if (t.headlightsOn) "关闭大灯" else "开启大灯", action = input::triggerToggleHeadlights)
         Command(if (t.mixedReality) "返回深空" else "开启 MR 透视", action = input::toggleMR)
