@@ -6,12 +6,15 @@ import com.b612.echoes.model.GameState
 import com.b612.echoes.model.Journal
 import com.b612.echoes.model.Signals
 import com.b612.echoes.model.StoryPhase
+import com.b612.echoes.physics.SeatedOriginCalibrator
 
-/** Only these five values survive a relaunch. A concert in progress resumes in exploration. */
+/** A concert in progress resumes in exploration. Physical head poses are never stored. */
 internal data class SavedProgress(
     val discovered: Set<String>,
     val freeRoam: Boolean,
     val settings: ExplorationSettings,
+    val seatHeightStep: Int = 0,
+    val guideDismissed: Boolean = false,
 ) {
     fun restore(initial: GameState) = initial.copy(
         journal = Journal(discovered, if (freeRoam) StoryPhase.FREE_ROAM else StoryPhase.EXPLORING),
@@ -31,11 +34,14 @@ internal data class SavedProgress(
                     snapTurn = values["snap"] as? Boolean ?: true,
                     mixedReality = values["mr"] as? Boolean ?: false,
                 ),
+                seatHeightStep = SeatedOriginCalibrator.clampHeightStep(values["seat_height_step"] as? Int ?: 0),
+                guideDismissed = values["guide_dismissed"] as? Boolean ?: false,
             )
         }
 
-        fun from(state: GameState) = SavedProgress(
+        fun from(state: GameState, seatHeightStep: Int = 0, guideDismissed: Boolean = false) = SavedProgress(
             state.journal.discovered.toSet(), state.journal.phase == StoryPhase.FREE_ROAM, state.settings,
+            SeatedOriginCalibrator.clampHeightStep(seatHeightStep), guideDismissed,
         )
     }
 }
@@ -47,15 +53,17 @@ internal class ProgressStore(context: Context) {
 
     fun load() = SavedProgress.read(prefs.all).also { lastSaved = it }
 
-    fun save(state: GameState) {
+    fun save(state: GameState, seatHeightStep: Int = 0, guideDismissed: Boolean = false) {
         if (state.demo) return
-        val next = SavedProgress.from(state)
+        val next = SavedProgress.from(state, seatHeightStep, guideDismissed)
         if (next == lastSaved) return
         prefs.edit().putStringSet("discoveries", next.discovered)
             .putBoolean("free_roam", next.freeRoam)
             .putBoolean("smooth", next.settings.smoothMovement)
             .putBoolean("snap", next.settings.snapTurn)
             .putBoolean("mr", next.settings.mixedReality)
+            .putInt("seat_height_step", next.seatHeightStep)
+            .putBoolean("guide_dismissed", next.guideDismissed)
             .apply()
         lastSaved = next
     }

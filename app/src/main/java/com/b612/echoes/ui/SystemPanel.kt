@@ -46,6 +46,10 @@ internal class FlightDeck {
     var auditionId by mutableStateOf<String?>(null)
         private set
     var refreshPanel: () -> Unit = {}
+    var onRecenter: () -> Unit = {}
+    var onCycleSeatHeight: () -> Unit = {}
+    var onToggleGuide: () -> Unit = {}
+    var onDismissGuide: () -> Unit = {}
     private var panelOwner: Any? = null
     val panelCreated get() = panelOwner != null
 

@@ -90,14 +90,17 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
 
     private var promptPanel: Entity? = null
     private var palmPanel: Entity? = null
+    private var guidePanel: Entity? = null
 
     /** Transfer Harbor directly to the planet, without a suspend point while it is detached. */
     suspend fun build(
-        oledPanel: Entity?, promptPanel: Entity?, palmPanel: Entity?, homePadAnchor: Entity, verbose: Boolean,
+        oledPanel: Entity?, promptPanel: Entity?, palmPanel: Entity?, guidePanel: Entity?,
+        homePadAnchor: Entity, verbose: Boolean,
         registerSpaceIblReceivers: (List<Entity>) -> Unit,
     ) {
         this.promptPanel = promptPanel
         this.palmPanel = palmPanel
+        this.guidePanel = guidePanel
 
         val glb = shipNode.loadChild("asset://sahara/Sahara.glb")
         glb.setName("SaharaModel")
@@ -154,14 +157,24 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
 
         promptPanel?.let {
             seatRoot.attachPanel(it, cleanup)
-            it.pose.position = Vec(0.0, -.44, -1.06).vector()
-            it.pose.quaternion = Attitude.axisAngle(Vec.RIGHT, -.39).quat()
+            it.pose.position = Vec(0.0, -0.22, -1.16).vector()
+            it.pose.quaternion = Attitude.axisAngle(Vec.RIGHT, -0.18).quat()
             it.enabled = false
         }
         palmPanel?.let {
             seatRoot.attachPanel(it, cleanup)
             it.enabled = false
         }
+        guidePanel?.let {
+            seatRoot.attachPanel(it, cleanup)
+            it.pose.position = Vec(0.52, -0.02, -1.24).vector()
+            it.pose.quaternion = Attitude.axisAngle(Vec.UP, -0.34).quat()
+            it.enabled = false
+        }
+    }
+
+    fun setGuideVisible(visible: Boolean) {
+        guidePanel?.let { if (it.selfEnabled != visible) it.enabled = visible }
     }
 
     // All owned meshes are descendants of SeatedOrigin. Only the borrowed panels need detaching.
@@ -425,6 +438,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         state: GameState, input: FlightInputState, handOut: HandGestureOutput,
         headPosition: Vec = Vec.ZERO, headRotation: Attitude = Attitude(),
         lighting: SpaceLightingProfile = SpaceLighting.DEFAULT,
+        guideVisible: Boolean = false,
     ) {
         // 1. Move the entire ship opposite to the player's body rig (zero offset once seated at (0,0,0)).
         val position = state.player.localPosition
@@ -487,6 +501,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         promptPanel?.let { panel ->
             if (panel.selfEnabled != onFoot) panel.enabled = onFoot
         }
+        setGuideVisible(guideVisible)
 
         // 5. Ship headlights toggle & dynamic cockpit brass/gauge illumination (dirty-checked).
         val cockpitLight = SpaceLighting.evaluateCockpit(state, lighting)
@@ -598,8 +613,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             if (menu.visible) {
                 val pos = menu.palmPosition + menu.palmNormal * 0.065
                 panel.pose.position = pos.vector()
-                // Face toward viewer origin (0, 0, 0).
-                val toEye = (Vec.ZERO - pos).unit()
+                val toEye = (headPosition - pos).unit()
                 panel.pose.quaternion = faceToward(toEye).quat()
             }
         }
