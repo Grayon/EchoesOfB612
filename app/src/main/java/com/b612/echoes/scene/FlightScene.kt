@@ -45,6 +45,7 @@ import com.pico.spatial.core.lifecycle.Cancellable
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hand.HandAim
 import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPinch
 import com.pico.spatial.tracking.hand.HandPose
 import com.pico.spatial.tracking.hand.HandTrackingData
 import com.pico.spatial.tracking.hmd.HMDPose
@@ -865,8 +866,8 @@ internal class FlightScene(
     private fun convertHands(seatedOrigin: Entity, sample: Hands, headPos: Vec, headFwd: Vec): HandTrackingFrame {
         val data = sample.data
         return HandTrackingFrame(
-            left = data.left?.let { sampleHand(seatedOrigin, it, data.leftAim, isLeft = true) },
-            right = data.right?.let { sampleHand(seatedOrigin, it, data.rightAim, isLeft = false) },
+            left = data.left?.let { sampleHand(seatedOrigin, it, data.leftPinch, data.leftAim, isLeft = true) },
+            right = data.right?.let { sampleHand(seatedOrigin, it, data.rightPinch, data.rightAim, isLeft = false) },
             headPosition = headPos,
             headForward = headFwd,
             timestampNanos = sample.receivedNanos,
@@ -876,6 +877,7 @@ internal class FlightScene(
     private fun sampleHand(
         seatedOrigin: Entity,
         pose: HandPose,
+        pinch: HandPinch?,
         aim: HandAim?,
         isLeft: Boolean,
     ): HandPoseSample? {
@@ -906,13 +908,25 @@ internal class FlightScene(
         val indexExtension = (indexTip - palm).length
         val threeAvg = ((middleTip - palm).length + (ringTip - palm).length + (littleTip - palm).length) / 3.0
         val fourAvg = (indexExtension + threeAvg * 3.0) / 4.0
-        // A curled index finger is a poor substitute for an unavailable aim ray.
-        val ray = aim?.takeIf { it.isReady }?.aimPose
+        // Fuse PICO OS 6 hardware near-field HandPinch and far-field HandAim (TrackingSamples.kt).
+        val readyPinch = pinch?.takeIf { it.isReady }
+        val readyAim = aim?.takeIf { it.isReady }
+        val ray = readyAim?.aimPose
+        val fusedPinchPoint = readyPinch?.pinchPose?.position
+            ?.takeIf { it != Vector3.ZERO }
+            ?.let { seatedOrigin.convertPositionFrom(it, null).vec() }
+            ?: ((thumbTip + indexTip) * 0.5)
+        val fusedPinchValue = when {
+            readyPinch != null && readyAim != null -> maxOf(readyPinch.pinchValue, readyAim.aimValue).toDouble()
+            readyPinch != null -> readyPinch.pinchValue.toDouble()
+            readyAim != null -> readyAim.aimValue.toDouble()
+            else -> null
+        }
 
         return HandPoseSample(
-            pinchPoint = (thumbTip + indexTip) * 0.5,
+            pinchPoint = fusedPinchPoint,
             pinchDistance = (thumbTip - indexTip).length,
-            sdkPinchValue = aim?.takeIf { it.isReady }?.aimValue?.toDouble(),
+            sdkPinchValue = fusedPinchValue,
             palmPosition = palm,
             palmNormal = palmNormal,
             knuckleAxis = knuckleAxis,
