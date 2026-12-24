@@ -36,6 +36,7 @@ import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.SolarSystemConfig
 import com.b612.echoes.scene.GestureDemoMode
+import com.b612.echoes.scene.GestureGuideTrack
 import com.b612.echoes.scene.HudTelemetry
 import com.b612.echoes.ui.Cyan
 import com.b612.echoes.ui.FlightDeck
@@ -46,19 +47,20 @@ import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 
 internal const val GUIDE_PANEL_ID = "gesture_guide"
 
-internal fun gestureGuideStage(t: HudTelemetry): Int {
+internal fun gestureGuideTrack(t: HudTelemetry): GestureGuideTrack = GestureGuideTrack.forPhase(t.phase)
+
+/** Page index within the active track: 0 for SURFACE (single page), 0..2 for FLIGHT. */
+internal fun gestureGuidePage(t: HudTelemetry): Int {
+    if (gestureGuideTrack(t) == GestureGuideTrack.SURFACE) return 0
     val home = SolarSystemConfig.home
     val nearHome = t.surfaceName == home.displayName || t.signalId == home.id
     return when {
         t.mode == FlightSubMode.LANDING_ASSIST ||
-            t.phase == GamePhase.DISEMBARKING ||
-            (t.phase == GamePhase.ON_FOOT_SURFACE && t.surfaceName != null && !nearHome) ||
             (t.phase == GamePhase.LANDED_IDLE && t.surfaceName != null && !nearHome) ||
             (t.phase == GamePhase.COCKPIT_FLIGHT && (t.landingAvailable || t.canReceive) &&
-                (!nearHome || t.lockedName == home.displayName)) -> 3
+                (!nearHome || t.lockedName == home.displayName)) -> 2
         t.phase == GamePhase.COCKPIT_FLIGHT && (t.lockedName != null || t.candidateName != null ||
-            t.manualLockAvailable || t.mode.automatic) -> 2
-        t.phase == GamePhase.LANDED_IDLE || t.phase == GamePhase.COCKPIT_FLIGHT -> 1
+            t.manualLockAvailable || t.mode.automatic) -> 1
         else -> 0
     }
 }
@@ -75,13 +77,21 @@ internal data class GestureGuideStageSpec(
     val gestures: List<GestureGuideItem>,
 )
 
-internal val gestureGuideStages = listOf(
-    GestureGuideStageSpec("1 登船", "登船与地表移动", listOf(
-        GestureGuideItem("右手竖大拇指瞄准地面 → 张手松开", "选点闪现移动", GestureDemoMode.SURFACE_TELEPORT),
-        GestureGuideItem("右手快竖大拇指（或轻点船底金色光束）", "直接登船", GestureDemoMode.RIGHT_THUMBS_UP),
-        GestureGuideItem("翻起左手掌心面向自己", "呼出掌心菜单 / 系统面板", GestureDemoMode.LEFT_PALM_MENU),
+/** Tutorial 1: shown strictly on foot before boarding (never spoils cockpit flight pages). */
+internal val surfaceGuideStages = listOf(
+    GestureGuideStageSpec("地表探索", "陆地移动与登船", listOf(
+        GestureGuideItem("右手竖大拇指瞄准地面 → 张手松开",
+            "选点闪现移动（设置可切左手握拳平滑行走）", GestureDemoMode.SURFACE_TELEPORT),
+        GestureGuideItem("右手快竖大拇指（或轻点船底金色光束）",
+            "直接乘光束登船，入座后开启驾驶教学", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("翻起左手掌心面向自己",
+            "呼出掌心微菜单 / 打开系统面板", GestureDemoMode.LEFT_PALM_MENU),
     )),
-    GestureGuideStageSpec("2 飞行", "左手油门 · 右手摇杆与六向球", listOf(
+)
+
+/** Tutorial 2: shown automatically only after boarding into the cockpit. */
+internal val flightGuideStages = listOf(
+    GestureGuideStageSpec("1 飞行", "左手油门 · 右手摇杆与悬浮六向球", listOf(
         GestureGuideItem("左手握拳横放 · 前推加速 / 后拉减速",
             "纯前后单轴油门，停泊前推即可起飞，张手惯性滑行", GestureDemoMode.LEFT_THROTTLE),
         GestureGuideItem("右手握拳竖大拇指 · 倾斜角度",
@@ -89,7 +99,7 @@ internal val gestureGuideStages = listOf(
         GestureGuideItem("抓起中控六向球悬浮在右侧空间",
             "右手抓中间小球往哪拖就往哪 6 轴加速，松手回中", GestureDemoMode.RIGHT_FLOATING_ORB),
     )),
-    GestureGuideStageSpec("3 巡航", "锁定星球与自动巡航", listOf(
+    GestureGuideStageSpec("2 巡航", "锁定星球与自动巡航", listOf(
         GestureGuideItem("望向星球 · 右手快竖大拇指 1 次 / 连竖 2 次",
             "1 次锁定目标，2 次启动自动巡航", GestureDemoMode.RIGHT_THUMBS_UP),
         GestureGuideItem("左手握拳横放前推 / 后拉",
@@ -97,8 +107,9 @@ internal val gestureGuideStages = listOf(
         GestureGuideItem("翻起左手掌心面向自己",
             "一键锁定 / 巡航 / 浮出推力球 / 校准坐姿", GestureDemoMode.LEFT_PALM_MENU),
     )),
-    GestureGuideStageSpec("4 降落", "舒适降落与采集信号", listOf(
-        GestureGuideItem("翻左手掌点「降落模式」", "飞船自动水平对准地面", GestureDemoMode.LEFT_PALM_MENU),
+    GestureGuideStageSpec("3 降落", "舒适降落与下船探索", listOf(
+        GestureGuideItem("翻左手掌点「降落模式」",
+            "飞船自动水平对准地面", GestureDemoMode.LEFT_PALM_MENU),
         GestureGuideItem("右手抓悬浮六向球向下压（或左手横拳后拉）",
             "透过脚下圆窗缓降着陆", GestureDemoMode.RIGHT_FLOATING_ORB),
         GestureGuideItem("停稳后右手快竖大拇指 / 翻掌点下船",
@@ -106,30 +117,36 @@ internal val gestureGuideStages = listOf(
     )),
 )
 
+internal fun guideStagesFor(track: GestureGuideTrack): List<GestureGuideStageSpec> = when (track) {
+    GestureGuideTrack.SURFACE -> surfaceGuideStages
+    GestureGuideTrack.FLIGHT -> flightGuideStages
+}
+
 private val WarmInk = Color(0xFF191612)
 private val Parchment = Color(0xFFFFF3D9)
 
 @Composable
 internal fun GestureGuideCard(deck: FlightDeck, width: Dp, height: Dp, modifier: Modifier) {
-    val stage = deck.observeHud(::gestureGuideStage)
+    val track = deck.observeHud(::gestureGuideTrack)
+    val autoPage = deck.observeHud(::gestureGuidePage)
     val visible = deck.observeHud { it.guideVisible }
     val telemetryDemo = deck.observeHud { it.activeGestureDemo }
-    // Browsing survives speed, distance and other telemetry updates within the same stage.
-    var page by remember(stage, visible) { mutableIntStateOf(stage) }
+    val stages = guideStagesFor(track)
+    var page by remember(track, autoPage, visible) { mutableIntStateOf(autoPage.coerceIn(0, stages.lastIndex)) }
     var activeDemo by remember(telemetryDemo) { mutableStateOf(telemetryDemo) }
 
-    // Only user actions write to the scene. Accessibility can change the demo independently.
     fun selectDemo(mode: GestureDemoMode) {
         activeDemo = mode
         deck.onSelectGestureDemo(mode)
     }
 
     fun selectPage(newPage: Int) {
-        page = newPage
-        selectDemo(GestureDemoMode.defaultForStage(newPage))
+        val clamped = newPage.coerceIn(0, stages.lastIndex)
+        page = clamped
+        selectDemo(GestureDemoMode.defaultFor(track, clamped))
     }
 
-    val spec = gestureGuideStages[page]
+    val spec = stages[page.coerceIn(0, stages.lastIndex)]
     val type = width.value / LocalDensity.current.fontScale
     val gap = width * .012f
     val corners = RoundedCornerShape(width * .052f)
@@ -140,23 +157,35 @@ internal fun GestureGuideCard(deck: FlightDeck, width: Dp, height: Dp, modifier:
             .border(1.dp, Gold.copy(alpha = .65f), corners).padding(gap * 2),
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        Row(Modifier.fillMaxWidth().height(height * .082f), Arrangement.spacedBy(gap),
+        Row(Modifier.fillMaxWidth().height(height * .085f), Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("裸手手势教程", modifier = Modifier.weight(1f), color = Gold,
+            Text(track.header, modifier = Modifier.weight(1f), color = Gold,
                 fontSize = (type * .038f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            GuideChip("上一页", type, Modifier.weight(.52f), enabled = page > 0) { selectPage(page - 1) }
-            GuideChip("下一页", type, Modifier.weight(.52f), enabled = page < gestureGuideStages.lastIndex) {
-                selectPage(page + 1)
+            if (stages.size > 1) {
+                GuideChip("上一页", type, Modifier.weight(.50f), enabled = page > 0) { selectPage(page - 1) }
+                GuideChip("下一页", type, Modifier.weight(.50f), enabled = page < stages.lastIndex) {
+                    selectPage(page + 1)
+                }
+            } else {
+                Box(
+                    Modifier.height(height * .072f).background(Gold.copy(alpha = .16f), pill)
+                        .border(1.dp, Gold.copy(alpha = .5f), pill).padding(horizontal = width * .026f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("登船前指引", color = Gold, fontSize = (type * .028f).sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().height(height * .09f), Arrangement.spacedBy(gap)) {
-            gestureGuideStages.forEachIndexed { index, item ->
-                GuideChip(item.pill, type, Modifier.weight(1f).semantics { selected = page == index },
-                    highlighted = page == index) { selectPage(index) }
+        if (stages.size > 1) {
+            Row(Modifier.fillMaxWidth().height(height * .088f), Arrangement.spacedBy(gap)) {
+                stages.forEachIndexed { index, item ->
+                    GuideChip(item.pill, type, Modifier.weight(1f).semantics { selected = page == index },
+                        highlighted = page == index) { selectPage(index) }
+                }
             }
         }
         Box(
-            Modifier.fillMaxWidth().height(height * .075f)
+            Modifier.fillMaxWidth().height(height * .078f)
                 .background(Cyan.copy(alpha = .09f), pill)
                 .border(1.dp, Cyan.copy(alpha = .45f), pill),
             contentAlignment = Alignment.Center,
@@ -171,7 +200,7 @@ internal fun GestureGuideCard(deck: FlightDeck, width: Dp, height: Dp, modifier:
                 selectDemo(item.demoMode)
             }
         }
-        Row(Modifier.fillMaxWidth().height(height * .098f), Arrangement.spacedBy(gap)) {
+        Row(Modifier.fillMaxWidth().height(height * .102f), Arrangement.spacedBy(gap)) {
             GuideChip("校准坐姿", type, Modifier.weight(1f)) { deck.onRecenter() }
             GuideChip("系统面板", type, Modifier.weight(1f)) { deck.input.onPanel() }
             GuideChip("我知道了 · 收起", type, Modifier.weight(1.55f), highlighted = true) { deck.onDismissGuide() }
@@ -196,7 +225,6 @@ private fun GuideGestureRow(
         horizontalArrangement = Arrangement.spacedBy(width * .012f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Keep the same text width in both states, with room for 25 full-width result glyphs.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(width * .004f)) {
             Text(item.gesture, color = accent, fontSize = (type * .034f).sp,
                 lineHeight = (type * .045f).sp, fontWeight = FontWeight.Bold, maxLines = 1)

@@ -106,9 +106,12 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     private var palmPanel: Entity? = null
     private var guidePanel: Entity? = null
     private var showGestureDemo = false
+    private var lastGuideTrack: GestureGuideTrack? = null
+    private var wireframeHandStage: Entity? = null
     private val wireframeHandDemo by lazy(LazyThreadSafetyMode.NONE) {
         val stage = seatRoot.node("WireframeHandDemo", Vec(0.52, 0.25, -1.20))
         stage.pose.quaternion = Attitude.axisAngle(Vec.UP, -0.34).quat()
+        wireframeHandStage = stage
         WireframeHandDemo(stage)
     }
 
@@ -193,12 +196,31 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         }
     }
 
-    fun setStageHints(showPrompt: Boolean, showGuide: Boolean) {
+    fun setStageHints(
+        showPrompt: Boolean,
+        showGuide: Boolean,
+        guideTrack: GestureGuideTrack = GestureGuideTrack.SURFACE,
+    ) {
         promptPanel?.let { if (it.selfEnabled != showPrompt) it.enabled = showPrompt }
         guidePanel?.let { if (it.selfEnabled != showGuide) it.enabled = showGuide }
         if (showGestureDemo != showGuide) {
             showGestureDemo = showGuide
             wireframeHandDemo.setVisible(showGuide)
+        }
+        if (showGuide && guideTrack != lastGuideTrack) {
+            // Surface guide sits to the right beside the ship; cockpit flight guide moves left so
+            // the right-hand space stays completely open for the floating 3D 6-axis thrust orb.
+            val flight = guideTrack == GestureGuideTrack.FLIGHT
+            val yaw = Attitude.axisAngle(Vec.UP, if (flight) 0.32 else -0.34).quat()
+            guidePanel?.let {
+                it.pose.position = (if (flight) Vec(-0.50, -0.06, -1.20) else Vec(0.52, -0.07, -1.24)).vector()
+                it.pose.quaternion = yaw
+            }
+            wireframeHandStage?.let {
+                it.pose.position = (if (flight) Vec(-0.50, 0.25, -1.16) else Vec(0.52, 0.25, -1.20)).vector()
+                it.pose.quaternion = yaw
+            }
+            lastGuideTrack = guideTrack
         }
     }
 

@@ -1,9 +1,12 @@
 package com.b612.echoes
 
 import com.b612.echoes.content.boardingLabel
-import com.b612.echoes.content.gestureGuideStage
-import com.b612.echoes.content.gestureGuideStages
+import com.b612.echoes.content.flightGuideStages
+import com.b612.echoes.content.gestureGuidePage
+import com.b612.echoes.content.gestureGuideTrack
+import com.b612.echoes.content.guideStagesFor
 import com.b612.echoes.content.oledReadout
+import com.b612.echoes.content.surfaceGuideStages
 import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.ExplorationSettings
@@ -16,6 +19,7 @@ import com.b612.echoes.physics.ShipFlightPhysics
 import com.b612.echoes.physics.Vec
 import com.b612.echoes.platform.SavedProgress
 import com.b612.echoes.scene.GestureDemoMode
+import com.b612.echoes.scene.GestureGuideTrack
 import com.b612.echoes.scene.HudTelemetry
 import com.b612.echoes.scene.SceneCleanup
 import com.b612.echoes.scene.pilotCandidate
@@ -210,54 +214,84 @@ class PilotGuidanceTest {
         oledReadout(t).fields.forEach { (label, _) -> assertHandText(label) }
     }
 
-    @Test fun allFourGestureGuidePagesUseOnlyHandControls() {
+    @Test fun bothGestureGuideTracksUseOnlyHandControls() {
         assertEquals(listOf(
-            "1 登船" to "登船与地表移动",
-            "2 飞行" to "左手油门 · 右手摇杆与六向球",
-            "3 巡航" to "锁定星球与自动巡航",
-            "4 降落" to "舒适降落与采集信号",
-        ), gestureGuideStages.map { it.pill to it.title })
-        for (stage in gestureGuideStages) {
-            assertHandText(stage.pill)
-            assertHandText(stage.title)
-            assertEquals(3, stage.gestures.size)
-            for ((gesture, result, demoMode) in stage.gestures) {
-                assertHandText(gesture)
-                assertHandText(result)
-                assertHandText(demoMode.shortLabel)
+            "地表探索" to "陆地移动与登船",
+        ), surfaceGuideStages.map { it.pill to it.title })
+        assertEquals(listOf(
+            "1 飞行" to "左手油门 · 右手摇杆与悬浮六向球",
+            "2 巡航" to "锁定星球与自动巡航",
+            "3 降落" to "舒适降落与下船探索",
+        ), flightGuideStages.map { it.pill to it.title })
+        for (track in GestureGuideTrack.entries) {
+            assertHandText(track.header)
+            for (stage in guideStagesFor(track)) {
+                assertHandText(stage.pill)
+                assertHandText(stage.title)
+                assertEquals(3, stage.gestures.size)
+                for ((gesture, result, demoMode) in stage.gestures) {
+                    assertHandText(gesture)
+                    assertHandText(result)
+                    assertHandText(demoMode.shortLabel)
+                }
             }
         }
     }
 
-    @Test fun guideRowsCoverEveryDemoAndIncludeEachPageDefault() {
-        val pages = gestureGuideStages.map { stage -> stage.gestures.map { it.demoMode } }
+    @Test fun guideRowsCoverEveryDemoAndKeepTrackCyclingIsolated() {
+        val surfacePages = surfaceGuideStages.map { stage -> stage.gestures.map { it.demoMode } }
+        val flightPages = flightGuideStages.map { stage -> stage.gestures.map { it.demoMode } }
         assertEquals(listOf(
             listOf(GestureDemoMode.SURFACE_TELEPORT, GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.LEFT_PALM_MENU),
+        ), surfacePages)
+        assertEquals(listOf(
             listOf(GestureDemoMode.LEFT_THROTTLE, GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.RIGHT_FLOATING_ORB),
             listOf(GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.LEFT_THROTTLE, GestureDemoMode.LEFT_PALM_MENU),
             listOf(GestureDemoMode.LEFT_PALM_MENU, GestureDemoMode.RIGHT_FLOATING_ORB, GestureDemoMode.SURFACE_TELEPORT),
-        ), pages)
-        assertEquals(GestureDemoMode.entries.toSet(), pages.flatten().toSet())
-        pages.forEachIndexed { index, modes ->
-            assertTrue("Missing default demo on page $index", GestureDemoMode.defaultForStage(index) in modes)
+        ), flightPages)
+        assertEquals(GestureDemoMode.entries.toSet(), (surfacePages + flightPages).flatten().toSet())
+        for (track in GestureGuideTrack.entries) {
+            val pages = guideStagesFor(track).map { stage -> stage.gestures.map { it.demoMode } }
+            pages.forEachIndexed { index, modes ->
+                assertTrue("Missing default demo on $track page $index", GestureDemoMode.defaultFor(track, index) in modes)
+            }
+            val pool = GestureDemoMode.modesFor(track)
+            var current = pool.first()
+            val visited = mutableListOf<GestureDemoMode>()
+            repeat(pool.size) {
+                visited += current
+                current = current.nextIn(track)
+            }
+            assertEquals(pool, visited)
+            assertEquals(pool.first(), current)
         }
+        assertFalse(GestureDemoMode.LEFT_THROTTLE in GestureDemoMode.modesFor(GestureGuideTrack.SURFACE))
+        assertFalse(GestureDemoMode.RIGHT_FLOATING_ORB in GestureDemoMode.modesFor(GestureGuideTrack.SURFACE))
     }
 
-    @Test fun handGuideTeachesForwardAndBackThrottleFromTakeoffThroughLanding() {
+    @Test fun handGuideSeparatesSurfaceAndFlightTracksAndTeachesForwardBackThrottle() {
         val pier = HudTelemetry(handsPrimary = true, surfaceName = Solar.home.displayName)
         val seated = pier.copy(phase = GamePhase.LANDED_IDLE, canReceive = true)
         val flying = flight.copy(handsPrimary = true)
         val cruising = flying.copy(lockedName = Solar.rose.displayName)
         val landing = cruising.copy(mode = FlightSubMode.LANDING_ASSIST)
-        assertEquals(listOf(0, 1, 1, 2, 3), listOf(pier, seated, flying, cruising, landing).map(::gestureGuideStage))
+        val sequence = listOf(pier, seated, flying, cruising, landing)
+        assertEquals(listOf(
+            GestureGuideTrack.SURFACE,
+            GestureGuideTrack.FLIGHT,
+            GestureGuideTrack.FLIGHT,
+            GestureGuideTrack.FLIGHT,
+            GestureGuideTrack.FLIGHT,
+        ), sequence.map(::gestureGuideTrack))
+        assertEquals(listOf(0, 0, 0, 1, 2), sequence.map(::gestureGuidePage))
 
-        val throttle = gestureGuideStages[gestureGuideStage(seated)].gestures.first()
+        val throttle = flightGuideStages[gestureGuidePage(seated)].gestures.first()
         assertEquals("左手握拳横放 · 前推加速 / 后拉减速", throttle.gesture)
         assertEquals("纯前后单轴油门，停泊前推即可起飞，张手惯性滑行", throttle.result)
-        val trim = gestureGuideStages[gestureGuideStage(cruising)].gestures[1]
+        val trim = flightGuideStages[gestureGuidePage(cruising)].gestures[1]
         assertEquals("左手握拳横放前推 / 后拉", trim.gesture)
         assertEquals("随时微调航速；左手张掌前推「停」瞬间刹停", trim.result)
-        val descent = gestureGuideStages[gestureGuideStage(landing)].gestures[1]
+        val descent = flightGuideStages[gestureGuidePage(landing)].gestures[1]
         assertEquals("右手抓悬浮六向球向下压（或左手横拳后拉）", descent.gesture)
     }
 

@@ -6,7 +6,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import com.b612.echoes.BuildConfig
 import com.b612.echoes.audio.CockpitAudio
 import com.b612.echoes.audio.SpatialSymphonyEngine
-import com.b612.echoes.content.gestureGuideStage
+import com.b612.echoes.content.gestureGuidePage
+import com.b612.echoes.content.gestureGuideTrack
 import com.b612.echoes.model.Journal
 import com.b612.echoes.model.Signals
 import com.b612.echoes.model.StoryPhase
@@ -195,11 +196,13 @@ internal class FlightScene(
     private val calibration = SeatedOriginCalibrator()
     private var explorationHeightStep = 0
     private var guideVisible = false
-    private var guideDismissed = false
+    private var surfaceGuideDismissed = false
+    private var flightGuideDismissed = false
     private var guidePressed = false
     private var activeGestureDemo = GestureDemoMode.SURFACE_TELEPORT
     private var manualGestureDemo = false
-    private var lastGuideStage = -1
+    private var lastGuideTrack: GestureGuideTrack? = null
+    private var lastGuidePage = -1
     private var demoStartedAt = 0.0
     private var releaseHandAnchors = false
 
@@ -289,9 +292,13 @@ internal class FlightScene(
     fun toggleGuide() {
         if (live == null) return
         if (guideVisible) dismissGuide() else {
+            val track = GestureGuideTrack.forPhase(simulation.state.phase)
             guideVisible = true
             manualGestureDemo = false
-            lastGuideStage = -1 // Re-evaluate even if the pilot stayed on the same stage.
+            lastGuideTrack = null
+            lastGuidePage = -1
+            activeGestureDemo = GestureDemoMode.defaultFor(track, 0)
+            demoStartedAt = simulation.state.time
             refreshHud()
         }
     }
@@ -300,9 +307,13 @@ internal class FlightScene(
         if (live == null) return
         guideVisible = false
         guidePressed = false
-        if (!simulation.state.demo && !guideDismissed) {
-            guideDismissed = true
-            saveProgress()
+        if (!simulation.state.demo) {
+            val track = GestureGuideTrack.forPhase(simulation.state.phase)
+            val changed = when (track) {
+                GestureGuideTrack.SURFACE -> !surfaceGuideDismissed.also { surfaceGuideDismissed = true }
+                GestureGuideTrack.FLIGHT -> !flightGuideDismissed.also { flightGuideDismissed = true }
+            }
+            if (changed) saveProgress()
         }
         refreshHud()
     }
@@ -314,7 +325,9 @@ internal class FlightScene(
     }
 
     private fun saveProgress() {
-        progressStore.save(simulation.state, calibration.seatHeightStep, guideDismissed)
+        progressStore.save(
+            simulation.state, calibration.seatHeightStep, surfaceGuideDismissed, flightGuideDismissed,
+        )
     }
 
     fun pause() {
@@ -411,8 +424,14 @@ internal class FlightScene(
                 simulation = createSimulation(atlas, saved)
                 explorationHeightStep = saved.seatHeightStep
                 calibration.setHeightStep(explorationHeightStep)
-                guideDismissed = saved.guideDismissed
-                guideVisible = demoMode == null && !simulation.state.demo && !guideDismissed
+                surfaceGuideDismissed = saved.surfaceGuideDismissed
+                flightGuideDismissed = saved.flightGuideDismissed
+                val initialTrack = GestureGuideTrack.forPhase(simulation.state.phase)
+                val initialDismissed = if (initialTrack == GestureGuideTrack.FLIGHT) {
+                    flightGuideDismissed
+                } else surfaceGuideDismissed
+                guideVisible = demoMode == null && !simulation.state.demo && !initialDismissed
+                activeGestureDemo = GestureDemoMode.defaultFor(initialTrack, 0)
             }
             val terrainReady = System.nanoTime()
             val audio = CockpitAudio(appContext)
@@ -594,6 +613,28 @@ internal class FlightScene(
                     session.rig.sync(force = true)
                     releaseHandAnchors = true
                 }
+            } else if (prev.phase != state.phase && !state.demo) {
+                val enteredCockpit = (state.phase == GamePhase.LANDED_IDLE || state.phase == GamePhase.COCKPIT_FLIGHT) &&
+                    prev.phase != GamePhase.LANDED_IDLE && prev.phase != GamePhase.COCKPIT_FLIGHT
+                val enteredSurface = state.phase == GamePhase.ON_FOOT_SURFACE && prev.phase != GamePhase.ON_FOOT_SURFACE
+                if (enteredCockpit) {
+                    // Show the dedicated Flight Tutorial only after boarding into the cockpit.
+                    guideVisible = !flightGuideDismissed
+                    guidePressed = false
+                    manualGestureDemo = false
+                    lastGuideTrack = null
+                    lastGuidePage = -1
+                    activeGestureDemo = GestureDemoMode.LEFT_THROTTLE
+                    demoStartedAt = state.time
+                } else if (enteredSurface) {
+                    guideVisible = !surfaceGuideDismissed
+                    guidePressed = false
+                    manualGestureDemo = false
+                    lastGuideTrack = null
+                    lastGuidePage = -1
+                    activeGestureDemo = GestureDemoMode.SURFACE_TELEPORT
+                    demoStartedAt = state.time
+                }
             }
             val lock = AutopilotController.locked(state)
             val reading = Signals.reading(state)
@@ -705,8 +746,17 @@ internal class FlightScene(
         val speed = state.ship.velocity.length.roundToInt()
         val panel = input.panelVisible
         val walking = state.phase == GamePhase.ON_FOOT_SURFACE
-        // Keep the user's choice for the Settings toggle, but never layer text behind the window.
-        ship.setStageHints(showPrompt = walking && !panel, showGuide = guideVisible && !panel)
+        val transitioning = state.phase == GamePhase.BOARDING_BEAM || state.phase == GamePhase.DISEMBARKING
+        val currentTrack = GestureGuideTrack.forPhase(state.phase)
+        val currentDismissed = if (currentTrack == GestureGuideTrack.FLIGHT) {
+            flightGuideDismissed
+        } else surfaceGuideDismissed
+        // Keep the user's choice for the Settings toggle, never layer text behind the window or hatch glide.
+        ship.setStageHints(
+            showPrompt = walking && !panel,
+            showGuide = guideVisible && !panel && !transitioning,
+            guideTrack = currentTrack,
+        )
         val flying = state.phase == GamePhase.COCKPIT_FLIGHT
         val candidate = if (lock == null) state.pilotCandidate(panel) else null
         val site = if (flying) LandingController.nearby(state) else null
@@ -717,8 +767,8 @@ internal class FlightScene(
         } else null
         var next = HudTelemetry(
             seatHeightStep = calibration.seatHeightStep,
-            guideVisible = guideVisible,
-            guideDismissed = guideDismissed,
+            guideVisible = guideVisible && !transitioning,
+            guideDismissed = currentDismissed,
             activeGestureDemo = activeGestureDemo,
             handsPrimary = !keyboardOnly || handOut.trackingActive,
             thrustOrbFloating = input.thrustOrbFloating,
@@ -769,11 +819,13 @@ internal class FlightScene(
                 AutopilotController.brakeDistance(0.0, lock.radialSpeed).roundToInt() else 0,
             relativeSpeed = if (panel && lock != null) lock.relativeVelocity.length else 0.0,
         )
-        val stage = gestureGuideStage(next)
-        if (stage != lastGuideStage) {
-            lastGuideStage = stage
+        val track = gestureGuideTrack(next)
+        val page = gestureGuidePage(next)
+        if (track != lastGuideTrack || page != lastGuidePage) {
+            lastGuideTrack = track
+            lastGuidePage = page
             if (!manualGestureDemo) {
-                activeGestureDemo = GestureDemoMode.defaultForStage(stage)
+                activeGestureDemo = GestureDemoMode.defaultFor(track, page)
                 demoStartedAt = state.time
                 next = next.copy(activeGestureDemo = activeGestureDemo)
             }
@@ -891,7 +943,8 @@ internal class FlightScene(
                 CustomAccessibilityAction("切换手势教程") { toggleGuide(); true },
                 CustomAccessibilityAction("切换手势演示动画") {
                     guideVisible = true
-                    setGestureDemo(activeGestureDemo.next())
+                    val track = GestureGuideTrack.forPhase(simulation.state.phase)
+                    setGestureDemo(activeGestureDemo.nextIn(track))
                     true
                 },
                 CustomAccessibilityAction("采集星辰信号") { input.collect(); true },

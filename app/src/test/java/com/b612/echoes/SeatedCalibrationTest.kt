@@ -1,6 +1,7 @@
 package com.b612.echoes
 
-import com.b612.echoes.content.gestureGuideStage
+import com.b612.echoes.content.gestureGuidePage
+import com.b612.echoes.content.gestureGuideTrack
 import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.SolarSystemConfig as Solar
@@ -9,6 +10,7 @@ import com.b612.echoes.physics.SeatedOriginCalibrator
 import com.b612.echoes.physics.ShipFlightPhysics
 import com.b612.echoes.physics.Vec
 import com.b612.echoes.platform.SavedProgress
+import com.b612.echoes.scene.GestureGuideTrack
 import com.b612.echoes.scene.HudTelemetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,57 +118,91 @@ class SeatedCalibrationTest {
         assertVec(Vec.ZERO, requireNotNull(seat.recenterNow(Vec.ZERO, turned)).worldPosition)
     }
 
-    @Test fun preferencesKeepOnlyClampedIntegerHeightAndBooleanDismissal() {
+    @Test fun preferencesKeepClampedHeightAndIndependentTrackDismissals() {
         val initial = ShipFlightPhysics.onPier()
         val defaults = SavedProgress.from(initial)
         assertEquals(0, defaults.seatHeightStep)
+        assertFalse(defaults.surfaceGuideDismissed)
+        assertFalse(defaults.flightGuideDismissed)
         assertFalse(defaults.guideDismissed)
         for (step in listOf(Int.MIN_VALUE, -1, 0, 1, Int.MAX_VALUE)) {
-            val loaded = SavedProgress.read(mapOf("seat_height_step" to step, "guide_dismissed" to true))
+            val loaded = SavedProgress.read(mapOf(
+                "seat_height_step" to step,
+                "surface_guide_dismissed" to true,
+                "flight_guide_dismissed" to false,
+            ))
             assertEquals(step.coerceIn(-1, 1), loaded.seatHeightStep)
-            assertTrue(loaded.guideDismissed)
-            assertEquals(loaded, SavedProgress.from(loaded.restore(initial), step, true))
+            assertTrue(loaded.surfaceGuideDismissed)
+            assertFalse(loaded.flightGuideDismissed)
+            assertFalse(loaded.guideDismissed)
+            assertEquals(loaded, SavedProgress.from(loaded.restore(initial), step,
+                surfaceGuideDismissed = true, flightGuideDismissed = false))
         }
+        // Legacy guide_dismissed still migrates both tracks when new split keys are absent.
+        val legacy = SavedProgress.read(mapOf("guide_dismissed" to true))
+        assertTrue(legacy.surfaceGuideDismissed)
+        assertTrue(legacy.flightGuideDismissed)
+        assertTrue(legacy.guideDismissed)
+        // Explicit split keys override the legacy key independently.
+        val override = SavedProgress.read(mapOf(
+            "guide_dismissed" to true,
+            "flight_guide_dismissed" to false,
+        ))
+        assertTrue(override.surfaceGuideDismissed)
+        assertFalse(override.flightGuideDismissed)
         for (malformed in listOf(true, "1", 1.0, 1L, null)) {
             val loaded = SavedProgress.read(mapOf("seat_height_step" to malformed, "guide_dismissed" to true))
-            assertEquals(defaults.copy(guideDismissed = true), loaded)
+            assertEquals(defaults.copy(surfaceGuideDismissed = true, flightGuideDismissed = true), loaded)
         }
         for (malformed in listOf(1, "true", null)) {
-            val loaded = SavedProgress.read(mapOf("seat_height_step" to -1, "guide_dismissed" to malformed))
-            assertEquals(defaults.copy(seatHeightStep = -1), loaded)
+            val loaded = SavedProgress.read(mapOf(
+                "seat_height_step" to -1,
+                "surface_guide_dismissed" to malformed,
+                "flight_guide_dismissed" to true,
+            ))
+            assertEquals(defaults.copy(seatHeightStep = -1, flightGuideDismissed = true), loaded)
         }
     }
 
-    @Test fun guideFollowsTheJourneyAndLandingTakesPrecedenceOverNavigation() {
+    @Test fun guideSplitsSurfaceAndFlightTracksAndLandingTakesPrecedenceInCockpit() {
         val pier = HudTelemetry(surfaceName = Solar.home.displayName, canBoard = true)
-        assertEquals(0, gestureGuideStage(HudTelemetry()))
-        assertEquals(0, gestureGuideStage(pier))
-        assertEquals(0, gestureGuideStage(pier.copy(phase = GamePhase.BOARDING_BEAM)))
-        // Right after boarding on the home pad, the home signal is collectible; keep showing Stage 2 (takeoff).
-        assertEquals(1, gestureGuideStage(pier.copy(
-            phase = GamePhase.LANDED_IDLE, signalId = Solar.home.id, canReceive = true,
-        )))
+        for (surface in listOf(
+            HudTelemetry(),
+            pier,
+            pier.copy(phase = GamePhase.BOARDING_BEAM),
+            pier.copy(phase = GamePhase.DISEMBARKING),
+            pier.copy(surfaceName = Solar.rose.displayName),
+        )) {
+            assertEquals(GestureGuideTrack.SURFACE, gestureGuideTrack(surface))
+            assertEquals(0, gestureGuidePage(surface))
+        }
+        // Right after boarding on the home pad, the home signal is collectible; show Flight Page 0 (takeoff).
+        val seatedHome = pier.copy(phase = GamePhase.LANDED_IDLE, signalId = Solar.home.id, canReceive = true)
+        assertEquals(GestureGuideTrack.FLIGHT, gestureGuideTrack(seatedHome))
+        assertEquals(0, gestureGuidePage(seatedHome))
+
         val flight = HudTelemetry(phase = GamePhase.COCKPIT_FLIGHT)
-        assertEquals(1, gestureGuideStage(flight))
-        // Lifting off from the home pad stays on Stage 2 until approaching another world or locking home to return.
-        assertEquals(1, gestureGuideStage(flight.copy(
+        assertEquals(GestureGuideTrack.FLIGHT, gestureGuideTrack(flight))
+        assertEquals(0, gestureGuidePage(flight))
+        // Lifting off from the home pad stays on Page 0 until approaching another world or locking home to return.
+        assertEquals(0, gestureGuidePage(flight.copy(
             signalId = Solar.home.id, landingAvailable = true, canReceive = true,
         )))
-        assertEquals(3, gestureGuideStage(flight.copy(
+        assertEquals(2, gestureGuidePage(flight.copy(
             signalId = Solar.home.id, lockedName = Solar.home.displayName, landingAvailable = true,
         )))
-        assertEquals(2, gestureGuideStage(flight.copy(candidateName = Solar.rose.displayName)))
-        assertEquals(2, gestureGuideStage(flight.copy(manualLockAvailable = true)))
+        assertEquals(1, gestureGuidePage(flight.copy(candidateName = Solar.rose.displayName)))
+        assertEquals(1, gestureGuidePage(flight.copy(manualLockAvailable = true)))
         val locked = flight.copy(lockedName = Solar.rose.displayName)
-        assertEquals(2, gestureGuideStage(locked))
+        assertEquals(1, gestureGuidePage(locked))
         for (mode in FlightSubMode.entries.filter { it.automatic }) {
-            assertEquals(2, gestureGuideStage(flight.copy(mode = mode)))
-            assertEquals(3, gestureGuideStage(locked.copy(mode = mode, landingAvailable = true)))
+            assertEquals(1, gestureGuidePage(flight.copy(mode = mode)))
+            assertEquals(2, gestureGuidePage(locked.copy(mode = mode, landingAvailable = true)))
         }
-        assertEquals(3, gestureGuideStage(locked.copy(mode = FlightSubMode.LANDING_ASSIST)))
-        assertEquals(3, gestureGuideStage(flight.copy(canReceive = true)))
-        assertEquals(3, gestureGuideStage(pier.copy(phase = GamePhase.LANDED_IDLE, surfaceName = Solar.rose.displayName)))
-        assertEquals(3, gestureGuideStage(pier.copy(phase = GamePhase.DISEMBARKING)))
-        assertEquals(3, gestureGuideStage(pier.copy(surfaceName = Solar.rose.displayName)))
+        assertEquals(2, gestureGuidePage(locked.copy(mode = FlightSubMode.LANDING_ASSIST)))
+        assertEquals(2, gestureGuidePage(flight.copy(canReceive = true)))
+        val landedRose = pier.copy(phase = GamePhase.LANDED_IDLE, surfaceName = Solar.rose.displayName)
+        assertEquals(GestureGuideTrack.FLIGHT, gestureGuideTrack(landedRose))
+        assertEquals(2, gestureGuidePage(landedRose))
     }
 }

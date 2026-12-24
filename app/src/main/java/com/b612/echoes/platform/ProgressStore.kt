@@ -14,8 +14,11 @@ internal data class SavedProgress(
     val freeRoam: Boolean,
     val settings: ExplorationSettings,
     val seatHeightStep: Int = 0,
-    val guideDismissed: Boolean = false,
+    val surfaceGuideDismissed: Boolean = false,
+    val flightGuideDismissed: Boolean = false,
 ) {
+    val guideDismissed: Boolean get() = surfaceGuideDismissed && flightGuideDismissed
+
     fun restore(initial: GameState) = initial.copy(
         journal = Journal(discovered, if (freeRoam) StoryPhase.FREE_ROAM else StoryPhase.EXPLORING),
         settings = settings,
@@ -26,6 +29,13 @@ internal data class SavedProgress(
             // Read one preferences snapshot. Wrong types invalidate only the affected key.
             val ids = values["discoveries"] as? Set<*>
             val found = Signals.byId.keys.filterTo(mutableSetOf()) { ids?.contains(it) == true }
+            val legacyDismissed = values["guide_dismissed"] as? Boolean ?: false
+            val surfaceDismissed = if ("surface_guide_dismissed" in values) {
+                values["surface_guide_dismissed"] as? Boolean ?: false
+            } else legacyDismissed
+            val flightDismissed = if ("flight_guide_dismissed" in values) {
+                values["flight_guide_dismissed"] as? Boolean ?: false
+            } else legacyDismissed
             return SavedProgress(
                 found,
                 values["free_roam"] == true && Signals.primary.all { it.id in found },
@@ -35,13 +45,20 @@ internal data class SavedProgress(
                     mixedReality = values["mr"] as? Boolean ?: false,
                 ),
                 seatHeightStep = SeatedOriginCalibrator.clampHeightStep(values["seat_height_step"] as? Int ?: 0),
-                guideDismissed = values["guide_dismissed"] as? Boolean ?: false,
+                surfaceGuideDismissed = surfaceDismissed,
+                flightGuideDismissed = flightDismissed,
             )
         }
 
-        fun from(state: GameState, seatHeightStep: Int = 0, guideDismissed: Boolean = false) = SavedProgress(
+        fun from(
+            state: GameState,
+            seatHeightStep: Int = 0,
+            surfaceGuideDismissed: Boolean = false,
+            flightGuideDismissed: Boolean = false,
+        ) = SavedProgress(
             state.journal.discovered.toSet(), state.journal.phase == StoryPhase.FREE_ROAM, state.settings,
-            SeatedOriginCalibrator.clampHeightStep(seatHeightStep), guideDismissed,
+            SeatedOriginCalibrator.clampHeightStep(seatHeightStep),
+            surfaceGuideDismissed, flightGuideDismissed,
         )
     }
 }
@@ -53,9 +70,14 @@ internal class ProgressStore(context: Context) {
 
     fun load() = SavedProgress.read(prefs.all).also { lastSaved = it }
 
-    fun save(state: GameState, seatHeightStep: Int = 0, guideDismissed: Boolean = false) {
+    fun save(
+        state: GameState,
+        seatHeightStep: Int = 0,
+        surfaceGuideDismissed: Boolean = false,
+        flightGuideDismissed: Boolean = false,
+    ) {
         if (state.demo) return
-        val next = SavedProgress.from(state, seatHeightStep, guideDismissed)
+        val next = SavedProgress.from(state, seatHeightStep, surfaceGuideDismissed, flightGuideDismissed)
         if (next == lastSaved) return
         prefs.edit().putStringSet("discoveries", next.discovered)
             .putBoolean("free_roam", next.freeRoam)
@@ -63,6 +85,8 @@ internal class ProgressStore(context: Context) {
             .putBoolean("snap", next.settings.snapTurn)
             .putBoolean("mr", next.settings.mixedReality)
             .putInt("seat_height_step", next.seatHeightStep)
+            .putBoolean("surface_guide_dismissed", next.surfaceGuideDismissed)
+            .putBoolean("flight_guide_dismissed", next.flightGuideDismissed)
             .putBoolean("guide_dismissed", next.guideDismissed)
             .apply()
         lastSaved = next
