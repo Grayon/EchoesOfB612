@@ -118,6 +118,7 @@ internal fun HomeStage(deck: FlightDeck) {
         deck.onCycleSeatHeight = scene::cycleSeatHeight
         deck.onToggleGuide = scene::toggleGuide
         deck.onDismissGuide = scene::dismissGuide
+        deck.onSelectGestureDemo = scene::setGestureDemo
         deck.onToggleThrustOrb = scene::toggleThrustOrb
         onDispose {
             deck.refreshPanel = {}
@@ -125,6 +126,7 @@ internal fun HomeStage(deck: FlightDeck) {
             deck.onCycleSeatHeight = {}
             deck.onToggleGuide = {}
             deck.onDismissGuide = {}
+            deck.onSelectGestureDemo = {}
             deck.onToggleThrustOrb = {}
             startup.cancel()
             scene.close()
@@ -435,7 +437,7 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         t.notice != null -> t.notice
         t.recentTitle != null -> "${t.recentTitle} · ${t.journal.count}/6"
         t.journal.phase == StoryPhase.FINALE_SYMPHONY -> "星海合鸣"
-        t.mode == FlightSubMode.LANDING_ASSIST -> if (hands) "降落 · 左拳下压缓降" else "降落 · Q 下降"
+        t.mode == FlightSubMode.LANDING_ASSIST -> if (hands) "降落 · 下压悬浮球缓降" else "降落 · Q 下降"
         t.mode.automatic -> t.mode.readout
         t.velocityMatched -> "速度已匹配"
         t.braking -> "匹配速度"
@@ -478,7 +480,7 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         }
         if (t.phase == GamePhase.LANDED_IDLE) {
             val takeoff = when {
-                hands -> "左拳上提起飞 · 翻掌下船"
+                hands -> "左拳前推起飞 · 翻掌下船"
                 t.handsTracked -> "左拳起飞 · 翻掌下船"
                 else -> "E 起飞 · F 下船"
             }

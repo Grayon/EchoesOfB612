@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,11 +35,14 @@ import androidx.compose.ui.unit.sp
 import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.SolarSystemConfig
+import com.b612.echoes.scene.GestureDemoMode
 import com.b612.echoes.scene.HudTelemetry
+import com.b612.echoes.ui.Cyan
 import com.b612.echoes.ui.FlightDeck
 import com.b612.echoes.ui.Gold
 import com.b612.echoes.ui.observeHud
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 
 internal const val GUIDE_PANEL_ID = "gesture_guide"
 
@@ -59,32 +63,46 @@ internal fun gestureGuideStage(t: HudTelemetry): Int {
     }
 }
 
+internal data class GestureGuideItem(
+    val gesture: String,
+    val result: String,
+    val demoMode: GestureDemoMode,
+)
+
 internal data class GestureGuideStageSpec(
     val pill: String,
     val title: String,
-    val gestures: List<Pair<String, String>>,
+    val gestures: List<GestureGuideItem>,
 )
 
 internal val gestureGuideStages = listOf(
     GestureGuideStageSpec("1 登船", "登船与地表移动", listOf(
-        "右手快竖大拇指（或轻点船底金色光束）" to "直接登船",
-        "右手竖大拇指瞄准地面 → 张手松开" to "选点闪现移动（平滑模式左手握拳推拉行走）",
-        "翻起左手掌心面向自己" to "呼出掌心菜单 / 系统面板",
+        GestureGuideItem("右手竖大拇指瞄准地面 → 张手松开", "选点闪现移动", GestureDemoMode.SURFACE_TELEPORT),
+        GestureGuideItem("右手快竖大拇指（或轻点船底金色光束）", "直接登船", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("翻起左手掌心面向自己", "呼出掌心菜单 / 系统面板", GestureDemoMode.LEFT_PALM_MENU),
     )),
-    GestureGuideStageSpec("2 飞行", "握拳油门 · 拇指摇杆 · 悬浮球", listOf(
-        "左手握拳横放推拉 / 上提下压" to "前推加速、后拉减速、上提起飞，张手惯性滑行",
-        "右手握拳竖大拇指倾斜角度" to "虚拟摇杆控制俯仰与转向；左手张掌前推「停」刹停",
-        "抓起舱内六向指示器悬浮右侧" to "右手抓中间小球往哪拖就往哪加速，松手回中",
+    GestureGuideStageSpec("2 飞行", "左手油门 · 右手摇杆与六向球", listOf(
+        GestureGuideItem("左手握拳横放 · 前推加速 / 后拉减速",
+            "纯前后单轴油门，停泊前推即可起飞，张手惯性滑行", GestureDemoMode.LEFT_THROTTLE),
+        GestureGuideItem("右手握拳竖大拇指 · 倾斜角度",
+            "虚拟摇杆控制上下俯仰与左右转向", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("抓起中控六向球悬浮在右侧空间",
+            "右手抓中间小球往哪拖就往哪 6 轴加速，松手回中", GestureDemoMode.RIGHT_FLOATING_ORB),
     )),
     GestureGuideStageSpec("3 巡航", "锁定星球与自动巡航", listOf(
-        "望向星球 · 右手快竖大拇指 1 次" to "锁定目标",
-        "右手连续快竖大拇指 2 次" to "启动自动巡航（随时推拉或转向接管）",
-        "翻起左手掌" to "一键锁定 / 巡航 / 浮出推力球 / 校准坐姿",
+        GestureGuideItem("望向星球 · 右手快竖大拇指 1 次 / 连竖 2 次",
+            "1 次锁定目标，2 次启动自动巡航", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("左手握拳横放前推 / 后拉",
+            "随时微调航速；左手张掌前推「停」瞬间刹停", GestureDemoMode.LEFT_THROTTLE),
+        GestureGuideItem("翻起左手掌心面向自己",
+            "一键锁定 / 巡航 / 浮出推力球 / 校准坐姿", GestureDemoMode.LEFT_PALM_MENU),
     )),
     GestureGuideStageSpec("4 降落", "舒适降落与采集信号", listOf(
-        "翻左手掌点「降落模式」" to "飞船自动水平对准地面",
-        "左手横握拳下压（或下拉悬浮球）" to "透过脚下圆窗缓降着陆",
-        "停稳后右手快竖大拇指 / 掌心点下船" to "开舱探索，靠近地标自动收录旋律",
+        GestureGuideItem("翻左手掌点「降落模式」", "飞船自动水平对准地面", GestureDemoMode.LEFT_PALM_MENU),
+        GestureGuideItem("右手抓悬浮六向球向下压（或左手横拳后拉）",
+            "透过脚下圆窗缓降着陆", GestureDemoMode.RIGHT_FLOATING_ORB),
+        GestureGuideItem("停稳后右手快竖大拇指 / 翻掌点下船",
+            "开舱探索，靠近地标自动收录旋律", GestureDemoMode.SURFACE_TELEPORT),
     )),
 )
 
@@ -95,47 +113,103 @@ private val Parchment = Color(0xFFFFF3D9)
 internal fun GestureGuideCard(deck: FlightDeck, width: Dp, height: Dp, modifier: Modifier) {
     val stage = deck.observeHud(::gestureGuideStage)
     val visible = deck.observeHud { it.guideVisible }
+    val telemetryDemo = deck.observeHud { it.activeGestureDemo }
     // Browsing survives speed, distance and other telemetry updates within the same stage.
     var page by remember(stage, visible) { mutableIntStateOf(stage) }
+    var activeDemo by remember(telemetryDemo) { mutableStateOf(telemetryDemo) }
+
+    // Only user actions write to the scene. Accessibility can change the demo independently.
+    fun selectDemo(mode: GestureDemoMode) {
+        activeDemo = mode
+        deck.onSelectGestureDemo(mode)
+    }
+
+    fun selectPage(newPage: Int) {
+        page = newPage
+        selectDemo(GestureDemoMode.defaultForStage(newPage))
+    }
+
     val spec = gestureGuideStages[page]
     val type = width.value / LocalDensity.current.fontScale
-    val gap = width * .018f
+    val gap = width * .012f
     val corners = RoundedCornerShape(width * .052f)
+    val pill = RoundedCornerShape(50)
     val wash = remember { Brush.verticalGradient(listOf(Color(0xFA30251B), Color(0xFA151516))) }
     Column(
         modifier.size(width, height).clip(corners).background(wash)
             .border(1.dp, Gold.copy(alpha = .65f), corners).padding(gap * 2),
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        Row(Modifier.fillMaxWidth().height(height * .102f), Arrangement.spacedBy(gap),
+        Row(Modifier.fillMaxWidth().height(height * .082f), Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically) {
             Text("裸手手势教程", modifier = Modifier.weight(1f), color = Gold,
                 fontSize = (type * .038f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            GuideChip("上一页", type, Modifier.weight(.52f), enabled = page > 0) { page-- }
-            GuideChip("下一页", type, Modifier.weight(.52f), enabled = page < gestureGuideStages.lastIndex) { page++ }
+            GuideChip("上一页", type, Modifier.weight(.52f), enabled = page > 0) { selectPage(page - 1) }
+            GuideChip("下一页", type, Modifier.weight(.52f), enabled = page < gestureGuideStages.lastIndex) {
+                selectPage(page + 1)
+            }
         }
-        Row(Modifier.fillMaxWidth().height(height * .114f), Arrangement.spacedBy(gap)) {
+        Row(Modifier.fillMaxWidth().height(height * .09f), Arrangement.spacedBy(gap)) {
             gestureGuideStages.forEachIndexed { index, item ->
                 GuideChip(item.pill, type, Modifier.weight(1f).semantics { selected = page == index },
-                    highlighted = page == index) { page = index }
+                    highlighted = page == index) { selectPage(index) }
             }
         }
-        Text(spec.title, color = Parchment, fontSize = (type * .048f).sp,
-            lineHeight = (type * .062f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.SpaceEvenly) {
-            spec.gestures.forEach { (gesture, result) ->
-                Column {
-                    Text(gesture, color = Gold, fontSize = (type * .038f).sp,
-                        lineHeight = (type * .050f).sp, fontWeight = FontWeight.Medium)
-                    Text(result, color = Parchment, fontSize = (type * .035f).sp,
-                        lineHeight = (type * .046f).sp)
-                }
+        Box(
+            Modifier.fillMaxWidth().height(height * .075f)
+                .background(Cyan.copy(alpha = .09f), pill)
+                .border(1.dp, Cyan.copy(alpha = .45f), pill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("▶ 3D 线框演示：${activeDemo.shortLabel}", color = Cyan,
+                fontSize = (type * .033f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text(spec.title, color = Parchment, fontSize = (type * .040f).sp,
+            lineHeight = (type * .052f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        spec.gestures.forEach { item ->
+            GuideGestureRow(item, item.demoMode == activeDemo, width, type, Modifier.weight(1f)) {
+                selectDemo(item.demoMode)
             }
         }
-        Row(Modifier.fillMaxWidth().height(height * .122f), Arrangement.spacedBy(gap)) {
+        Row(Modifier.fillMaxWidth().height(height * .098f), Arrangement.spacedBy(gap)) {
             GuideChip("校准坐姿", type, Modifier.weight(1f)) { deck.onRecenter() }
             GuideChip("系统面板", type, Modifier.weight(1f)) { deck.input.onPanel() }
             GuideChip("我知道了 · 收起", type, Modifier.weight(1.55f), highlighted = true) { deck.onDismissGuide() }
+        }
+    }
+}
+
+@Composable
+private fun GuideGestureRow(
+    item: GestureGuideItem, active: Boolean, width: Dp, type: Float, modifier: Modifier, onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(width * .024f)
+    val accent = if (active) Cyan else Gold
+    Row(
+        modifier.fillMaxWidth().clip(shape)
+            .background(accent.copy(alpha = if (active) .12f else .05f))
+            .border(if (active) 2.dp else 1.dp, if (active) Cyan else Gold.copy(alpha = .28f), shape)
+            .semantics { selected = active }
+            .spatialHoverEffect()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = width * .018f),
+        horizontalArrangement = Arrangement.spacedBy(width * .012f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Keep the same text width in both states, with room for 25 full-width result glyphs.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(width * .004f)) {
+            Text(item.gesture, color = accent, fontSize = (type * .034f).sp,
+                lineHeight = (type * .045f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(item.result, color = Parchment, fontSize = (type * .030f).sp,
+                lineHeight = (type * .040f).sp, maxLines = 1)
+        }
+        Box(
+            Modifier.size(width * .15f, width * .054f)
+                .background(if (active) Cyan else Gold.copy(alpha = .12f), RoundedCornerShape(50)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (active) "▶ 演示中" else "点此演示", color = if (active) WarmInk else Gold,
+                fontSize = (type * .027f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -150,6 +224,7 @@ private fun GuideChip(
         modifier.fillMaxHeight().clip(shape)
             .background(if (highlighted) Gold else Gold.copy(alpha = .09f))
             .border(1.dp, Gold.copy(alpha = if (enabled) .48f else .12f), shape)
+            .spatialHoverEffect(enabled = enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -29,14 +29,12 @@ private val PAGE_TITLES = listOf("声波雷达", "信号画册", "探索设置")
 private val TAB_TITLES = listOf("雷达", "画册", "设置")
 
 internal const val HAND_GESTURE_QUICK_REFERENCE =
-    "左手横握拳：前推加速 / 后拉减速 / 上提下压升降。\n" +
-    "左手张掌前推「停」刹停；翻左手掌开微菜单。\n" +
-    "右手竖大拇指倾斜：虚拟摇杆调方向；快竖锁定/巡航。\n" +
-    "抓起或召唤右侧六向推力球：抓小球往哪拖就往哪加速。\n" +
-    "地表探索：竖大拇指瞄准松开闪现，翻掌点登船。"
+    "左手横握拳只管前后油门（前推加速 / 后拉减速）；翻左手掌开菜单（张掌前推「停」刹停）。\n" +
+    "右手竖大拇指倾斜调方向（快竖锁定/巡航）；抓起右侧悬浮六向推力球全向 6 轴加速（起飞/降落/侧移）。\n" +
+    "地表探索：竖大拇指瞄准松开闪现，快竖或翻掌登船。"
 
 internal fun settingsMovementHint(smoothMovement: Boolean, handsPrimary: Boolean): String = when {
-    handsPrimary && smoothMovement -> "左手横握拳推拉行走，上提跳跃。右手竖大拇指倾斜转向。"
+    handsPrimary && smoothMovement -> "左手横握拳前后推拉行走。右手竖大拇指倾斜转向。"
     handsPrimary -> "右手竖大拇指瞄准地面，张手松开闪现。点上方的移动按钮切换为平滑行走。"
     smoothMovement -> "左手横握拳推拉或 WASD 行走，上提跳跃。右手竖大拇指或方向键转向。"
     else -> "捏住右手或按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。"
@@ -167,16 +165,16 @@ internal fun HudTelemetry.pilotHint(): String {
         GamePhase.BOARDING_BEAM -> "牵引光束正在将你送入驾驶位。"
         GamePhase.DISEMBARKING -> "正在开舱，落地后可选择落点。"
         GamePhase.LANDED_IDLE -> receive + if (handsPrimary)
-            "左手横握拳上提（或上推右侧悬浮球）起飞。快竖右手大拇指或翻左手掌下船。"
+            "左手横握拳前推（或上推右侧悬浮球）起飞。快竖右手大拇指或翻左手掌下船。"
             else "左手捏合上提或按 E 起飞。轻捏右手或按 F 下船。"
         GamePhase.COCKPIT_FLIGHT -> receive + when {
             mode == FlightSubMode.LANDING_ASSIST ->
-                if (handsPrimary) "左手横握拳下压（或下拉悬浮球）缓降，松手悬停。翻左手掌退出降落模式。"
+                if (handsPrimary) "右手抓悬浮六向球向下压（或左手横握拳后拉）缓降，松手悬停。翻左手掌退出降落模式。"
                 else "按住 Q 缓降，松开悬停。按 L 退出降落模式。"
             mode.automatic && mode != FlightSubMode.AUTOPILOT_COMPLETE ->
                 if (handsPrimary) "翻左手掌或系统面板中止自动驾驶。推拉推力或倾斜摇杆即可接管。"
                 else "按 P 中止自动驾驶。手动施加推力或转向即可接管。"
-            landingAvailable -> if (handsPrimary) "翻左手掌或系统面板开启降落模式，待船身扶正后下压缓降。"
+            landingAvailable -> if (handsPrimary) "翻左手掌或系统面板开启降落模式，待船身扶正后下压悬浮球缓降。"
                 else "按 L 开启降落模式，待船身扶正后按住 Q 缓降。"
             lockedName != null && !canAutopilot -> if (handsPrimary) "仅可手动靠泊。左手张掌向前「停」匹配目标速度。"
                 else "仅可手动靠泊。握拳或按住空格匹配目标速度。"
