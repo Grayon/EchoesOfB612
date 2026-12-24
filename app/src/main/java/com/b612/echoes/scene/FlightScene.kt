@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import com.b612.echoes.BuildConfig
 import com.b612.echoes.audio.CockpitAudio
 import com.b612.echoes.audio.SpatialSymphonyEngine
+import com.b612.echoes.content.gestureGuideStage
 import com.b612.echoes.model.Journal
 import com.b612.echoes.model.Signals
 import com.b612.echoes.model.StoryPhase
@@ -196,6 +197,10 @@ internal class FlightScene(
     private var guideVisible = false
     private var guideDismissed = false
     private var guidePressed = false
+    private var activeGestureDemo = GestureDemoMode.SURFACE_TELEPORT
+    private var manualGestureDemo = false
+    private var lastGuideStage = -1
+    private var demoStartedAt = 0.0
     private var releaseHandAnchors = false
 
     private fun createSimulation(atlas: SurfaceAtlas, progress: SavedProgress): FlightSimulation {
@@ -251,7 +256,12 @@ internal class FlightScene(
         refreshHud()
     }
 
-    fun setGestureDemo(mode: GestureDemoMode) {}
+    fun setGestureDemo(mode: GestureDemoMode) {
+        activeGestureDemo = mode
+        manualGestureDemo = true
+        demoStartedAt = simulation.state.time
+        refreshHud()
+    }
 
     fun onHandData(data: HandTrackingData) {
         latestRawHands = Hands(data, System.nanoTime())
@@ -280,6 +290,8 @@ internal class FlightScene(
         if (live == null) return
         if (guideVisible) dismissGuide() else {
             guideVisible = true
+            manualGestureDemo = false
+            lastGuideStage = -1 // Re-evaluate even if the pilot stayed on the same stage.
             refreshHud()
         }
     }
@@ -470,7 +482,8 @@ internal class FlightScene(
             if (head != null) calibration.onHmdSample(head.position.vec(), head.rotation.attitude())
             rig.sync(force = true, head = head)
             exterior.draw(state, initialLock, reading)
-            ship.draw(state, lastControl, emptyHands, lighting = exterior.lighting)
+            ship.draw(state, lastControl, emptyHands, lighting = exterior.lighting,
+                activeGestureDemo = activeGestureDemo, demoElapsedSeconds = (state.time - demoStartedAt).coerceAtLeast(0.0))
             publishTelemetry(ship, state, lastControl, emptyHands, initialLock, reading, force = true)
             if (verbose && holdBoardingPreview) {
                 Log.i("B612", "BOARDING_BEAM preview held at ${state.player.localPosition}")
@@ -562,7 +575,8 @@ internal class FlightScene(
                 convertHands(seatedOrigin, it, handPosition ?: Vec.ZERO, handForward ?: Vec.FORWARD)
             })
             val manual = input.sample(dt, prev.phase, prev.player.localPosition, prev.player.localYaw,
-                prev.player.surfaceBasis, prev.settings.smoothMovement)
+                prev.player.surfaceBasis, prev.settings.smoothMovement,
+                landingAssist = prev.systems.mode == FlightSubMode.LANDING_ASSIST)
             val control = demonstration?.next(prev, manual) ?: manual
             if (holdBoardingPreview) {
                 if (!control.interact && !control.returnToPad && control.visit == null) return@subscribe
@@ -571,6 +585,7 @@ internal class FlightScene(
             lastControl = control
             val handOut = input.lastHandOutput
             val state = simulation.advance(dt, control)
+            if (state.time < prev.time) demoStartedAt = state.time
             if (prev.demo != state.demo || (state.demo && control.visit != null)) {
                 guideVisible = false
                 guidePressed = false
@@ -591,7 +606,8 @@ internal class FlightScene(
             val headPosition = handPosition ?: if (head != null && blinking) {
                 seatedOrigin.convertPositionFrom(head.position, null).vec()
             } else Vec.ZERO
-            ship.draw(state, control, handOut, headPosition, headRotation, exterior.lighting)
+            ship.draw(state, control, handOut, headPosition, headRotation, exterior.lighting,
+                activeGestureDemo = activeGestureDemo, demoElapsedSeconds = (state.time - demoStartedAt).coerceAtLeast(0.0))
             if (state.systems.impactTime > prev.systems.impactTime) audio.touchdown(state.systems.impactSpeed)
             if (prev.journal !== state.journal || prev.settings != state.settings || prev.demo != state.demo) {
                 if (state.journal.discovered.size > prev.journal.discovered.size && prev.demo == state.demo) audio.chime()
@@ -699,10 +715,11 @@ internal class FlightScene(
         val signalDirection = if (walking && signal != null) {
             state.eyeWorldOrientation.inverse().rotate(signal.toLandmark)
         } else null
-        val next = HudTelemetry(
+        var next = HudTelemetry(
             seatHeightStep = calibration.seatHeightStep,
             guideVisible = guideVisible,
             guideDismissed = guideDismissed,
+            activeGestureDemo = activeGestureDemo,
             handsPrimary = !keyboardOnly || handOut.trackingActive,
             thrustOrbFloating = input.thrustOrbFloating,
             journal = state.journal,
@@ -752,6 +769,17 @@ internal class FlightScene(
                 AutopilotController.brakeDistance(0.0, lock.radialSpeed).roundToInt() else 0,
             relativeSpeed = if (panel && lock != null) lock.relativeVelocity.length else 0.0,
         )
+        val stage = gestureGuideStage(next)
+        if (stage != lastGuideStage) {
+            lastGuideStage = stage
+            if (!manualGestureDemo) {
+                activeGestureDemo = GestureDemoMode.defaultForStage(stage)
+                demoStartedAt = state.time
+                next = next.copy(activeGestureDemo = activeGestureDemo)
+            }
+        }
+        // A guide interaction can arrive between frames or while the simulation is paused.
+        ship.drawGestureDemo(activeGestureDemo, (state.time - demoStartedAt).coerceAtLeast(0.0))
         if (force || next != lastTelemetry) {
             lastTelemetry = next
             onTelemetry(next)
@@ -861,6 +889,11 @@ internal class FlightScene(
                 CustomAccessibilityAction("系统面板") { input.onPanel(); true },
                 CustomAccessibilityAction("校准坐姿视角") { recenterSeatedOrigin(); true },
                 CustomAccessibilityAction("切换手势教程") { toggleGuide(); true },
+                CustomAccessibilityAction("切换手势演示动画") {
+                    guideVisible = true
+                    setGestureDemo(activeGestureDemo.next())
+                    true
+                },
                 CustomAccessibilityAction("采集星辰信号") { input.collect(); true },
                 CustomAccessibilityAction("星海合鸣") { input.finale(); true },
                 CustomAccessibilityAction("切换透视") { input.toggleMR(); true },

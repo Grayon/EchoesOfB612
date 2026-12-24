@@ -241,8 +241,8 @@ class FlightInputTest {
     private fun update(
         left: HandPoseSample? = null, right: HandPoseSample? = null,
         seconds: Double = 0.05, phase: GamePhase = GamePhase.COCKPIT_FLIGHT,
-        smooth: Boolean = false,
-    ) = gesture.update(frame(left, right), phase, Vec.ZERO, 0.0, seconds, smooth)
+        smooth: Boolean = false, landingAssist: Boolean = false,
+    ) = gesture.update(frame(left, right), phase, Vec.ZERO, 0.0, seconds, smooth, landingAssist = landingAssist)
 
     private fun tilt(degrees: Double, toward: Vec = Vec.RIGHT, neutral: Vec = Vec.UP): Vec {
         val radians = degrees * PI / 180.0
@@ -321,17 +321,18 @@ class FlightInputTest {
         assertFalse(engaged.input.brake)
 
         fun drag(delta: Vec) = update(left = fist.copy(palmPosition = anchor + delta, fourFingerAvgDist = .073))
-        assertEquals(Vec.ZERO, drag(Vec(.021, -.021, -.021)).input.thrust)
+        assertEquals(Vec.ZERO, drag(Vec(.14, -.14, -.021)).input.thrust)
         val half = drag(Vec(.076, .14, -.076))
-        assertEquals(.5.pow(1.7), half.input.right, 1e-9)
+        assertEquals(0.0, half.input.right, 0.0)
         assertEquals(.5.pow(1.7), half.input.forward, 1e-9)
-        assertEquals(1.0, half.input.lift, 0.0)
+        assertEquals(0.0, half.input.lift, 0.0)
+        assertEquals(anchor + Vec.FORWARD * .076, half.leftTether.tip)
         val pull = drag(Vec(-.14, -.14, .14))
         assertEquals(-1.0, pull.input.forward, 0.0)
-        assertEquals(-1.0, pull.input.right, 0.0)
-        assertEquals(-1.0, pull.input.lift, 0.0)
+        assertEquals(0.0, pull.input.right, 0.0)
+        assertEquals(0.0, pull.input.lift, 0.0)
         assertEquals(anchor, pull.leftTether.anchor)
-        assertEquals(anchor + Vec(-.14, -.14, .14), pull.leftTether.tip)
+        assertEquals(anchor - Vec.FORWARD * .14, pull.leftTether.tip)
 
         val coast = update(left = open.copy(fourFingerAvgDist = .075))
         assertEquals(Vec.ZERO, coast.input.thrust)
@@ -341,6 +342,57 @@ class FlightInputTest {
         assertFalse(update(left = open, seconds = .1).leftTether.active)
     }
 
+    @Test fun padProjectsOnlyForwardTravelOntoLiftAndAlsoAcceptsOrbLift() {
+        val pad = GamePhase.LANDED_IDLE
+        val anchor = fist.palmPosition
+        update(fist, phase = pad)
+        fun push(distance: Double) = update(
+            fist.copy(palmPosition = anchor + Vec(.15, -.15, -distance)), phase = pad,
+        )
+        assertEquals(Vec.ZERO, push(-.14).input.thrust)
+        assertEquals(Vec.ZERO, push(.02).input.thrust)
+        val mid = push(.095)
+        assertTrue(mid.input.lift > .45 && mid.input.lift < 1.0)
+        assertVector(Vec.UP * HandGestureFlight.responseCurve(.095), mid.input.thrust)
+        val full = push(.13)
+        assertVector(Vec.UP, full.input.thrust)
+        assertEquals(anchor + Vec.FORWARD * .13, full.leftTether.tip)
+        val release = update(open, phase = pad)
+        assertEquals(Vec.ZERO, release.input.thrust)
+        assertEquals(full.leftTether.tip, release.leftTether.tip)
+
+        gesture.toggleThrustOrb()
+        repeat(5) { update(phase = pad) }
+        val orb = update(right = grip.copy(palmPosition = center + Vec.UP * .09), phase = pad)
+        assertTrue(orb.thrustOrb.grabbed)
+        assertVector(Vec.UP, orb.input.thrust)
+    }
+
+    @Test fun landingAssistProjectsPullOntoDescentAndKeepsPushHorizontal() {
+        val anchor = fist.palmPosition
+        fun push(distance: Double, assist: Boolean = true): FlightInputState {
+            input.handsChanged(frame(fist.copy(palmPosition = anchor + Vec(-.15, .15, -distance))))
+            return input.sample(.05, GamePhase.COCKPIT_FLIGHT, landingAssist = assist)
+        }
+        input.handsChanged(frame(fist))
+        input.sample(.05)
+        assertVector(Vec.FORWARD * -1.0, push(-.13, assist = false).thrust)
+        assertVector(Vec.UP * -.5.pow(1.7), push(-.076).thrust)
+        assertVector(Vec.UP * -1.0, push(-.13).thrust)
+        val tip = input.lastHandOutput.leftTether.tip
+        assertEquals(anchor - Vec.FORWARD * .13, tip)
+        input.handsChanged(frame(open))
+        assertEquals(Vec.ZERO, input.sample(.05, landingAssist = true).thrust)
+        assertEquals(tip, input.lastHandOutput.leftTether.tip)
+        push(0.0)
+        assertVector(Vec.FORWARD * .5.pow(1.7), push(.076).thrust)
+
+        deployOrb()
+        val orb = update(right = grip.copy(palmPosition = center - Vec.UP * .047), landingAssist = true)
+        assertTrue(orb.thrustOrb.grabbed)
+        assertVector(Vec.UP * -.5.pow(1.5), orb.input.thrust)
+    }
+
     @Test fun surfaceFistWalkAndJumpAndThumbTurningOnlyApplyInSmoothMode() {
         fun walk(delta: Vec, axis: Vec, smooth: Boolean): FlightInputState {
             input.handsChanged(frame(fist.copy(palmPosition = fist.palmPosition + delta), thumb.copy(thumbAxis = axis)))
@@ -348,6 +400,7 @@ class FlightInputTest {
         }
         walk(Vec.ZERO, Vec.UP, true)
         val jump = walk(Vec(.14, .14, -.14), tilt(40.0), true)
+        assertEquals(fist.palmPosition + Vec(.14, .14, -.14), input.lastHandOutput.leftTether.tip)
         assertTrue(jump.jump)
         assertEquals(0.0, jump.lift, 0.0)
         assertEquals(1.0, jump.right, 0.0)
@@ -694,7 +747,7 @@ class FlightInputTest {
         assertEquals(Vec.ZERO, update(right = open).thrustOrb.knobOffset)
     }
 
-    @Test fun twoHandThrustAddsCancelsAndClampsEachAxisIndependently() {
+    @Test fun twoHandThrustAddsCancelsAndClampsZWhileOrbAloneDrivesXAndY() {
         deployOrb()
         update(fist, grip)
         fun combine(left: Vec, right: Vec) = update(
@@ -702,13 +755,14 @@ class FlightInputTest {
             grip.copy(palmPosition = center + right),
         ).input
         val mixed = combine(Vec(.076, .076, -.076), Vec(.047, -.047, -.047))
-        assertEquals(.5.pow(1.7) + .5.pow(1.5), mixed.right, 1e-9)
-        assertEquals(.5.pow(1.7) - .5.pow(1.5), mixed.lift, 1e-9)
+        assertEquals(.5.pow(1.5), mixed.right, 1e-9)
+        assertEquals(-.5.pow(1.5), mixed.lift, 1e-9)
         assertEquals(.5.pow(1.7) + .5.pow(1.5), mixed.forward, 1e-9)
-        assertEquals(Vec.ZERO, combine(Vec.UP * .14, Vec.UP * -.09).thrust)
+        assertEquals(Vec.ZERO, combine(Vec(.14, .14, -.14), Vec.FORWARD * -.09).thrust)
+        assertEquals(1.0, combine(Vec.FORWARD * .14, Vec.FORWARD * .09).forward, 0.0)
         val full = combine(Vec(-.14, .14, .14), Vec(-.05, .05, .05))
-        assertEquals(-1.0, full.right, 0.0)
-        assertEquals(1.0, full.lift, 0.0)
+        assertEquals(HandGestureFlight.orbResponseCurve(-.05), full.right, 1e-9)
+        assertEquals(HandGestureFlight.orbResponseCurve(.05), full.lift, 1e-9)
         assertEquals(-1.0, full.forward, 0.0)
     }
 

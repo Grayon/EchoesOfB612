@@ -105,6 +105,12 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     private var promptPanel: Entity? = null
     private var palmPanel: Entity? = null
     private var guidePanel: Entity? = null
+    private var showGestureDemo = false
+    private val wireframeHandDemo by lazy(LazyThreadSafetyMode.NONE) {
+        val stage = seatRoot.node("WireframeHandDemo", Vec(0.52, 0.25, -1.20))
+        stage.pose.quaternion = Attitude.axisAngle(Vec.UP, -0.34).quat()
+        WireframeHandDemo(stage)
+    }
 
     /** Transfer Harbor directly to the planet, without a suspend point while it is detached. */
     suspend fun build(
@@ -181,7 +187,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         }
         guidePanel?.let {
             seatRoot.attachPanel(it, cleanup)
-            it.pose.position = Vec(0.52, -0.02, -1.24).vector()
+            it.pose.position = Vec(0.52, -0.07, -1.24).vector()
             it.pose.quaternion = Attitude.axisAngle(Vec.UP, -0.34).quat()
             it.enabled = false
         }
@@ -190,6 +196,14 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     fun setStageHints(showPrompt: Boolean, showGuide: Boolean) {
         promptPanel?.let { if (it.selfEnabled != showPrompt) it.enabled = showPrompt }
         guidePanel?.let { if (it.selfEnabled != showGuide) it.enabled = showGuide }
+        if (showGestureDemo != showGuide) {
+            showGestureDemo = showGuide
+            wireframeHandDemo.setVisible(showGuide)
+        }
+    }
+
+    fun drawGestureDemo(activeGestureDemo: GestureDemoMode, demoElapsedSeconds: Double) {
+        if (showGestureDemo) wireframeHandDemo.draw(activeGestureDemo, demoElapsedSeconds)
     }
 
     // All owned meshes are descendants of SeatedOrigin. Only the borrowed panels need detaching.
@@ -530,6 +544,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         state: GameState, input: FlightInputState, handOut: HandGestureOutput,
         headPosition: Vec = Vec.ZERO, headRotation: Attitude = Attitude(),
         lighting: SpaceLightingProfile = SpaceLighting.DEFAULT,
+        activeGestureDemo: GestureDemoMode, demoElapsedSeconds: Double,
     ) {
         // 1. Move the entire ship opposite to the player's body rig (zero offset once seated at (0,0,0)).
         val position = state.player.localPosition
@@ -686,6 +701,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         // 8. Temporary hand guides retain their last poses through the release fade.
         updateTether(leftTether, handOut.leftTether)
         updateJoystick(rightJoystick, handOut.joystick)
+        drawGestureDemo(activeGestureDemo, demoElapsedSeconds)
 
         // 9. On-foot ground teleport aim reticle.
         guidance.draw(state, input, headPosition, headRotation)

@@ -120,6 +120,7 @@ class HandGestureFlight {
     private val palmMenu = Dwell(PALM_HOLD_S)
     private var leftAnchor = Vec.ZERO
     private var leftLastPalm = Vec.ZERO
+    private var leftTetherTip = Vec.ZERO
     private var leftFade = 0.0
 
     var orbFloating = false
@@ -171,6 +172,7 @@ class HandGestureFlight {
         dt: Double,
         smoothMovement: Boolean = false,
         surfaceBasis: Attitude = IDENTITY,
+        landingAssist: Boolean = false,
     ): HandGestureOutput {
         val safeDt = if (dt.isFinite()) dt.coerceIn(0.0, 0.1) else 0.0
         val fresh = frame?.takeIf { isFresh(it.timestampNanos, safeDt) }
@@ -183,6 +185,10 @@ class HandGestureFlight {
         val teleport = onFoot && !smoothMovement
 
         updateLeft(left, fresh?.headPosition ?: Vec.ZERO, phase, safeDt)
+        if (fist.active && left != null) {
+            // Keep the projected endpoint through release, including loss of tracking.
+            leftTetherTip = if (inCockpit) leftAnchor.copy(z = left.palmPosition.z) else left.palmPosition
+        }
         // Always tick deployment and spring return, including panel and emulator frames.
         val orbOwnsHand = updateOrb(if (palmMenu.active) null else right, inCockpit, safeDt)
 
@@ -229,14 +235,23 @@ class HandGestureFlight {
         if (!tracked && leftFade == 0.0 && rightFade == 0.0 && orbIdle) return idle
 
         val delta = if (fist.active && (inCockpit || walking)) leftLastPalm - leftAnchor else Vec.ZERO
+        val leftForwardRaw = responseCurve(-delta.z)
+        val onPad = phase == GamePhase.LANDED_IDLE
+        val descending = phase == GamePhase.COCKPIT_FLIGHT && landingAssist && leftForwardRaw < 0.0
+        val leftForward = if (onPad || descending) 0.0 else leftForwardRaw
+        val leftRight = if (walking) responseCurve(delta.x) else 0.0
+        val leftLift = when {
+            onPad -> leftForwardRaw.coerceAtLeast(0.0)
+            descending -> leftForwardRaw
+            else -> 0.0
+        }
         // Spring displacement is purely visual as soon as the grip opens.
         val orb = if (orbGrabbed) knobOffset else Vec.ZERO
-        val lift = responseCurve(delta.y)
         val input = if (!tracked) FlightInputState.IDLE else FlightInputState(
-            right = (responseCurve(delta.x) + orbResponseCurve(orb.x)).coerceIn(-1.0, 1.0),
-            lift = if (inCockpit) (lift + orbResponseCurve(orb.y)).coerceIn(-1.0, 1.0) else 0.0,
-            forward = (responseCurve(-delta.z) + orbResponseCurve(-orb.z)).coerceIn(-1.0, 1.0),
-            jump = walking && lift > 0.58,
+            right = (leftRight + orbResponseCurve(orb.x)).coerceIn(-1.0, 1.0),
+            lift = if (inCockpit) (leftLift + orbResponseCurve(orb.y)).coerceIn(-1.0, 1.0) else 0.0,
+            forward = (leftForward + orbResponseCurve(-orb.z)).coerceIn(-1.0, 1.0),
+            jump = walking && responseCurve(delta.y) > 0.58,
             pitch = pitch,
             yaw = yaw,
             roll = roll,
@@ -248,7 +263,7 @@ class HandGestureFlight {
             input = input,
             trackingActive = tracked,
             leftTether = if (leftFade == 0.0) idle.leftTether
-                else PinchTetherVisual(true, leftFade, leftAnchor, leftLastPalm),
+                else PinchTetherVisual(true, leftFade, leftAnchor, leftTetherTip),
             rightTether = idle.rightTether,
             palmMenu = if (palmMenu.active && left != null)
                 PalmMenuVisual(true, left.palmPosition, left.palmNormal.unit()) else idle.palmMenu,

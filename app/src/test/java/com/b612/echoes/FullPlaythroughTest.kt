@@ -2,6 +2,7 @@ package com.b612.echoes
 
 import com.b612.echoes.audio.SignalMix
 import com.b612.echoes.input.FlightInputState
+import com.b612.echoes.input.HandGestureFlight
 import com.b612.echoes.input.HandPoseSample
 import com.b612.echoes.input.HandTrackingFrame
 import com.b612.echoes.input.UnifiedFlightInput
@@ -568,12 +569,15 @@ class FullPlaythroughTest {
         val open = fist.copy(middleRingLittleAvgDist = .095, fourFingerAvgDist = .095)
         val thumb = fist.copy(palmPosition = Vec(.42, -.25, -.38), thumbAxis = Vec.UP, thumbExtensionDist = .082)
         val openRight = open.copy(palmPosition = thumb.palmPosition)
+        val center = HandGestureFlight.FLOAT_ORB_POS
+        val grip = fist.copy(palmPosition = center)
         val dt = .05
         fun frame(left: HandPoseSample? = null, right: HandPoseSample? = null, aim: Vec = Vec.FORWARD): FlightInputState {
             val timestamp = ((state.time + dt) * 1e9).toLong()
             input.handsChanged(HandTrackingFrame(left, right, headForward = aim, timestampNanos = timestamp))
             val control = input.sample(dt, state.phase, state.player.localPosition, state.player.localYaw,
-                state.player.surfaceBasis, state.settings.smoothMovement)
+                state.player.surfaceBasis, state.settings.smoothMovement,
+                landingAssist = state.systems.mode == FlightSubMode.LANDING_ASSIST)
             tick(control, dt)
             return control
         }
@@ -587,17 +591,30 @@ class FullPlaythroughTest {
             assertEquals(Flight.BOARDING_RING, state.player.blinkDestination)
             awaitState("thumbs-up boarding", 1, { state.phase == GamePhase.BOARDING_BEAM })
             board()
+            input.toggleThrustOrb()
+            repeat(5) { frame() }
             assertFalse(frame(left = fist).steering)
-            val up = fist.copy(palmPosition = fist.palmPosition + Vec.UP * .13)
-            val lift = frame(left = up)
+            val lift = frame(left = fist.copy(palmPosition = fist.palmPosition + Vec.FORWARD * .13))
             assertEquals(1.0, lift.lift, 1e-8)
-            repeat(11) { frame(left = up) }
+            assertEquals(0.0, lift.forward, 0.0)
+            assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
+            // After takeoff only the orb can sustain the vertical climb.
+            val up = grip.copy(palmPosition = center + Vec.UP * .09)
+            repeat(11) { assertEquals(Vec.UP, frame(right = up).thrust) }
+            input.toggleThrustOrb()
             assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
             return lift
         }
 
         assertEquals(Flight.PIER_START, state.player.localPosition)
         boardAndLaunch()
+        assertFalse(frame(left = fist).steering)
+        for (travel in listOf(0.0, .13, -.13)) {
+            val moved = frame(left = fist.copy(palmPosition = fist.palmPosition + Vec(.15, -.15, -travel)))
+            assertEquals(0.0, moved.right, 0.0)
+            assertEquals(0.0, moved.lift, 0.0)
+            assertEquals(travel / .13, moved.forward, 1e-8)
+        }
         assertFalse(frame(right = thumb).steering)
         val steer = frame(right = thumb.copy(thumbAxis = Vec(1.0, 1.0, 1.0).unit(), knuckleAxis = Vec.UP * -1.0))
         assertTrue(steer.yaw > .99 && steer.pitch > .99 && steer.roll > .99)
@@ -608,10 +625,16 @@ class FullPlaythroughTest {
         repeat(5) { frame() }
         assertTrue(input.lastHandOutput.thrustOrb.floating)
         assertEquals(1.0, input.lastHandOutput.thrustOrb.deployProgress, 0.0)
-        val center = com.b612.echoes.input.HandGestureFlight.FLOAT_ORB_POS
-        val grip = fist.copy(palmPosition = center)
         assertEquals(Vec.ZERO, frame(right = grip).thrust)
         assertTrue(input.lastHandOutput.thrustOrb.grabbed)
+        for (axis in listOf(Vec.RIGHT, Vec.UP, Vec.FORWARD)) {
+            for (sign in listOf(1.0, -1.0)) {
+                val direction = axis * sign
+                val thrust = frame(right = grip.copy(palmPosition = center + direction * .09)).thrust
+                assertEquals(0.0, (direction - thrust).length, 1e-9)
+                assertEquals(thrust, state.systems.thrust)
+            }
+        }
         val dragged = grip.copy(palmPosition = center + Vec(.05, .05, -.05))
         val drag = frame(right = dragged)
         assertTrue(drag.right > 0.0 && drag.lift > 0.0 && drag.forward > 0.0)
@@ -650,9 +673,12 @@ class FullPlaythroughTest {
             assertEquals(FlightSubMode.LANDING_ASSIST, tick(landKey).systems.mode)
         }
         frame(left = fist)
-        val down = frame(left = fist.copy(palmPosition = fist.palmPosition - Vec.UP * .13))
+        val down = frame(left = fist.copy(palmPosition = fist.palmPosition - Vec.FORWARD * .13))
         assertTrue(down.lift < -.99)
+        assertEquals(0.0, down.forward, 0.0)
+        assertEquals(0.0, down.right, 0.0)
         awaitState("gesture descent", 6, { state.phase == GamePhase.LANDED_IDLE }) { down }
+        assertTrue(state.systems.impactSpeed <= LandingController.SOFT_IMPACT)
         assertTrue(pulse().interact)
         assertEquals(GamePhase.DISEMBARKING, state.phase)
         repeat(8) { tick(FlightInputState(disembark = true, toggleLanding = true, toggleAutopilot = true)) }

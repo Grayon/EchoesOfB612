@@ -271,6 +271,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         playerLocalYaw: Double = 0.0,
         surfaceBasis: Attitude = IDENTITY,
         smoothMovement: Boolean = false,
+        landingAssist: Boolean = false,
     ): FlightInputState {
         val pad = currentController()
         val leftPad = pad?.left
@@ -310,7 +311,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
 
         val frame = if (blocked) null else latestHands
         val handOut = handGesture.update(frame, phase, playerLocalPos, playerLocalYaw, dt,
-            smoothMovement, surfaceBasis)
+            smoothMovement, surfaceBasis, landingAssist = landingAssist)
         lastHandOutput = handOut
         val hand = handOut.input
         // Defer a single in-flight pulse so an intentional double thumbs-up never
