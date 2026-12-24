@@ -10,8 +10,8 @@ esac
 host=${B612_DEVBOX:-devbox}
 apk=app/build/outputs/apk/debug/app-debug.apk
 # A unique workspace prevents stale sources and avoids overwriting remote edits.
-work=$(ssh "$host" 'mktemp -d "$HOME/EchoesOfB612-build.XXXXXXXX"')
-[[ "$work" =~ ^/[a-zA-Z0-9_./-]+/EchoesOfB612-build\.[a-zA-Z0-9]{8}$ ]] || exit 1
+work=$(ssh "$host" 'mktemp -d /tmp/EchoesOfB612-build.XXXXXXXX')
+[[ "$work" =~ ^/tmp/EchoesOfB612-build\.[a-zA-Z0-9]{8}$ ]] || exit 1
 echo "Building on $host in $work"
 rsync -a --exclude 'build/' --exclude '.gradle/' --exclude 'local.properties' --exclude '*.keystore' --exclude '*.jks' \
   app gradle gradle.properties gradlew build.gradle.kts settings.gradle.kts "$host:$work/"

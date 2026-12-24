@@ -269,7 +269,6 @@ internal class FlightScene(
         if (live == null) return
         if (guideVisible) dismissGuide() else {
             guideVisible = true
-            live?.ship?.setGuideVisible(true)
             refreshHud()
         }
     }
@@ -278,7 +277,6 @@ internal class FlightScene(
         if (live == null) return
         guideVisible = false
         guidePressed = false
-        live?.ship?.setGuideVisible(false)
         if (!simulation.state.demo && !guideDismissed) {
             guideDismissed = true
             saveProgress()
@@ -312,15 +310,16 @@ internal class FlightScene(
         live?.music?.resume()
     }
 
-    /** Force a fresh sample on window restore and tab changes, even when the simulation is paused. */
+    /** Sync both sides of a window transition even when the simulation is paused. */
     fun refreshPanel() {
-        if (input.panelVisible) refreshHud()
+        if (input.panelVisible) guidePressed = false
+        refreshHud()
     }
 
     private fun refreshHud() {
-        if (live == null) return
+        val ship = live?.ship ?: return
         val state = simulation.state
-        publishTelemetry(state, lastControl, input.lastHandOutput, AutopilotController.locked(state),
+        publishTelemetry(ship, state, lastControl, input.lastHandOutput, AutopilotController.locked(state),
             Signals.reading(state))
     }
 
@@ -459,8 +458,8 @@ internal class FlightScene(
             if (head != null) calibration.onHmdSample(head.position.vec(), head.rotation.attitude())
             rig.sync(force = true, head = head)
             exterior.draw(state, initialLock, reading)
-            ship.draw(state, lastControl, emptyHands, lighting = exterior.lighting, guideVisible = guideVisible)
-            publishTelemetry(state, lastControl, emptyHands, initialLock, reading, force = true)
+            ship.draw(state, lastControl, emptyHands, lighting = exterior.lighting)
+            publishTelemetry(ship, state, lastControl, emptyHands, initialLock, reading, force = true)
             if (verbose && holdBoardingPreview) {
                 Log.i("B612", "BOARDING_BEAM preview held at ${state.player.localPosition}")
             }
@@ -580,7 +579,7 @@ internal class FlightScene(
             val headPosition = handPosition ?: if (head != null && blinking) {
                 seatedOrigin.convertPositionFrom(head.position, null).vec()
             } else Vec.ZERO
-            ship.draw(state, control, handOut, headPosition, headRotation, exterior.lighting, guideVisible)
+            ship.draw(state, control, handOut, headPosition, headRotation, exterior.lighting)
             if (state.systems.impactTime > prev.systems.impactTime) audio.touchdown(state.systems.impactSpeed)
             if (prev.journal !== state.journal || prev.settings != state.settings || prev.demo != state.demo) {
                 if (state.journal.discovered.size > prev.journal.discovered.size && prev.demo == state.demo) audio.chime()
@@ -602,7 +601,7 @@ internal class FlightScene(
                 state.journal !== prev.journal ||
                 prev.player.blinkStart != state.player.blinkStart || prev.systems.impactTime != state.systems.impactTime
             if (state.time >= hudAt || changed) {
-                publishTelemetry(state, control, handOut, lock, reading)
+                publishTelemetry(ship, state, control, handOut, lock, reading)
                 hudAt = state.time + 0.12
                 val hud = lastTelemetry
                 val last = lastAccessible
@@ -660,6 +659,7 @@ internal class FlightScene(
     }
 
     private fun publishTelemetry(
+        ship: CockpitBuilder,
         state: GameState,
         control: FlightInputState,
         handOut: HandGestureOutput,
@@ -670,6 +670,8 @@ internal class FlightScene(
         val speed = state.ship.velocity.length.roundToInt()
         val panel = input.panelVisible
         val walking = state.phase == GamePhase.ON_FOOT_SURFACE
+        // Keep the user's choice for the Settings toggle, but never layer text behind the window.
+        ship.setStageHints(showPrompt = walking && !panel, showGuide = guideVisible && !panel)
         val flying = state.phase == GamePhase.COCKPIT_FLIGHT
         val candidate = if (lock == null) state.pilotCandidate(panel) else null
         val site = if (flying) LandingController.nearby(state) else null

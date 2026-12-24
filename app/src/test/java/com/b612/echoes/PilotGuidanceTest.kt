@@ -105,8 +105,8 @@ class PilotGuidanceTest {
     @Test fun minimizedOrReplacedPanelDropsHeldControlsAndStaleAudition() {
         val deck = FlightDeck()
         val first = Any()
-        var refreshes = 0
-        deck.refreshPanel = { refreshes++ }
+        val refreshes = mutableListOf<Boolean>()
+        deck.refreshPanel = { refreshes += deck.input.panelVisible }
         deck.bindPanel(first)
         deck.showPanel(first)
         deck.showPanel(first)
@@ -120,15 +120,18 @@ class PilotGuidanceTest {
         assertNull(deck.input.auditionId)
         assertNull(deck.auditionId)
         deck.showPanel(first)
-        assertEquals(3, refreshes)
+        // Opening, switching tabs, hiding and reopening must refresh the Stage in that order.
+        assertEquals(listOf(true, true, false, true), refreshes)
         assertFalse(deck.input.holdMatch)
         val second = Any()
         deck.bindPanel(second)
         deck.showPanel(second)
         deck.hidePanel(first, dispose = true)
         assertTrue(deck.input.panelVisible)
+        assertEquals(listOf(true, true, false, true, false, true), refreshes)
         deck.hidePanel(second, dispose = true)
         assertFalse(deck.input.panelVisible)
+        assertFalse(refreshes.last())
         assertFalse(deck.panelCreated)
     }
 

@@ -56,6 +56,13 @@ internal fun RadarSettingsRightSubwindow(deck: FlightDeck) {
             Command("校准坐姿视角", color = Gold) { deck.onRecenter() }
             Command(SeatedOriginCalibrator.seatHeightLabel(seatHeightStep)) { deck.onCycleSeatHeight() }
             Command(if (guideVisible) "收起手势教程" else "显示手势教程") { deck.onToggleGuide() }
+            Text("裸手手势速查", color = Gold, fontSize = 18.sp)
+            Text("翻左掌开菜单，右手轻捏上下船。\n" +
+                "左手捏住上提起飞，握拳匹配速度。\n" +
+                "右手捏住拖动转向，拧腕滚转。\n" +
+                "轻捏锁定，连捏两次巡航。\n" +
+                "翻掌开启降落模式，左手下压缓降。",
+                color = Mist, fontSize = 17.sp, lineHeight = 25.sp)
             Command(if (settings.smoothMovement) "移动 · 平滑" else "移动 · 选点闪现",
                 action = deck.input::toggleMovement)
             Command(if (settings.snapTurn) "转向 · 30° 分段" else "转向 · 连续",
@@ -65,12 +72,6 @@ internal fun RadarSettingsRightSubwindow(deck: FlightDeck) {
                 handsPrimary -> "右手捏住瞄准地面，松开闪现。点上方的移动按钮切换为平滑行走。"
                 else -> "捏住右手或按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。"
             }, color = Mist, fontSize = 17.sp, lineHeight = 25.sp)
-            Text("裸手手势速查", color = Gold, fontSize = 18.sp)
-            Text("翻左掌开菜单，右手轻捏登船或下船。\n" +
-                "左手捏住拖动施加推力，上提起飞，握拳匹配速度。\n" +
-                "右手捏住拖动转向，拧腕滚转。轻捏锁定，连捏两次巡航。\n" +
-                "翻掌开启降落模式，左手捏住下压缓降。",
-                color = Mist, fontSize = 17.sp, lineHeight = 25.sp)
             if (demo) Command("结束演示", color = Gold) {
                 deck.input.visit(FlightSimulation.RETURN_FROM_TOUR)
                 deck.input.onPanel()

@@ -92,12 +92,14 @@ internal class FlightDeck {
 
     fun hidePanel(owner: Any? = panelOwner, dispose: Boolean = false) {
         if (owner !== panelOwner) return
-        if (panelVisible) panelEpoch++
+        val wasVisible = panelVisible
+        if (wasVisible) panelEpoch++
         panelVisible = false
         input.panelVisible = false
         input.holdMatch = false
         audition(null)
         if (dispose) panelOwner = null
+        if (wasVisible) refreshPanel()
     }
 
     companion object { const val PANEL_ID = "SaharaInstruments" }

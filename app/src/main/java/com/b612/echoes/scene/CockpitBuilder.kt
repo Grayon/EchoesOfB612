@@ -173,8 +173,9 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         }
     }
 
-    fun setGuideVisible(visible: Boolean) {
-        guidePanel?.let { if (it.selfEnabled != visible) it.enabled = visible }
+    fun setStageHints(showPrompt: Boolean, showGuide: Boolean) {
+        promptPanel?.let { if (it.selfEnabled != showPrompt) it.enabled = showPrompt }
+        guidePanel?.let { if (it.selfEnabled != showGuide) it.enabled = showGuide }
     }
 
     // All owned meshes are descendants of SeatedOrigin. Only the borrowed panels need detaching.
@@ -438,7 +439,6 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         state: GameState, input: FlightInputState, handOut: HandGestureOutput,
         headPosition: Vec = Vec.ZERO, headRotation: Attitude = Attitude(),
         lighting: SpaceLightingProfile = SpaceLighting.DEFAULT,
-        guideVisible: Boolean = false,
     ) {
         // 1. Move the entire ship opposite to the player's body rig (zero offset once seated at (0,0,0)).
         val position = state.player.localPosition
@@ -495,13 +495,8 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             }
         }
 
-        // 4. Contextual trigger enablement & zero-clutter diegetic world prompt (ONLY on foot).
+        // 4. The boarding trigger is only available on foot.
         if (beamTrigger.selfEnabled != onFoot) beamTrigger.enabled = onFoot
-
-        promptPanel?.let { panel ->
-            if (panel.selfEnabled != onFoot) panel.enabled = onFoot
-        }
-        setGuideVisible(guideVisible)
 
         // 5. Ship headlights toggle & dynamic cockpit brass/gauge illumination (dirty-checked).
         val cockpitLight = SpaceLighting.evaluateCockpit(state, lighting)
