@@ -3,7 +3,6 @@ package com.b612.echoes.scene
 import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.Vec
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.math.Vector3
@@ -75,7 +74,10 @@ private fun Facets.wireCagePhalanx(length: Double, radius: Double, tip: Boolean,
     }
 }
 
-private fun Entity.fadeControl() = OpacityControllerComponent().also { components.set(it) }
+private fun Entity.pulseScale(strength: Float) {
+    show(strength > .01f)
+    if (strength > .01f) pose.scaleVector = Vector3(.38f + .62f * strength)
+}
 
 private fun Entity.show(visible: Boolean) {
     if (selfEnabled != visible) enabled = visible
@@ -186,34 +188,57 @@ private class ThrottleArrow(parent: Entity, name: String, direction: Vec, color:
             chevron(p + axis * .013, axis * -.013, sideA * .017, .0016)
         }
     }
-    private val fade = arrow.fadeControl()
 
     fun draw(strength: Float) {
-        arrow.show(strength > 0f)
-        if (strength > 0f) fade.opacity = strength
+        arrow.pulseScale(strength)
+    }
+}
+
+private class DemoTether(parent: Entity, name: String, color: Int, tipColor: Int) {
+    private val anchor = parent.fxModel("${name}Anchor", MeshResource.createSphere(.011f), color,
+        intensity = 1.0f, alpha = .92f, blend = BlendingMode.ADD, doubleSided = false)
+    private val rod = parent.stem("${name}Rod", color, .0024f, 1.0f)
+    private val tip = parent.fxModel("${name}Tip", MeshResource.createSphere(.007f), tipColor,
+        intensity = 1.15f, blend = BlendingMode.ADD, doubleSided = false)
+
+    init {
+        anchor.wires("${name}AnchorHalo", color, .75f) {
+            wireRing(Vec.ZERO, .017, FRONT, 24, .0013)
+            wireRing(Vec.ZERO, .017, Vec.UP, 24, .0013)
+        }
+        rod.show(false)
+        tip.show(false)
+    }
+
+    fun draw(offset: Vec) {
+        val active = offset.length > .003
+        rod.aimStem(offset)
+        tip.show(active)
+        if (active) tip.pose.position = offset.vector()
     }
 }
 
 private class ThrottleRail(parent: Entity) {
-    // Show the Y/Z diagram obliquely so its two depth arrows separate in the pilot's view.
-    private val rail = parent.node("DemoRail", Vec(.168, .014, 0.0)).apply {
+    // Show the 6-axis X/Y/Z diagram obliquely beside the left fist so depth & strafe arrows separate clearly.
+    private val rail = parent.node("DemoRail", Vec(.188, .014, 0.0)).apply {
         pose.quaternion = Attitude.axisAngle(Vec.UP, .40).quat()
     }
     private val push = ThrottleArrow(rail, "PushArrow", Vec.FORWARD, GOLD)
     private val pull = ThrottleArrow(rail, "PullArrow", FRONT, REVERSE)
     private val climb = ThrottleArrow(rail, "LiftArrow", Vec.UP, GOLD)
+    private val strafe = ThrottleArrow(rail, "StrafeArrow", Vec.RIGHT, GOLD)
     private val chevrons = rail.wires("LiftChevrons", CYAN, 1.2f) {
         repeat(3) { i ->
             chevron(Vec.UP * (.032 + .020 * i), Vec.UP * -.011, Vec.RIGHT * .014, .0022)
         }
-    }.fadeControl()
+    }
 
     init {
         rail.wires("ThrottleAxis", ICE_BLUE, .48f) {
             wireSegment(Vec.FORWARD * .12, FRONT * .12, .0016)
             wireRing(Vec.ZERO, .012, FRONT, 24, .0016)
-            wireSegment(Vec.RIGHT * -.023, Vec.RIGHT * .023)
-            wireSegment(Vec.ZERO, Vec.UP * .115, .0016)
+            wireSegment(Vec.RIGHT * -.095, Vec.RIGHT * .095, .0016)
+            wireSegment(Vec.UP * -.065, Vec.UP * .115, .0016)
             for (i in 1..5) {
                 val rung = Vec.UP * (.018 * i)
                 val half = Vec.RIGHT * (if (i % 2 == 0) .009 else .006)
@@ -222,12 +247,13 @@ private class ThrottleRail(parent: Entity) {
         }
     }
 
-    fun draw(throttlePhase: Float, liftPhase: Float, timeSeconds: Double) {
+    fun draw(throttlePhase: Float, liftPhase: Float, strafePhase: Float, timeSeconds: Double) {
         val pulse = glow(timeSeconds, .6)
         push.draw(throttlePhase * pulse)
         pull.draw(-throttlePhase * pulse)
         climb.draw(liftPhase * pulse)
-        chevrons.opacity = liftPhase * pulse
+        strafe.draw(strafePhase * pulse)
+        chevrons.pulseScale(liftPhase * pulse)
     }
 }
 
@@ -343,12 +369,10 @@ private class PalmBar(parent: Entity) {
         wireRing(Vec.ZERO, .007, FRONT, 16, .002)
         for (i in -1..1) wireRing(Vec(.058 + .009 * i, 0.0, 0.0), .0016, FRONT, 8, .0014)
     }
-    private val fade = bar.fadeControl()
 
     fun draw(amount: Float) {
         bar.show(amount > .01f)
         if (amount <= .01f) return
-        fade.opacity = amount
         bar.pose.position = Vector3(0f, .068f + .14f * amount, .048f)
         bar.pose.scaleVector = Vector3(.35f + .65f * amount)
     }
@@ -365,7 +389,11 @@ private class WalkTurnGuide(parent: Entity) {
             chevron(Vec.FORWARD * (.067 * i), FRONT * .038, Vec.RIGHT * .018, .0025)
         }
         chevron(Vec.FORWARD * .167, FRONT * .065, Vec.RIGHT * .034, .003)
-    }.fadeControl()
+        // Subtle sky-beacon pillar marker at the far end of the trail.
+        val beacon = Vec.FORWARD * .178
+        wireRing(beacon, .016, Vec.UP, 20, .0014)
+        wireSegment(beacon, beacon + Vec.UP * .105, .0022)
+    }
     private val left = turnArc("TurnLeft", -1.0)
     private val right = turnArc("TurnRight", 1.0)
 
@@ -377,13 +405,13 @@ private class WalkTurnGuide(parent: Entity) {
             wireSegment(point(i * sweep / 20), point((i + 1) * sweep / 20), .0027)
         }
         chevron(point(sweep), Vec.RIGHT * (-side * .036), FRONT * .052, .003)
-    }.fadeControl()
+    }
 
     fun draw(frame: WireframeHandDemoFrame, timeSeconds: Double) {
         val pulse = glow(timeSeconds, .68)
-        walk.opacity = frame.teleportArcAlpha * pulse
-        left.opacity = if (frame.handOffset.x < 0.0) frame.teleportFlash * pulse else 0f
-        right.opacity = if (frame.handOffset.x > 0.0) frame.teleportFlash * pulse else 0f
+        walk.pulseScale(frame.teleportArcAlpha * pulse)
+        left.pulseScale(if (frame.handOffset.x < 0.0) frame.teleportFlash * pulse else 0f)
+        right.pulseScale(if (frame.handOffset.x > 0.0) frame.teleportFlash * pulse else 0f)
     }
 }
 
@@ -397,7 +425,9 @@ internal class WireframeHandDemo(private val stage: Entity) {
     private val props = GestureDemoMode.entries.associateWith { mode ->
         display.node("Props_${mode.name}").apply { enabled = false }
     }
+    private val leftPull = DemoTether(props.getValue(GestureDemoMode.LEFT_THROTTLE), "LeftPull", GOLD, 0xffe8a6)
     private val rail = ThrottleRail(props.getValue(GestureDemoMode.LEFT_THROTTLE))
+    private val rightPull = DemoTether(props.getValue(GestureDemoMode.RIGHT_THUMBS_UP), "RightPull", CYAN, ICE_BLUE)
     private val compass = TiltCompass(props.getValue(GestureDemoMode.RIGHT_THUMBS_UP))
     private val orb = MiniOrb(props.getValue(GestureDemoMode.RIGHT_FLOATING_ORB))
     private val menu = PalmBar(props.getValue(GestureDemoMode.LEFT_PALM_MENU))
@@ -464,8 +494,14 @@ internal class WireframeHandDemo(private val stage: Entity) {
         val hand = if (frame.isLeft) left else right
         hand.applyFrame(frame, previous)
         when (mode) {
-            GestureDemoMode.LEFT_THROTTLE -> rail.draw(frame.throttlePhase, frame.liftPhase, timeSeconds)
-            GestureDemoMode.RIGHT_THUMBS_UP -> compass.draw(frame.joystickTilt)
+            GestureDemoMode.LEFT_THROTTLE -> {
+                leftPull.draw(frame.handOffset)
+                rail.draw(frame.throttlePhase, frame.liftPhase, frame.strafePhase, timeSeconds)
+            }
+            GestureDemoMode.RIGHT_THUMBS_UP -> {
+                rightPull.draw(frame.handOffset)
+                compass.draw(frame.joystickTilt)
+            }
             GestureDemoMode.RIGHT_FLOATING_ORB -> orb.draw(frame)
             GestureDemoMode.LEFT_PALM_MENU -> menu.draw(frame.palmMenuPopup)
             GestureDemoMode.SURFACE_TELEPORT -> surface.draw(frame, timeSeconds)

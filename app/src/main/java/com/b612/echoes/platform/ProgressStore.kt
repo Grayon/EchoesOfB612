@@ -19,6 +19,13 @@ internal data class SavedProgress(
 ) {
     val guideDismissed: Boolean get() = surfaceGuideDismissed && flightGuideDismissed
 
+    fun resetJourney(): SavedProgress = copy(
+        discovered = emptySet(),
+        freeRoam = false,
+        surfaceGuideDismissed = false,
+        flightGuideDismissed = false,
+    )
+
     fun restore(initial: GameState) = initial.copy(
         journal = Journal(discovered, if (freeRoam) StoryPhase.FREE_ROAM else StoryPhase.EXPLORING),
         settings = settings,
@@ -40,8 +47,8 @@ internal data class SavedProgress(
                 found,
                 values["free_roam"] == true && Signals.primary.all { it.id in found },
                 ExplorationSettings(
-                    smoothMovement = values["smooth"] as? Boolean ?: false,
-                    snapTurn = values["snap"] as? Boolean ?: true,
+                    smoothMovement = values["v14_smooth_movement"] as? Boolean ?: true,
+                    snapTurn = values["v14_snap_turn"] as? Boolean ?: false,
                     mixedReality = values["mr"] as? Boolean ?: false,
                 ),
                 seatHeightStep = SeatedOriginCalibrator.clampHeightStep(values["seat_height_step"] as? Int ?: 0),
@@ -63,6 +70,9 @@ internal data class SavedProgress(
     }
 }
 
+internal fun resetJourneyState(current: GameState): GameState =
+    com.b612.echoes.physics.ShipFlightPhysics.onPier().copy(terrain = current.terrain, settings = current.settings)
+
 /** Construct and load on IO, then hand the store and immutable snapshot to the scene thread. */
 internal class ProgressStore(context: Context) {
     private val prefs = context.getSharedPreferences("B612", Context.MODE_PRIVATE)
@@ -79,10 +89,26 @@ internal class ProgressStore(context: Context) {
         if (state.demo) return
         val next = SavedProgress.from(state, seatHeightStep, surfaceGuideDismissed, flightGuideDismissed)
         if (next == lastSaved) return
+        persist(next)
+    }
+
+    fun reset(settings: ExplorationSettings, seatHeightStep: Int) {
+        val next = SavedProgress(
+            discovered = emptySet(),
+            freeRoam = false,
+            settings = settings,
+            seatHeightStep = SeatedOriginCalibrator.clampHeightStep(seatHeightStep),
+            surfaceGuideDismissed = false,
+            flightGuideDismissed = false,
+        )
+        persist(next)
+    }
+
+    private fun persist(next: SavedProgress) {
         prefs.edit().putStringSet("discoveries", next.discovered)
             .putBoolean("free_roam", next.freeRoam)
-            .putBoolean("smooth", next.settings.smoothMovement)
-            .putBoolean("snap", next.settings.snapTurn)
+            .putBoolean("v14_smooth_movement", next.settings.smoothMovement)
+            .putBoolean("v14_snap_turn", next.settings.snapTurn)
             .putBoolean("mr", next.settings.mixedReality)
             .putInt("seat_height_step", next.seatHeightStep)
             .putBoolean("surface_guide_dismissed", next.surfaceGuideDismissed)

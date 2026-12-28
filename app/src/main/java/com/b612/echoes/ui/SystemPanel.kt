@@ -51,8 +51,11 @@ internal class FlightDeck {
     var onAssistTakeoff: () -> Unit = {}
     var onBrakePulse: () -> Unit = {}
     var onCycleSeatHeight: () -> Unit = {}
+    var onResetProgress: () -> Unit = {}
     var onToggleGuide: () -> Unit = {}
     var onDismissGuide: () -> Unit = {}
+    var onTriggerFinale: (() -> Unit)? = null
+    var onDismissFinaleEpilogue: () -> Unit = {}
     var onToggleThrustOrb: () -> Unit = {}
     var onSelectGestureDemo: (com.b612.echoes.scene.GestureDemoMode) -> Unit = {}
     private var panelOwner: Any? = null
@@ -66,8 +69,12 @@ internal class FlightDeck {
     }
 
     fun publish(next: HudTelemetry) {
-        if (next.journal.phase == StoryPhase.FINALE_SYMPHONY) audition(null)
+        if (next.journal.phase == StoryPhase.FINALE_SYMPHONY || next.finaleElapsedTenths >= 0) audition(null)
         telemetry = next
+    }
+
+    fun triggerFinale() {
+        onTriggerFinale?.invoke() ?: input.triggerFinaleVoyage()
     }
 
     fun selectPage(page: Int) {
@@ -78,7 +85,8 @@ internal class FlightDeck {
     }
 
     fun audition(id: String?) {
-        val allowed = panelVisible && radarPage == 1 && telemetry.journal.phase != StoryPhase.FINALE_SYMPHONY
+        val allowed = panelVisible && radarPage == 1 &&
+            telemetry.journal.phase != StoryPhase.FINALE_SYMPHONY && telemetry.finaleElapsedTenths < 0
         auditionId = id?.takeIf { allowed }
         input.auditionId = auditionId
     }
@@ -193,25 +201,47 @@ internal fun SystemPanel(deck: FlightDeck) {
         val hud = deck.observeHud { t ->
             ConsoleDisplay(t.rollMode, t.consoleTitle(), t.demo, t.journal.count, t.altitudeMeters,
                 t.journal.complete && !t.journal.playing, t.canReceive, t.surfaceName,
-                t.brakeMeters.takeIf { t.canAutopilot && t.phase == GamePhase.COCKPIT_FLIGHT })
+                t.brakeMeters.takeIf { t.canAutopilot && t.phase == GamePhase.COCKPIT_FLIGHT },
+                modeAutomatic = t.phase == GamePhase.COCKPIT_FLIGHT && t.mode.automatic,
+                canReplayFinale = t.journal.phase == StoryPhase.FREE_ROAM)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("沙漠号  /  B–612", color = Gold, fontWeight = FontWeight.Bold, fontSize = 21.sp)
             Text(if (hud.rollMode) "滚转" else "偏航", color = Mist, fontSize = 17.sp)
         }
         Text(hud.title, color = Paper, fontWeight = FontWeight.Bold, fontSize = 28.sp)
+        if (hud.modeAutomatic) {
+            Command("■ 停止自动巡航", color = Coral) { deck.input.triggerAutopilot() }
+        }
         DriftDial(deck, Modifier.fillMaxWidth().height(175.dp))
         Reading(if (hud.demo) "演示 · 信号画册" else "信号画册", "${hud.count} / 6", Gold)
         Reading("距地表", "${hud.altitudeMeters} m")
         RelativeSpeed(deck)
         if (hud.canStartFinale) {
-            Command("星海合鸣", color = Gold) { deck.input.finale(); navigator.closeWindowContainer() }
+            Command("✦ 星海合鸣", color = Gold) { deck.triggerFinale(); navigator.closeWindowContainer() }
         } else if (hud.canReceive) {
             Command("共鸣采集", color = Gold, action = deck.input::collect)
         } else if (hud.brakeMeters != null) {
             Reading("反推起始高度", "${hud.brakeMeters} m", Gold)
         } else if (hud.surfaceName != null) {
             Reading("所在地", hud.surfaceName)
+        }
+        if (hud.canReplayFinale) {
+            Command("♪ 重温星海合鸣", color = Gold) { deck.triggerFinale(); navigator.closeWindowContainer() }
+        }
+        var confirmReset by remember(deck.panelEpoch) { mutableStateOf(false) }
+        if (!confirmReset) {
+            Command("重置存档 · 重新开始") { confirmReset = true }
+        } else {
+            Text("将清空全部已收集信号并回到撒哈拉栈桥起点（保留坐姿与移动设置）。",
+                color = Coral, fontSize = 16.sp, lineHeight = 23.sp)
+            Command("确认清空进度并重开", color = Coral) {
+                confirmReset = false
+                deck.audition(null)
+                deck.onResetProgress()
+                navigator.closeWindowContainer()
+            }
+            Command("取消重置") { confirmReset = false }
         }
         Command("收起面板") { navigator.closeWindowContainer() }
     }
@@ -220,6 +250,7 @@ internal fun SystemPanel(deck: FlightDeck) {
 private data class ConsoleDisplay(
     val rollMode: Boolean, val title: String, val demo: Boolean, val count: Int, val altitudeMeters: Int,
     val canStartFinale: Boolean, val canReceive: Boolean, val surfaceName: String?, val brakeMeters: Int?,
+    val modeAutomatic: Boolean, val canReplayFinale: Boolean,
 )
 
 internal const val RECENTER_PROMPT = "请平视正前方 · 即将校准"

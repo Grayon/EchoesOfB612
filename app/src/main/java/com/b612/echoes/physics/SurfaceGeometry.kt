@@ -77,8 +77,11 @@ class SurfaceAtlas private constructor(private val tiles: Map<String, Tile>) {
 
 /** One frame for rendering, ground contacts, parked ships and surface landmarks. */
 object SurfaceGeometry {
-    private val ringTilt = Attitude.axisAngle(Vec.FORWARD, 25 * PI / 180)
+    private val twilightTilt = Attitude.axisAngle(Vec.FORWARD, 16 * PI / 180)
     private val roseTilt = Attitude.axisAngle(Vec.RIGHT, 12 * PI / 180)
+    private val wellTilt = Attitude.axisAngle(Vec.RIGHT, -14 * PI / 180)
+    private val ringTilt = Attitude.axisAngle(Vec.FORWARD, 25 * PI / 180)
+    private val ridgeTilt = Attitude.axisAngle(Vec.FORWARD, -18 * PI / 180)
     private val stationTilt = Attitude.axisAngle(Vec.FORWARD, -Solar.station.tilt)
     // StationSun.glb uses the rear octagonal berth, glTF +Z points towards the Sun.
     val berth = Vec(.035, 0.0, -1.715) * Solar.station.radius
@@ -91,11 +94,16 @@ object SurfaceGeometry {
     private val identity = Attitude()
 
     private fun tilt(body: Body) = when (body) {
+        Solar.twilight -> twilightTilt
         Solar.rose -> roseTilt
+        Solar.well -> wellTilt
         Solar.ring -> ringTilt
+        Solar.ridge -> ridgeTilt
         Solar.station -> stationTilt
         else -> identity
     }
+
+    fun spinAxis(body: Body): Vec = tilt(body).rotate(Vec.UP)
 
     fun spinRate(body: Body) = when {
         body == Solar.station -> 2 * PI / body.period
@@ -113,7 +121,7 @@ object SurfaceGeometry {
     }
 
     fun velocity(orbit: OrbitState, offset: Vec): Vec =
-        orbit.velocity + (tilt(orbit.body).rotate(Vec.UP * spinRate(orbit.body)) cross offset)
+        orbit.velocity + ((spinAxis(orbit.body) * spinRate(orbit.body)) cross offset)
 
     data class Contact(
         val orbit: OrbitState, val frame: Attitude, val normal: Vec,

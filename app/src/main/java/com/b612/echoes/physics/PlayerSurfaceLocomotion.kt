@@ -20,8 +20,10 @@ object PlayerSurfaceLocomotion {
     const val STANDING_HEIGHT = 1.43
     const val WALK_SPEED = 3.5
     const val BLINK_SECONDS = .15
+    const val SNAP_TURN_REPEAT_SECONDS = 0.38
     private const val JUMP_SPEED = 3.2
     private const val MAX_TELEPORT = 10.0
+    private const val MAX_TELEPORT_VERTICAL = 18.0
 
     data class Ground(val eye: Vec, val up: Vec) {
         val feet get() = eye - up * STANDING_HEIGHT
@@ -122,28 +124,59 @@ object PlayerSurfaceLocomotion {
         val now = state.time + dt
         val body = requireNotNull(state.landedBody)
         val yawAxis = input.yaw.coerceIn(-1.0, 1.0)
+        val absYaw = abs(yawAxis)
+        val remainingCooldown = (prev.turnCooldown - dt).coerceAtLeast(0.0)
+        val released = absYaw < 0.25
+        val pressed = absYaw > 0.55
+        val snapRepeatReady = prev.turnLatched && remainingCooldown <= 1e-9
+        val snapTrigger = state.settings.snapTurn && input.snapTurnStep == 0 &&
+            pressed && (!prev.turnLatched || snapRepeatReady)
         val turn = when {
             input.snapTurnStep != 0 -> input.snapTurnStep.coerceIn(-1, 1) * (PI / 6.0)
-            !state.settings.snapTurn -> yawAxis * 1.7 * dt
-            abs(yawAxis) > .55 && !prev.turnLatched -> sign(yawAxis) * PI / 6
+            !state.settings.snapTurn -> yawAxis * 1.75 * dt
+            snapTrigger -> sign(yawAxis) * (PI / 6.0)
             else -> 0.0
         }
         val yaw = atan2(sin(prev.localYaw - turn), cos(prev.localYaw - turn))
-        val latched = abs(yawAxis) > if (prev.turnLatched) .23 else .55
-        val next = if (yaw == prev.localYaw && latched == prev.turnLatched && prev.hatchOpen == 1.0) prev
-            else prev.copy(localYaw = yaw, turnLatched = latched, hatchOpen = 1.0)
+        val latched = when {
+            released -> false
+            pressed -> true
+            else -> prev.turnLatched
+        }
+        val cooldown = when {
+            !state.settings.snapTurn || released -> 0.0
+            snapTrigger -> SNAP_TURN_REPEAT_SECONDS
+            input.snapTurnStep != 0 && pressed && !prev.turnLatched -> SNAP_TURN_REPEAT_SECONDS
+            latched -> remainingCooldown
+            else -> 0.0
+        }
+        val next = if (yaw == prev.localYaw && latched == prev.turnLatched &&
+            cooldown == prev.turnCooldown && prev.hatchOpen == 1.0
+        ) prev else prev.copy(
+            localYaw = yaw,
+            turnLatched = latched,
+            turnCooldown = cooldown,
+            hatchOpen = 1.0,
+        )
 
         if (state.phase == GamePhase.ON_FOOT_SURFACE && prev.blinkDestination == null && prev.jumpHeight == 0.0) {
             // Explicit boarding can recall a seated explorer anywhere on this surface.
+            val up = prev.surfaceBasis.rotate(Vec.UP)
             val destination = when {
                 input.board || ((input.interact || input.disembark) && canBoard(state)) -> Flight.BOARDING_RING
                 input.stepForward -> aimPoint(state.copy(player = next), Vec.FORWARD * 3.5).eye
-                else -> input.teleportTarget?.takeIf { it.distanceTo(prev.localPosition) <= MAX_TELEPORT + .01 }
+                else -> input.teleportTarget?.takeIf { target ->
+                    val delta = target - prev.localPosition
+                    val vertical = delta dot up
+                    val horizontal = (delta - up * vertical).length
+                    horizontal <= MAX_TELEPORT + .01 && abs(vertical) <= MAX_TELEPORT_VERTICAL
+                }
             }
             if (destination != null) return next.copy(blinkStart = now, blinkDestination = destination)
         }
         if (prev.blinkDestination != null && now - prev.blinkStart < BLINK_SECONDS / 2) return next
-        val wanted = prev.blinkDestination ?: if (input.right == 0.0 && input.forward == 0.0) prev.localPosition
+        val aimingTeleport = !state.settings.smoothMovement && input.teleportAim != null
+        val wanted = prev.blinkDestination ?: if (aimingTeleport || (input.right == 0.0 && input.forward == 0.0)) prev.localPosition
             else {
                 val move = Vec(input.right, 0.0, -input.forward).limited(1.0)
                 prev.localPosition + next.localOrientation.rotate(move) * (WALK_SPEED * dt)

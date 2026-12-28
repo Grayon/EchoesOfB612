@@ -7,8 +7,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,16 +31,15 @@ import kotlin.math.sin
 private val PAGE_TITLES = listOf("声波雷达", "信号画册", "探索设置")
 private val TAB_TITLES = listOf("雷达", "画册", "设置")
 
-private const val SURFACE_CONTROLS = "点正前方按钮（左转 / 前进 / 右转 / 登船），或左手握拳前后走、右手握拳左右转"
-private const val TAKEOFF_CONTROLS = "双手放低休息不误触，抬至胸前握拳。左手轻提起飞，下压缓降"
-private const val STEERING_CONTROLS = "右手握拳轻移，左右转向，上下俯仰，零滚转防晕"
+private const val SURFACE_CONTROLS = "左手握拳前后走、右手握拳左右转，或展开底部「▾ 快捷栏」操作"
+private const val TAKEOFF_CONTROLS = "双手放低休息不误触，抬至胸前握拳。左手万向 6 轴拉伸加速，上提起飞、下压缓降"
+private const val STEERING_CONTROLS = "右手握拳万向拉伸，左右转向、上下俯仰，零滚转防晕"
 private const val NAVIGATION_CONTROLS = "直点天上星球或点「选星球」锁定目标，再点「自动巡航」平滑飞往目标。"
 private const val BRAKE_CONTROLS = "随时点「刹停稳姿」立刻停转，稳住速度。"
-private const val ORB_CONTROLS = "右侧悬浮六向球：视线或伸手抓住中心金球向任意 6 轴拖动"
 
 internal const val HAND_GESTURE_QUICK_REFERENCE =
-    "$TAKEOFF_CONTROLS，前推加速，后拉减速。\n$STEERING_CONTROLS。\n" +
-        "$NAVIGATION_CONTROLS\n$BRAKE_CONTROLS\n$ORB_CONTROLS\n$SURFACE_CONTROLS\n翻左手掌打开菜单。"
+    "$TAKEOFF_CONTROLS，前推后拉、左右平移。\n$STEERING_CONTROLS。\n" +
+        "$NAVIGATION_CONTROLS\n$BRAKE_CONTROLS\n$SURFACE_CONTROLS。\n翻左手掌打开随身菜单，或展开底部「▾ 快捷栏」。"
 
 internal fun settingsMovementHint(smoothMovement: Boolean, handsPrimary: Boolean): String = when {
     handsPrimary && smoothMovement -> "平滑行走。$SURFACE_CONTROLS。"
@@ -82,6 +84,21 @@ internal fun RadarSettingsRightSubwindow(deck: FlightDeck) {
                 action = deck.input::toggleTurning)
             Text(settingsMovementHint(settings.smoothMovement, handsPrimary),
                 color = Mist, fontSize = 17.sp, lineHeight = 25.sp)
+            Text("存档管理", color = Gold, fontSize = 18.sp)
+            var confirmReset by remember(deck.panelEpoch) { mutableStateOf(false) }
+            if (!confirmReset) {
+                Command("重置存档 · 重新开始旅程", color = Coral) { confirmReset = true }
+            } else {
+                Text("将清空全部已收集信号并回到撒哈拉栈桥起点（保留坐姿高度与移动偏好）。",
+                    color = Coral, fontSize = 16.sp, lineHeight = 23.sp)
+                Command("确认清空进度并重开", color = Coral) {
+                    confirmReset = false
+                    deck.audition(null)
+                    deck.onResetProgress()
+                    deck.input.onPanel()
+                }
+                Command("取消") { confirmReset = false }
+            }
             if (demo) Command("结束演示", color = Gold) {
                 deck.input.visit(FlightSimulation.RETURN_FROM_TOUR)
                 deck.input.onPanel()
@@ -189,7 +206,7 @@ internal fun HudTelemetry.pilotHint(): String {
 
 private fun HudTelemetry.handFlightHint(): String = when {
     mode == FlightSubMode.LANDING_ASSIST ->
-        "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退出降落」恢复手动。"
+        "左手握拳下压缓降，松手悬停。点「退出降落」恢复手动。"
     landingAvailable -> "点「降落模式」，待船身扶正后左手握拳下压缓降。"
     mode == FlightSubMode.AUTOPILOT_COMPLETE -> "巡航完成，手动靠近地表后点「降落模式」。"
     mode.automatic -> "点「停巡航」或握拳移动任一只手接管。$BRAKE_CONTROLS"

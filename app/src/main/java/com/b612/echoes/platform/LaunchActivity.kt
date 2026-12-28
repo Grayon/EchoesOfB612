@@ -21,7 +21,9 @@ class LaunchActivity : SpatialLaunchActivity() {
         if (!BuildConfig.ENABLE_DEMO_EXTRAS) return null
         return when (val mode = intent?.getStringExtra("demo_mode")) {
             "pier", "journey", "reel", "landing", "berth", "sun_station", "boarding", "cockpit",
-            "tour", "autopilot", "rose", "twilight", "ring", "well", "ridge", "station", "shadow", "finale" -> mode
+            "tour", "autopilot", "rose", "twilight", "ring", "well", "ridge", "station", "shadow", "finale",
+            "awaken", "sunset", "shortwave", "finale_wide",
+            "sahara_noon", "sahara_sunset", "sahara_night", "rose_surface", "rose_surface_night" -> mode
             else -> null
         }
     }

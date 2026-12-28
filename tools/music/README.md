@@ -1,6 +1,12 @@
 # 《B-612 信号》六声部配乐
 
-在仓库根目录运行 `python3 tools/generate_stems.py`，会离线重建六条音乐和原有的十条游戏音效、环境声。只改配乐时用 `python3 tools/generate_stems.py --music-only`。需要 NumPy，脚本会优先用当前 Python，也支持 `BLENDER_PYTHON` 和 macOS 上 Blender 随附的 Python。合成时不需要联网。
+在仓库根目录运行 `python3 tools/generate_stems.py`，会离线重建六条音乐、环境声和游戏音效。只改配乐时用 `python3 tools/generate_stems.py --music-only`。需要 NumPy，脚本会优先用当前 Python，也支持 `BLENDER_PYTHON` 和 macOS 上 Blender 随附的 Python。合成时不需要联网。
+
+## 演出音效
+
+[`events.py`](events.py) 以同一套 90 BPM 网格生成三条单声道素材。晶体用 3.5 秒的拨弦与星铃上行琶音，日落站用 8 秒的唱针底纹、颤动和弦与回声，暗影星用 8 秒的短波载音和空灵星铃。三条音效都在两端渐变到零。只改音效时运行 `python3 tools/generate_stems.py --sfx-only`，不需要 NumPy。
+
+游戏在载入世界时准备九条循环音轨和三个一次性声源。采集时，声音先从地标传来，随后随晶体上升。音乐独奏持续七秒，其他声部在静音期间仍继续演奏。终章与重播共用同一套增益和位置曲线，第一幕每两拍加入一个声部，第二幕六声部逐渐展开，第三幕第 18 秒从太阳方向传来星铃，第 20 秒在座舱附近达到合奏峰值。第 25 秒回到自由漫游声场。
 
 ## 一起演奏
 

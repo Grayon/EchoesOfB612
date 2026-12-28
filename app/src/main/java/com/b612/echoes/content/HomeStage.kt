@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,9 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -60,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.b612.echoes.BuildConfig
+import com.b612.echoes.audio.SignalMix
 import com.b612.echoes.input.UnifiedFlightInput
 import com.b612.echoes.model.Body
 import com.b612.echoes.model.FlightSubMode
@@ -67,8 +70,8 @@ import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.Signals
 import com.b612.echoes.model.SolarSystemConfig as Solar
 import com.b612.echoes.model.StoryPhase
-import com.b612.echoes.physics.Vec
 import com.b612.echoes.platform.LaunchActivity
+import com.b612.echoes.scene.FinaleChoreography
 import com.b612.echoes.scene.FlightScene
 import com.b612.echoes.scene.HudTelemetry
 import com.b612.echoes.scene.StartupStage
@@ -77,6 +80,7 @@ import com.b612.echoes.ui.Cyan
 import com.b612.echoes.ui.FlightDeck
 import com.b612.echoes.ui.Gold
 import com.b612.echoes.ui.Ink
+import com.b612.echoes.ui.Mist
 import com.b612.echoes.ui.Paper
 import com.b612.echoes.ui.RECENTER_PROMPT
 import com.b612.echoes.ui.observeHud
@@ -89,7 +93,6 @@ import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
-import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.platform.LengthUnit
@@ -106,6 +109,7 @@ private const val LOADING_PANEL_ID = "flight_loading"
 private const val OLED_PANEL_ID = "oled_binnacle"
 private const val PROMPT_PANEL_ID = "diegetic_prompt"
 private const val PALM_PANEL_ID = "palm_micro_menu"
+private const val LANDMARK_PANEL_ID = "landmark_story_card"
 
 @Composable
 internal fun HomeStage(deck: FlightDeck) {
@@ -134,10 +138,13 @@ internal fun HomeStage(deck: FlightDeck) {
         deck.onAssistTakeoff = scene::assistTakeoff
         deck.onBrakePulse = scene::brakePulse
         deck.onCycleSeatHeight = scene::cycleSeatHeight
+        deck.onResetProgress = scene::resetJourneyProgress
         deck.onToggleGuide = scene::toggleGuide
         deck.onDismissGuide = scene::dismissGuide
         deck.onSelectGestureDemo = scene::setGestureDemo
         deck.onToggleThrustOrb = scene::toggleThrustOrb
+        deck.onTriggerFinale = scene::triggerFinaleCeremony
+        deck.onDismissFinaleEpilogue = scene::dismissFinaleEpilogue
         onDispose {
             deck.refreshPanel = {}
             deck.onRecenter = {}
@@ -145,10 +152,13 @@ internal fun HomeStage(deck: FlightDeck) {
             deck.onAssistTakeoff = {}
             deck.onBrakePulse = {}
             deck.onCycleSeatHeight = {}
+            deck.onResetProgress = {}
             deck.onToggleGuide = {}
             deck.onDismissGuide = {}
             deck.onSelectGestureDemo = {}
             deck.onToggleThrustOrb = {}
+            deck.onTriggerFinale = null
+            deck.onDismissFinaleEpilogue = {}
             startup.cancel()
             scene.close()
         }
@@ -174,16 +184,18 @@ internal fun HomeStage(deck: FlightDeck) {
     val oledWidth = remember(converter) { converter.lengthToDp(0.566f, LengthUnit.Meters) }
     val oledHeight = remember(converter) { converter.lengthToDp(0.042f, LengthUnit.Meters) }
     val promptWidth = remember(converter) { converter.lengthToDp(0.62f, LengthUnit.Meters) }
-    val promptHeight = remember(converter) { converter.lengthToDp(0.165f, LengthUnit.Meters) }
+    val promptHeight = remember(converter) { converter.lengthToDp(0.185f, LengthUnit.Meters) }
     val loadingHeight = remember(converter) { converter.lengthToDp(0.098f, LengthUnit.Meters) }
     val palmWidth = remember(converter) { converter.lengthToDp(0.54f, LengthUnit.Meters) }
     val palmHeight = remember(converter) { converter.lengthToDp(0.064f, LengthUnit.Meters) }
     val guideWidth = remember(converter) { converter.lengthToDp(0.48f, LengthUnit.Meters) }
     val guideHeight = remember(converter) { converter.lengthToDp(0.42f, LengthUnit.Meters) }
+    val storyWidth = remember(converter) { converter.lengthToDp(0.86f, LengthUnit.Meters) }
+    val storyHeight = remember(converter) { converter.lengthToDp(0.56f, LengthUnit.Meters) }
 
     val labelWidth = remember(converter) { converter.lengthToDp(0.34f, LengthUnit.Meters) }
-    val quoteWidth = remember(converter) { converter.lengthToDp(1.2f, LengthUnit.Meters) }
-    val quoteHeight = remember(converter) { converter.lengthToDp(.294f, LengthUnit.Meters) }
+    val quoteWidth = remember(converter) { converter.lengthToDp(.98f, LengthUnit.Meters) }
+    val quoteHeight = remember(converter) { converter.lengthToDp(FinaleChoreography.CARD_HEIGHT, LengthUnit.Meters) }
     val labelHeight = remember(converter) { converter.lengthToDp(0.034f, LengthUnit.Meters) }
 
     LaunchedEffect(scene) {
@@ -254,37 +266,16 @@ internal fun HomeStage(deck: FlightDeck) {
             detectSpatialTapGesture(
                 context,
                 targetedToEntity = TargetEntity.any {
-                    it == scene.beamTrigger || it == scene.orbTrigger || scene.planetBodyFor(it) != null
+                    it == scene.beamTrigger || it == scene.landmarkTrigger || scene.planetBodyFor(it) != null
                 },
             ) { tap ->
                 val target = tap.targetEntity ?: return@detectSpatialTapGesture
                 when (target) {
                     scene.beamTrigger -> input.triggerBoard()
-                    scene.orbTrigger -> if (!input.thrustOrbFloating) scene.toggleThrustOrb()
+                    scene.landmarkTrigger -> input.collect()
                     else -> scene.planetBodyFor(target)?.let { input.selectTarget(it.id) }
                 }
             }
-        }
-        .pointerInput(scene, converter) {
-            detectSpatialDragGesture(
-                context = context,
-                targetedToEntity = TargetEntity.any { it == scene.orbKnobTrigger },
-                onDragStart = { _, _ -> scene.onOrbSpatialDragStart() },
-                onDragEnd = { _ -> scene.onOrbSpatialDragEnd() },
-                onDragCancel = { _ -> scene.onOrbSpatialDragEnd() },
-                onDrag = { drag ->
-                    val amt = drag.dragAmount
-                    if (amt.isValid() && amt.x.isFinite() && amt.y.isFinite() && amt.z.isFinite()) {
-                        // PICO reports pixels with Y down. The seated rig uses metres with Y up.
-                        with(converter) {
-                            val dx = dpToLength(amt.x.toDp(), LengthUnit.Meters).toDouble()
-                            val dy = -dpToLength(amt.y.toDp(), LengthUnit.Meters).toDouble()
-                            val dz = dpToLength(amt.z.toDp(), LengthUnit.Meters).toDouble()
-                            scene.onOrbSpatialDrag(Vec(dx, dy, dz))
-                        }
-                    }
-                },
-            )
         }
 
     SpatialView(
@@ -314,17 +305,7 @@ internal fun HomeStage(deck: FlightDeck) {
                 GestureGuideCard(deck, guideWidth, guideHeight, Modifier.flightKeys(input))
             }
             AttachmentPanel("closing_line") {
-                val sec = deck.observeHud { it.concertSeconds }
-                val alpha by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (sec in 7..22) 1f else 0f,
-                    animationSpec = androidx.compose.animation.core.tween(1400), label = "Finale",
-                )
-                val type = quoteWidth.value / 23f / LocalDensity.current.fontScale
-                Box(Modifier.size(quoteWidth, quoteHeight).flightKeys(input).alpha(alpha)
-                    .background(Color(0x9905101A), RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
-                    Text(Signals.CLOSING_LINE, color = Color(0xFFFFE3AA), textAlign = TextAlign.Center,
-                        fontFamily = FontFamily.Serif, fontSize = type.sp, lineHeight = (type * 1.5f).sp)
-                }
+                FinaleCeremonyCard(deck, quoteWidth, quoteHeight)
             }
             AttachmentPanel("target_label") {
                 val label = deck.observeHud {
@@ -343,6 +324,10 @@ internal fun HomeStage(deck: FlightDeck) {
             AttachmentPanel(PALM_PANEL_ID) {
                 PalmMicroMenu(deck, palmWidth, palmHeight)
             }
+            // 4. World-space parchment-and-gold landmark story card anchored beside each on-foot prop.
+            AttachmentPanel(LANDMARK_PANEL_ID) {
+                LandmarkStoryCard(deck, scene::triggerSoloAudition, storyWidth, storyHeight)
+            }
         },
         initial = { content, attachments ->
             // Return from SpatialView.initial so the lightweight loading attachment can render during IO.
@@ -357,6 +342,7 @@ internal fun HomeStage(deck: FlightDeck) {
                     guidePanel = attachments.entity(GUIDE_PANEL_ID),
                     targetLabel = attachments.entity("target_label"),
                     closingLine = attachments.entity("closing_line"),
+                    landmarkStoryPanel = attachments.entity(LANDMARK_PANEL_ID),
                     progress = { startup.stage = it },
                 )
             }
@@ -381,10 +367,17 @@ private class StartupPrompt {
     fun cancel() { job?.cancel() }
 }
 
-private data class PalmState(
-    val phase: GamePhase, val mode: FlightSubMode, val headlightsOn: Boolean, val primaryAvailable: Boolean,
-    val canToggleAutopilot: Boolean, val canToggleLock: Boolean, val thrustOrbFloating: Boolean,
-)
+internal const val DOCK_EXPAND_LABEL = "▾ 快捷栏"
+internal const val DOCK_COLLAPSE_LABEL = "▴ 收起"
+
+internal class DockFoldState(initialExpanded: Boolean = false) {
+    var expanded by mutableStateOf(initialExpanded)
+        private set
+
+    fun expand() { expanded = true }
+    fun collapse() { expanded = false }
+    fun toggle() { expanded = !expanded }
+}
 
 private inline fun <T> trackingStep(name: String, operation: () -> T): T? =
     runCatching(operation).onFailure {
@@ -468,19 +461,21 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         t.recentering -> RECENTER_PROMPT
         t.notice != null -> t.notice
         t.recentTitle != null -> "${t.recentTitle} · ${t.journal.count}/6"
+        t.mode == FlightSubMode.FINALE_VOYAGE -> t.mode.readout
         t.journal.phase == StoryPhase.FINALE_SYMPHONY -> "星海合鸣"
         t.mode == FlightSubMode.LANDING_ASSIST -> if (hands) "降落 · 左拳下压缓降" else "降落 · Q 下降"
         t.mode.automatic -> t.mode.readout
         t.velocityMatched -> "速度已匹配"
         t.braking -> "匹配速度"
+        hands && t.hiddenDockAvailable -> "靠近隐秘地标 · 点「✦ 自动停泊」或「环星 / 降落」"
         t.journal.complete && !t.journal.playing -> if (hands) "翻左手掌 · 星海合鸣" else "N · 星海合鸣"
         t.canReceive -> if (hands) "面板 · 共鸣采集" else "H · 共鸣采集"
-        t.landingAvailable -> if (hands) "点「降落模式」辅助着陆" else "L · 降落模式"
+        t.landingAvailable -> if (hands) "点「环星 / 降落」辅助着陆" else "L · 环星 / 降落"
         hasLock && hands -> if (t.phase == GamePhase.COCKPIT_FLIGHT && t.canAutopilot)
             "已锁定 ${t.lockedName} · 点「自动巡航」" else "锁定 ${t.lockedName}"
         hasLock -> "LOCK ${t.lockedName}"
         t.candidateName != null -> if (hands) "点「锁定 ${t.candidateName}」" else "TAB · ${t.candidateName}"
-        t.phase == GamePhase.COCKPIT_FLIGHT -> if (hands) "点「选星球」或直点星球锁定" else "FLIGHT"
+        t.phase == GamePhase.COCKPIT_FLIGHT -> if (hands) "选星球 →「✦ 自动巡航」" else "FLIGHT"
         t.phase == GamePhase.LANDED_IDLE -> if (hands) "停泊就绪" else "READY"
         t.phase == GamePhase.BOARDING_BEAM -> if (hands) "光束登船" else "BOARDING"
         t.phase == GamePhase.DISEMBARKING -> if (hands) "开舱下船" else "EXIT"
@@ -513,7 +508,7 @@ internal fun oledReadout(t: HudTelemetry): OledReadout {
         }
         if (t.phase == GamePhase.LANDED_IDLE) {
             val takeoff = when {
-                hands || t.handsTracked -> "左手握拳向上提起飞 · 开舱下船"
+                hands || t.handsTracked -> "选星球 →「✦ 自动巡航」直达降落"
                 else -> "E 起飞 · F 下船"
             }
             add(takeoff to cyan)
@@ -570,16 +565,37 @@ internal fun boardingLabel(t: HudTelemetry): String = when {
     t.recentTitle != null -> "${t.recentTitle}  ·  ${t.journal.count}/6"
     t.journal.complete && !t.journal.playing ->
         if (t.handsPrimary) "六段旋律已集齐 · 翻左手掌开启星海合鸣" else "六段旋律已集齐 · N 合鸣"
+    t.signalId != null && t.signalMeters != null && t.signalId !in t.journal.discovered -> {
+        val landmark = Signals.byId[t.signalId]?.landmark ?: "信标"
+        val heading = if (t.signalHeading.isNotEmpty()) "${t.signalHeading} " else ""
+        val shipDir = if (t.shipDirection.isNotEmpty()) "${t.shipDirection} " else ""
+        val shipPart = if (t.shipDirection.isNotEmpty() || t.shipMeters > 0)
+            "  ·  ${shipDir}飞船 ${t.shipMeters} m" else ""
+        "${heading}目标：$landmark ${t.signalMeters} m$shipPart"
+    }
     t.handsPrimary && t.canBoard -> if (t.shipDirection.isNotEmpty() && t.shipMeters in 1..6)
         "${t.shipDirection} 飞船 ${t.shipMeters} m · 点光束登船"
         else "点光束登船 · 翻左手掌开菜单"
     t.canBoard && t.shipMeters > 6 -> "船底牵引光束 · 点击或按 F 登船"
-    t.signalId != null && t.signalMeters != null && t.signalId !in t.journal.discovered ->
-        "${t.signalHeading} 信标 ${t.signalMeters} m  ·  ${t.shipDirection} 飞船 ${t.shipMeters} m"
     t.canBoard -> "${t.shipDirection} 飞船 ${t.shipMeters} m  ·  F 登船"
     t.handsPrimary && t.shipDirection.isNotEmpty() -> "${t.shipDirection} 飞船 ${t.shipMeters} m · 点「回船登船」返回"
     t.handsPrimary -> "左手握拳前后走 · 右手握拳左右转"
     else -> "${t.shipDirection} 飞船 ${t.shipMeters} m  ·  ${if (t.settings.smoothMovement) "平滑移动" else "按住 T 选点"}"
+}
+
+internal fun collapsedDockPillLabel(t: HudTelemetry): String {
+    if (t.recentering) return RECENTER_PROMPT
+    if (t.phase == GamePhase.ON_FOOT_SURFACE && t.canReceive) {
+        return "✦ 倾听共鸣  |  $DOCK_EXPAND_LABEL"
+    }
+    if (t.phase == GamePhase.ON_FOOT_SURFACE &&
+        t.signalId != null && t.signalMeters != null && t.signalId !in t.journal.discovered
+    ) {
+        val landmark = Signals.byId[t.signalId]?.landmark ?: "信标"
+        val heading = if (t.signalHeading.isNotEmpty()) "${t.signalHeading} " else ""
+        return "$heading$landmark ${t.signalMeters}m  |  $DOCK_EXPAND_LABEL"
+    }
+    return DOCK_EXPAND_LABEL
 }
 
 internal data class PlanetPickerChip(
@@ -587,6 +603,8 @@ internal data class PlanetPickerChip(
     val label: String,
     val selected: Boolean,
     val discovered: Boolean,
+    val currentLanded: Boolean = false,
+    val recommended: Boolean = false,
 )
 
 internal fun planetShortLabel(body: Body): String = when (body.id) {
@@ -603,12 +621,64 @@ private val pickerWorlds = Solar.bodies.filter { it.lockable }
 
 internal fun planetPickerChips(t: HudTelemetry): List<PlanetPickerChip> = pickerWorlds.map { body ->
     val discovered = body.id in t.journal.discovered
+    val currentLanded = body.id == t.landedBodyId &&
+        (t.phase == GamePhase.LANDED_IDLE || t.phase == GamePhase.ON_FOOT_SURFACE)
+    val prefix = when {
+        discovered -> "✓"
+        currentLanded -> "·"
+        else -> ""
+    }
     PlanetPickerChip(
         bodyId = body.id,
-        label = (if (discovered) "✓" else "") + planetShortLabel(body),
-        selected = t.lockedName == body.displayName,
+        label = prefix + planetShortLabel(body),
+        selected = t.lockedBodyId == body.id || t.lockedName == body.displayName,
         discovered = discovered,
+        currentLanded = currentLanded,
+        recommended = !discovered && body.id == t.nextSuggestedBodyId,
     )
+}
+
+internal fun resolvedCruiseTargetId(t: HudTelemetry): String? {
+    fun available(id: String) = id != t.landedBodyId && pickerWorlds.any { it.id == id }
+    val locked = t.lockedBodyId ?: pickerWorlds.firstOrNull { it.displayName == t.lockedName }?.id
+    return locked?.takeIf(::available) ?: t.nextSuggestedBodyId?.takeIf(::available)
+}
+
+private data class PlanetChipColors(val background: Color, val border: Color, val text: Color)
+
+private val landedColors = PlanetChipColors(Paper.copy(alpha = .04f), Mist.copy(alpha = .22f), Mist.copy(alpha = .55f))
+private val selectedColors = PlanetChipColors(Cyan, Cyan, Ink)
+private val recommendedColors = PlanetChipColors(Gold.copy(alpha = .14f), Gold.copy(alpha = .85f), Gold)
+private val discoveredColors = PlanetChipColors(Paper.copy(alpha = .09f), Gold.copy(alpha = .35f), Gold)
+private val defaultColors = PlanetChipColors(Paper.copy(alpha = .09f), Paper.copy(alpha = .32f), Paper)
+
+/** The dock and instrument panel share the same destination states and hit targets. */
+@Composable
+internal fun PlanetDestinationChip(
+    chip: PlanetPickerChip,
+    modifier: Modifier,
+    fontSize: TextUnit,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val interactive = enabled && !chip.currentLanded
+    val colors = when {
+        !interactive -> landedColors
+        chip.selected -> selectedColors
+        chip.recommended -> recommendedColors
+        chip.discovered -> discoveredColors
+        else -> defaultColors
+    }
+    Box(
+        modifier.clip(shape).background(colors.background).border(1.dp, colors.border, shape)
+            .semantics { selected = chip.selected }
+            .spatialHoverEffect(enabled = interactive)
+            .clickable(enabled = interactive, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(chip.label, color = colors.text, fontSize = fontSize, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
 }
 
 internal data class DockAction(
@@ -621,137 +691,380 @@ internal data class DockAction(
 
 internal fun dockActions(
     t: HudTelemetry,
-    onTogglePicker: () -> Unit = {},
-    onOpenPicker: () -> Unit = onTogglePicker,
-    onClosePicker: () -> Unit = {},
+    onCollapse: () -> Unit = {},
 ): List<DockAction> = when (t.phase) {
     GamePhase.ON_FOOT_SURFACE -> listOf(
         DockAction("⟲ 左转") { it.input.triggerSnapTurn(-1) },
         DockAction("▲ 前进", tint = Cyan) { it.input.triggerStepForward() },
         DockAction("右转 ⟳") { it.input.triggerSnapTurn(1) },
         DockAction(if (t.canBoard) "✦ 乘光束登船" else "↩ 回船登船", 1.55f, Gold) { it.input.triggerBoard() },
+        DockAction(DOCK_COLLAPSE_LABEL, 0.95f) { onCollapse() },
     )
+    GamePhase.LANDED_IDLE -> {
+        val targetId = resolvedCruiseTargetId(t)
+        val exploreHere = t.landedBodyId != null && t.landedBodyId !in t.journal.discovered
+        listOf(
+            if (t.journal.complete && !t.journal.playing) {
+                DockAction("✦ 星海合鸣", 1.85f, Gold) { it.triggerFinale() }
+            } else {
+                DockAction("✦ 自动巡航", 1.95f, Gold, enabled = targetId != null) { targetId?.let(it.input::triggerCruise) }
+            },
+            DockAction("开舱下船", 1.65f, if (exploreHere) Gold else Paper) { it.input.triggerDisembark() },
+            DockAction("▲ 起飞", 1.20f, Cyan) { it.onAssistTakeoff() },
+            DockAction("校准坐姿", 1.35f, Cyan) { it.onRecenter() },
+            DockAction("面板", 1.0f) { it.input.onPanel() },
+            DockAction(DOCK_COLLAPSE_LABEL, 0.95f) { onCollapse() },
+        )
+    }
+    GamePhase.COCKPIT_FLIGHT -> {
+        val targetId = resolvedCruiseTargetId(t)
+        listOf(
+            when {
+                t.mode.automatic -> DockAction("■ 停巡航", 1.75f, Coral) { it.input.triggerAutopilot() }
+                t.hiddenDockAvailable -> DockAction("✦ 自动停泊", 1.85f, Gold) { it.input.triggerAutoDockNearby() }
+                t.journal.complete && !t.journal.playing && targetId == null ->
+                    DockAction("✦ 星海合鸣", 1.85f, Gold) { it.triggerFinale() }
+                else -> DockAction("✦ 自动巡航", 1.85f, Gold, enabled = targetId != null) { targetId?.let(it.input::triggerCruise) }
+            },
+            when {
+                t.landingAvailable || t.mode == FlightSubMode.LANDING_ASSIST ->
+                    DockAction(if (t.mode == FlightSubMode.LANDING_ASSIST) "退出环星" else "环星 / 降落", 1.55f, Cyan) {
+                        it.input.triggerLanding()
+                    }
+                t.candidateName != null && t.lockedName == null ->
+                    DockAction("锁定 ${t.candidateName}", 1.65f, Cyan) { it.input.triggerLock() }
+                else -> DockAction(if (t.headlightsOn) "关大灯" else "开大灯", 1.25f, Cyan) {
+                    it.input.triggerToggleHeadlights()
+                }
+            },
+            DockAction("刹停稳姿", 1.45f, Coral) { it.onBrakePulse() },
+            DockAction("校准坐姿", 1.35f, Cyan) { it.onRecenter() },
+            DockAction("面板", 1.0f) { it.input.onPanel() },
+            DockAction(DOCK_COLLAPSE_LABEL, 0.95f) { onCollapse() },
+        )
+    }
+    GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING -> emptyList()
+}
+
+internal fun palmMenuActions(t: HudTelemetry): List<DockAction> = when (t.phase) {
+    GamePhase.ON_FOOT_SURFACE -> buildList {
+        if (t.canReceive) add(DockAction("✦ 倾听共鸣", tint = Gold) { it.input.collect() })
+        add(DockAction(if (t.canBoard) "登船" else "回船", tint = Gold) { it.input.triggerBoard() })
+        add(DockAction("教学", tint = Gold) { it.onToggleGuide() })
+        add(DockAction("校准", tint = Paper) { it.onDelayedRecenter() })
+        add(DockAction("面板", tint = Cyan) { it.input.onPanel() })
+    }
     GamePhase.LANDED_IDLE -> listOf(
-        DockAction("▲ 垂直起飞", 1.8f, Gold) { it.onAssistTakeoff() },
-        DockAction(if (t.thrustOrbFloating) "收推力球" else "悬浮六向球", 1.8f) { it.onToggleThrustOrb() },
-        DockAction("校准坐姿", 1.5f, Cyan) { it.onRecenter() },
-        DockAction("教学", 1.4f) { it.onToggleGuide() },
-        DockAction("开舱下船", 2.2f) { it.input.triggerDisembark() },
+        DockAction("起飞", tint = Gold) { it.onAssistTakeoff() },
+        DockAction("下船", tint = Gold) { it.input.triggerDisembark() },
+        DockAction("校准", tint = Paper) { it.onDelayedRecenter() },
+        DockAction("面板", tint = Cyan) { it.input.onPanel() },
     )
     GamePhase.COCKPIT_FLIGHT -> listOf(
+        DockAction(
+            if (t.mode == FlightSubMode.LANDING_ASSIST) "退出环星" else "环星 / 降落",
+            tint = Gold,
+            enabled = t.primaryAvailable,
+        ) { it.input.triggerLanding() },
         when {
-            t.lockedName != null -> DockAction("换星球", 1.45f, Cyan) { onTogglePicker() }
-            t.candidateName != null -> DockAction("锁定 ${t.candidateName}", 2.3f, Cyan) {
-                onClosePicker()
-                it.input.triggerLock()
-            }
-            else -> DockAction("选星球", 1.45f, Cyan) { onTogglePicker() }
+            t.canToggleAutopilot -> DockAction(
+                if (t.mode.automatic) "停巡航" else "巡航", tint = Cyan,
+            ) { it.input.triggerAutopilot() }
+            t.canToggleLock -> DockAction("锁定", tint = Cyan) { it.input.triggerLock() }
+            else -> DockAction(
+                if (t.headlightsOn) "关灯" else "大灯", tint = Cyan,
+            ) { it.input.triggerToggleHeadlights() }
         },
-        when {
-            t.landingAvailable || t.mode == FlightSubMode.LANDING_ASSIST ->
-                DockAction(if (t.mode == FlightSubMode.LANDING_ASSIST) "退出降落" else "降落模式", 1.65f, Gold) {
-                    onClosePicker()
-                    it.input.triggerLanding()
-                }
-            t.mode.automatic || t.canAutopilot ->
-                DockAction(if (t.mode.automatic) "停巡航" else "自动巡航", 1.65f, Gold) {
-                    onClosePicker()
-                    it.input.triggerAutopilot()
-                }
-            else -> DockAction("选目标", 1.65f, Gold) { onOpenPicker() }
-        },
-        DockAction("刹停稳姿", 1.65f, Coral) { it.onBrakePulse() },
-        DockAction(if (t.thrustOrbFloating) "收球" else "悬浮球", 1.25f) { it.onToggleThrustOrb() },
-        DockAction("校准坐姿", 1.55f, Cyan) { it.onRecenter() },
-        DockAction("面板", .95f) {
-            onClosePicker()
-            it.input.onPanel()
-        },
+        DockAction("刹停稳姿", tint = Coral) { it.onBrakePulse() },
+        DockAction("校准", tint = Paper) { it.onDelayedRecenter() },
+        DockAction("面板", tint = Cyan) { it.input.onPanel() },
     )
     GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING -> emptyList()
 }
 
-// Observe only the fields that change dock actions or chips. Picker callbacks stay in the composition.
+// Observe only the fields that change dock actions, collapsed pill, or picker chips.
 private fun dockTelemetry(t: HudTelemetry) = HudTelemetry(
     phase = t.phase, canBoard = t.canBoard, mode = t.mode, landingAvailable = t.landingAvailable,
     lockedName = t.lockedName, candidateName = t.candidateName, canAutopilot = t.canAutopilot,
-    thrustOrbFloating = t.thrustOrbFloating, journal = t.journal,
+    lockedBodyId = t.lockedBodyId, landedBodyId = t.landedBodyId, nextSuggestedBodyId = t.nextSuggestedBodyId,
+    headlightsOn = t.headlightsOn, nearbyBodyId = t.nearbyBodyId,
+    journal = t.journal, guideVisible = t.guideVisible, recentering = t.recentering,
+    signalId = t.signalId, signalMeters = t.signalMeters, signalHeading = t.signalHeading,
+    canReceive = t.canReceive,
 )
+
+private fun palmTelemetry(t: HudTelemetry) = HudTelemetry(
+    phase = t.phase, mode = t.mode, headlightsOn = t.headlightsOn, canBoard = t.canBoard,
+    landingAvailable = t.landingAvailable, lockedName = t.lockedName, candidateName = t.candidateName,
+    manualLockAvailable = t.manualLockAvailable, canAutopilot = t.canAutopilot,
+    canReceive = t.canReceive,
+)
+
+internal enum class FinaleAct { OVERTURE, POEM, EPILOGUE }
+
+internal data class FinaleStemBadge(val label: String, val lit: Boolean)
+
+internal data class FinaleCeremonyState(
+    val act: FinaleAct,
+    val title: String,
+    val body: String = "",
+    val badges: List<FinaleStemBadge> = emptyList(),
+    val secretHint: String? = null,
+    val showDismiss: Boolean = false,
+    val showReplay: Boolean = false,
+)
+
+private val finaleStemLabels = listOf("弦乐", "八音盒", "口琴", "竖琴", "吉他", "大提琴")
+
+internal fun finaleCeremonyState(t: HudTelemetry): FinaleCeremonyState? {
+    val elapsed = when {
+        t.finaleElapsedTenths >= 0 -> t.finaleElapsedTenths / 10.0
+        t.journal.phase == StoryPhase.FINALE_SYMPHONY -> t.concertSeconds.toDouble()
+        else -> null
+    }
+    if (elapsed != null) {
+        if (elapsed < FinaleChoreography.LOTUS) {
+            return FinaleCeremonyState(
+                act = FinaleAct.OVERTURE,
+                title = "群星苏醒",
+                badges = finaleStemLabels.mapIndexed { i, label ->
+                    FinaleStemBadge(label, elapsed >= SignalMix.entrance(i))
+                },
+            )
+        }
+        // Let the petals and the five returning constellations fill the canopy on their own.
+        if (elapsed < FinaleChoreography.WAVE) return null
+        return FinaleCeremonyState(
+            act = FinaleAct.POEM,
+            title = "✦   会笑的星空   ✦",
+            body = Signals.CLOSING_LINE,
+        )
+    }
+    if (!t.finaleEpilogueVisible) return null
+    val hasStation = Solar.station.id in t.journal.discovered
+    val hasShadow = Solar.shadow.id in t.journal.discovered
+    val secretHint = when {
+        hasStation && hasShadow -> "2/2   ·   你听见了最后一声回响。星辰画册已收齐 100%。"
+        !hasStation && !hasShadow -> "0/2   ·   在日冕边寻找第 44 次日落站，在苍蓝星的阴影里寻找 B-613。"
+        !hasStation -> "1/2   ·   在日冕边找一把木椅，那里能看见四十四次日落。"
+        else -> "1/2   ·   飞到苍蓝星背后，打开大灯，寻找 B-613 上的金色围巾。"
+    }
+    return FinaleCeremonyState(
+        act = FinaleAct.EPILOGUE,
+        title = "✦   星海合鸣   ✦",
+        body = "往后的每一次远航，六颗星都会陪你合奏。",
+        secretHint = secretHint,
+        showDismiss = true,
+        showReplay = t.journal.phase == StoryPhase.FREE_ROAM,
+    )
+}
+
+private fun landmarkCardTelemetry(t: HudTelemetry) = HudTelemetry(
+    phase = t.phase, signalId = t.signalId, signalMeters = t.signalMeters,
+    canReceive = t.canReceive, journal = t.journal, soloSignalId = t.soloSignalId,
+)
+
+internal data class LandmarkCardState(
+    val signalId: String,
+    val collected: Boolean,
+    val header: String,
+    val title: String,
+    val instrument: String,
+    val body: String,
+    val quote: String?,
+    val nextQuestHint: String?,
+    val canCollectNow: Boolean,
+    val collectCtaLabel: String?,
+    val approachHint: String?,
+    val canReplaySolo: Boolean,
+    val soloActive: Boolean,
+)
+
+internal fun landmarkCardState(t: HudTelemetry): LandmarkCardState? {
+    val signal = Signals.byId[t.signalId] ?: return null
+    val collected = signal.id in t.journal.discovered
+    return if (!collected) {
+        val reach = if (signal == Signals.station) 4 else 5
+        val remain = ((t.signalMeters ?: 0) - reach).coerceAtLeast(1)
+        LandmarkCardState(
+            signalId = signal.id,
+            collected = false,
+            header = "${signal.body.displayName}  ·  ${signal.landmark}",
+            title = "《${signal.title}》",
+            instrument = "♪ ${signal.instrument}",
+            body = signal.prelude,
+            quote = null,
+            nextQuestHint = null,
+            canCollectNow = t.canReceive,
+            collectCtaLabel = if (t.canReceive) "✦ 触碰共鸣 · 倾听《${signal.title}》" else null,
+            approachHint = if (t.canReceive) null else "再走近 $remain m 即可触碰共鸣",
+            canReplaySolo = false,
+            soloActive = false,
+        )
+    } else {
+        LandmarkCardState(
+            signalId = signal.id,
+            collected = true,
+            header = "✦ 星辰记忆已唤醒 (${t.journal.count}/6) · 《${signal.title}》",
+            title = "${signal.body.displayName}  ·  ${signal.landmark}",
+            instrument = "♪ ${signal.instrument}",
+            body = signal.story,
+            quote = "“${signal.note}”",
+            nextQuestHint = "✦ 下一站航向：${Signals.nextQuestHint(t.journal, signal.id)}",
+            canCollectNow = false,
+            collectCtaLabel = null,
+            approachHint = null,
+            canReplaySolo = !signal.hidden && t.journal.phase != StoryPhase.FINALE_SYMPHONY,
+            soloActive = t.soloSignalId == signal.id,
+        )
+    }
+}
 
 @Composable
 private fun ActionDock(deck: FlightDeck, width: Dp, height: Dp) {
     val hud = deck.observeHud(::dockTelemetry)
     val label = deck.observeHud(::boardingLabel)
     val phase = hud.phase
-    var pickerOpen by remember(phase, deck.panelVisible) { mutableStateOf(false) }
-    val actions = dockActions(hud,
-        onTogglePicker = { pickerOpen = !pickerOpen },
-        onOpenPicker = { pickerOpen = true },
-        onClosePicker = { pickerOpen = false },
-    )
+    val inCockpit = phase == GamePhase.LANDED_IDLE || phase == GamePhase.COCKPIT_FLIGHT
+    val fold = remember(phase, hud.guideVisible) { DockFoldState(initialExpanded = inCockpit) }
+    LaunchedEffect(deck.panelVisible) {
+        if (deck.panelVisible && phase == GamePhase.ON_FOOT_SURFACE) fold.collapse()
+    }
+    val actions = dockActions(hud, onCollapse = fold::collapse)
     val type = width.value / LocalDensity.current.fontScale
-    val gap = width * .009f
-    val frame = RoundedCornerShape(width * .035f)
-    val button = RoundedCornerShape(width * .022f)
-    val actionSize = (type * if (phase == GamePhase.COCKPIT_FLIGHT) .027f else .030f).sp
-    Column(
+    Box(
         Modifier.size(width, height).flightKeys(deck.input),
-        verticalArrangement = Arrangement.Bottom,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        if (pickerOpen && (phase == GamePhase.COCKPIT_FLIGHT || phase == GamePhase.LANDED_IDLE)) {
-            Row(
-                Modifier.fillMaxWidth().height(height * .36f).clip(frame)
-                    .background(Ink.copy(alpha = .88f)).border(1.dp, Cyan.copy(alpha = .42f), frame)
-                    .padding(gap),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                for (chip in planetPickerChips(hud)) {
-                    val tint = when {
-                        chip.selected -> Ink
-                        chip.discovered -> Gold
-                        else -> Paper
+        if (actions.isNotEmpty()) {
+            if (!fold.expanded) {
+                val pillShape = RoundedCornerShape(50)
+                if (phase == GamePhase.ON_FOOT_SURFACE && hud.canReceive && !hud.recentering) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(width * 0.018f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .height(height * 0.30f)
+                                .clip(pillShape)
+                                .background(Gold)
+                                .border(1.dp, Color(0xFFFFF0C4), pillShape)
+                                .spatialHoverEffect()
+                                .clickable(role = Role.Button) { deck.input.collect() }
+                                .padding(horizontal = width * 0.045f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "✦ 倾听共鸣",
+                                color = Ink,
+                                fontSize = (type * 0.030f).sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .height(height * 0.28f)
+                                .clip(pillShape)
+                                .background(Ink.copy(alpha = 0.72f))
+                                .border(1.dp, Cyan.copy(alpha = .58f), pillShape)
+                                .spatialHoverEffect()
+                                .clickable(role = Role.Button) { fold.expand() }
+                                .padding(horizontal = width * 0.032f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = DOCK_EXPAND_LABEL,
+                                color = Paper.copy(alpha = .94f),
+                                fontSize = (type * 0.028f).sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
                     }
+                } else {
+                    val pillText = collapsedDockPillLabel(hud)
+                    val hasLandmark = pillText != DOCK_EXPAND_LABEL && !hud.recentering
+                    val pillBorder = if (hasLandmark) Gold.copy(alpha = .75f) else Cyan.copy(alpha = .58f)
+                    val pillTextColor = if (hasLandmark) Gold else Paper.copy(alpha = .94f)
                     Box(
-                        Modifier.weight(if (chip.bodyId == Solar.rose.id) 1.3f else 1f).fillMaxHeight()
-                            .clip(button).background(if (chip.selected) Cyan else Paper.copy(alpha = .09f))
-                            .border(1.dp, tint.copy(alpha = .32f), button)
-                            .semantics { selected = chip.selected }
+                        Modifier
+                            .widthIn(min = width * 0.25f, max = width)
+                            .height(height * 0.28f)
+                            .clip(pillShape)
+                            .background(Ink.copy(alpha = 0.72f))
+                            .border(1.dp, pillBorder, pillShape)
                             .spatialHoverEffect()
-                            .clickable(role = Role.Button) {
-                                deck.input.selectTarget(chip.bodyId)
-                                pickerOpen = false
-                            },
+                            .clickable(role = Role.Button) { fold.expand() }
+                            .padding(horizontal = width * 0.036f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(chip.label, color = tint, fontSize = (type * .026f).sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            text = pillText,
+                            color = pillTextColor,
+                            fontSize = (type * 0.029f).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
                     }
                 }
-            }
-            Spacer(Modifier.height(height * .04f))
-        }
-        Column(
-            Modifier.fillMaxWidth().height(height * .58f).clip(frame)
-                .background(Ink.copy(alpha = .96f)).border(1.dp, Gold.copy(alpha = .72f), frame)
-                .padding(horizontal = gap, vertical = if (label.isEmpty()) height * .09f else gap),
-            verticalArrangement = Arrangement.spacedBy(gap),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (label.isNotEmpty()) {
-                Text(label, color = Gold, fontSize = (type * .032f).sp, lineHeight = (type * .041f).sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-            Row(Modifier.fillMaxWidth().weight(1f)) {
-                for (action in actions) {
-                    Box(
-                        Modifier.weight(action.weight).fillMaxHeight().padding(horizontal = gap / 2)
-                            .clip(button).background(action.tint)
-                            .spatialHoverEffect(enabled = action.enabled)
-                            .clickable(enabled = action.enabled, role = Role.Button) { action.activate(deck) },
-                        contentAlignment = Alignment.Center,
+            } else {
+                val gap = width * .009f
+                val frame = RoundedCornerShape(width * .035f)
+                val button = RoundedCornerShape(width * .022f)
+                val actionSize = (type * if (inCockpit) .026f else .029f).sp
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Bottom,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (inCockpit) {
+                        Row(
+                            Modifier.fillMaxWidth().height(height * .36f).clip(frame)
+                                .background(Ink.copy(alpha = .88f)).border(1.dp, Cyan.copy(alpha = .42f), frame)
+                                .padding(gap),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
+                        ) {
+                            for (chip in planetPickerChips(hud)) {
+                                PlanetDestinationChip(
+                                    chip = chip,
+                                    modifier = Modifier.weight(if (chip.bodyId == Solar.rose.id) 1.3f else 1f).fillMaxHeight(),
+                                    fontSize = (type * .026f).sp,
+                                    shape = button,
+                                ) {
+                                    if (chip.selected) deck.input.triggerCruise(chip.bodyId)
+                                    else deck.input.selectTarget(chip.bodyId)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(height * .04f))
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().height(height * .58f).clip(frame)
+                            .background(Ink.copy(alpha = .94f)).border(1.dp, Gold.copy(alpha = .72f), frame)
+                            .padding(horizontal = gap, vertical = if (label.isEmpty()) height * .09f else gap),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(action.label, color = Ink, fontSize = actionSize, fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (label.isNotEmpty()) {
+                            Text(label, color = Gold, fontSize = (type * .031f).sp, lineHeight = (type * .040f).sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Row(Modifier.fillMaxWidth().weight(1f)) {
+                            for (action in actions) {
+                                Box(
+                                    Modifier.weight(action.weight).fillMaxHeight().padding(horizontal = gap / 2)
+                                        .clip(button).background(if (action.enabled) action.tint else action.tint.copy(alpha = .32f))
+                                        .spatialHoverEffect(enabled = action.enabled)
+                                        .clickable(enabled = action.enabled, role = Role.Button) { action.activate(deck) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(action.label, color = if (action.enabled) Ink else Ink.copy(alpha = .55f),
+                                        fontSize = actionSize, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -762,11 +1075,8 @@ private fun ActionDock(deck: FlightDeck, width: Dp, height: Dp) {
 @Composable
 private fun PalmMicroMenu(deck: FlightDeck, width: Dp, height: Dp) {
     val input = deck.input
-    val t = deck.observeHud {
-        PalmState(it.phase, it.mode, it.headlightsOn, it.primaryAvailable,
-            it.canToggleAutopilot, it.canToggleLock, it.thrustOrbFloating)
-    }
-    val inCockpit = t.phase == GamePhase.LANDED_IDLE || t.phase == GamePhase.COCKPIT_FLIGHT
+    val hud = deck.observeHud(::palmTelemetry)
+    val actions = palmMenuActions(hud)
     val type = width.value / 32f / LocalDensity.current.fontScale
     val gap = width * .014f
     Row(
@@ -778,31 +1088,9 @@ private fun PalmMicroMenu(deck: FlightDeck, width: Dp, height: Dp) {
         horizontalArrangement = Arrangement.spacedBy(gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val gold = Color(0xFFFFC85A)
-        val cyan = Color(0xFF5EE7EE)
-        when (t.phase) {
-            GamePhase.ON_FOOT_SURFACE -> PalmChip("登船", type, gold, t.primaryAvailable, input::triggerBoard)
-            GamePhase.LANDED_IDLE -> PalmChip("下船", type, gold, onClick = input::triggerDisembark)
-            GamePhase.COCKPIT_FLIGHT -> PalmChip(
-                if (t.mode == FlightSubMode.LANDING_ASSIST) "退出降落" else "降落模式",
-                type, gold, t.primaryAvailable, input::triggerLanding,
-            )
-            GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING -> Unit
+        for (action in actions) {
+            PalmChip(action.label, type, action.tint, action.enabled) { action.activate(deck) }
         }
-        when {
-            t.canToggleAutopilot -> PalmChip(if (t.mode.automatic) "停巡航" else "巡航", type, cyan,
-                onClick = input::triggerAutopilot)
-            t.canToggleLock -> PalmChip("锁定", type, cyan, onClick = input::triggerLock)
-            inCockpit -> PalmChip(if (t.headlightsOn) "关灯" else "大灯", type, cyan,
-                onClick = input::triggerToggleHeadlights)
-        }
-        if (inCockpit) {
-            PalmChip(if (t.thrustOrbFloating) "收推力球" else "悬浮球", type,
-                if (t.thrustOrbFloating) gold else cyan) { deck.onToggleThrustOrb() }
-        }
-        PalmChip("校准坐姿", type, Color(0xFFD8E4F0)) { deck.onDelayedRecenter() }
-        PalmChip("手势", type, gold) { deck.onToggleGuide() }
-        PalmChip("面板", type, cyan) { input.onPanel() }
     }
 }
 
@@ -814,6 +1102,7 @@ private fun RowScope.PalmChip(label: String, type: Float, tint: Color, enabled: 
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0x33FFFFFF))
             .border(1.dp, color.copy(alpha = if (enabled) .65f else .22f), RoundedCornerShape(10.dp))
+            .spatialHoverEffect(enabled = enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -825,4 +1114,291 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private val StoryParchment = Color(0xFFFFF3D8)
+private val StoryWarmInk = Color(0xFF1A140E)
+
+@Composable
+private fun FinaleCeremonyCard(deck: FlightDeck, width: Dp, height: Dp) {
+    val card = deck.observeHud(::finaleCeremonyState)
+    // Keep the attachment's measured size fixed. The opening score occupies just one line.
+    Box(Modifier.size(width, height).flightKeys(deck.input), contentAlignment = Alignment.Center) {
+        if (card == null) return@Box
+        val type = width.value / LocalDensity.current.fontScale
+        val frame = RoundedCornerShape(width * .027f)
+        val backdrop = remember {
+            Brush.verticalGradient(listOf(Color(0xB2312015), Color(0xD1110E10), Color(0xB51C1412)))
+        }
+        val goldRule = remember {
+            Brush.horizontalGradient(listOf(Color.Transparent, Gold.copy(alpha = .79f), Color.Transparent))
+        }
+        val glass = Modifier.clip(frame).background(backdrop).border(1.dp, Gold.copy(alpha = .56f), frame)
+        if (card.act == FinaleAct.OVERTURE) {
+            Row(
+                glass.fillMaxWidth().height(height * .29f).padding(horizontal = width * .028f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                Text(card.title, color = Gold, fontWeight = FontWeight.Bold, fontSize = (type * .025f).sp)
+                for (badge in card.badges) {
+                    Text(
+                        if (badge.lit) "♪ ${badge.label}" else "· ${badge.label}",
+                        color = if (badge.lit) StoryParchment else Mist.copy(alpha = .65f),
+                        fontSize = (type * .024f).sp,
+                    )
+                }
+            }
+            return@Box
+        }
+        val poem = card.act == FinaleAct.POEM
+        Column(
+            glass.fillMaxWidth().fillMaxHeight(if (poem) .86f else 1f)
+                .padding(horizontal = width * .045f, vertical = height * .069f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                card.title, color = Gold, fontWeight = FontWeight.Bold,
+                fontSize = (type * .026f).sp, lineHeight = (type * .033f).sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.fillMaxWidth(.78f).height(1.5.dp).background(goldRule))
+            Text(
+                card.body, color = StoryParchment, fontFamily = FontFamily.Serif,
+                fontSize = (type * if (poem) .034f else .029f).sp,
+                lineHeight = (type * if (poem) .050f else .042f).sp,
+                textAlign = TextAlign.Center,
+            )
+            card.secretHint?.let { hint ->
+                Text(
+                    hint, color = Color(0xFFE7CC9F), fontSize = (type * .024f).sp,
+                    lineHeight = (type * .033f).sp, textAlign = TextAlign.Center,
+                )
+            }
+            if (card.showDismiss) {
+                Row(
+                    Modifier.fillMaxWidth(if (card.showReplay) .87f else .50f).height(height * .22f),
+                    horizontalArrangement = Arrangement.spacedBy(width * .018f),
+                ) {
+                    FinaleButton("继续自由漫游", (type * .025f).sp, filled = true) {
+                        deck.onDismissFinaleEpilogue()
+                    }
+                    if (card.showReplay) {
+                        FinaleButton("♪ 重温星海合鸣", (type * .025f).sp, filled = false) {
+                            deck.triggerFinale()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.FinaleButton(label: String, fontSize: TextUnit, filled: Boolean, onClick: () -> Unit) {
+    val pill = RoundedCornerShape(50)
+    Box(
+        Modifier.weight(1f).fillMaxHeight().clip(pill)
+            .background(if (filled) Gold else Gold.copy(alpha = 0.11f))
+            .border(1.dp, if (filled) StoryParchment else Gold.copy(alpha = 0.74f), pill)
+            .spatialHoverEffect()
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (filled) Ink else Gold, fontWeight = FontWeight.Bold, fontSize = fontSize, maxLines = 1)
+    }
+}
+
+@Composable
+private fun LandmarkStoryCard(
+    deck: FlightDeck,
+    onReplaySolo: (String) -> Unit,
+    width: Dp,
+    height: Dp,
+) {
+    val hud = deck.observeHud(::landmarkCardTelemetry)
+    val card = remember(hud) { landmarkCardState(hud) } ?: return
+    val type = width.value / LocalDensity.current.fontScale
+    val pad = width * 0.042f
+    val gap = height * 0.024f
+    val frame = RoundedCornerShape(width * 0.045f)
+    val chip = RoundedCornerShape(width * 0.024f)
+    val pill = RoundedCornerShape(50)
+    val backdrop = remember {
+        Brush.verticalGradient(listOf(Color(0xF22D2216), Color(0xF5171310)))
+    }
+    Column(
+        modifier = Modifier
+            .size(width, height)
+            .flightKeys(deck.input)
+            .clip(frame)
+            .background(backdrop)
+            .border(1.5.dp, Gold.copy(alpha = 0.78f), frame)
+            .padding(pad),
+        verticalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        Text(
+            text = card.header,
+            color = Gold,
+            fontSize = (type * 0.033f).sp,
+            lineHeight = (type * 0.042f).sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = card.title,
+                color = StoryParchment,
+                fontSize = (type * if (card.collected) 0.027f else 0.038f).sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Text(
+                text = card.instrument,
+                color = Cyan,
+                fontSize = (type * 0.024f).sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(Gold.copy(alpha = 0.28f)))
+        Text(
+            text = card.body,
+            color = StoryParchment.copy(alpha = 0.94f),
+            fontSize = (type * if (card.collected) 0.026f else 0.030f).sp,
+            lineHeight = (type * if (card.collected) 0.037f else 0.043f).sp,
+            maxLines = 4,
+        )
+        if (!card.collected) {
+            Spacer(Modifier.weight(1f))
+            if (card.canCollectNow && card.collectCtaLabel != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(height * 0.165f)
+                        .clip(pill)
+                        .background(Gold)
+                        .border(1.5.dp, Color(0xFFFFF2CA), pill)
+                        .spatialHoverEffect()
+                        .clickable(role = Role.Button) { deck.input.collect() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = card.collectCtaLabel,
+                        color = StoryWarmInk,
+                        fontSize = (type * 0.031f).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            } else if (card.approachHint != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(height * 0.145f)
+                        .clip(pill)
+                        .background(Gold.copy(alpha = 0.12f))
+                        .border(1.dp, Gold.copy(alpha = 0.45f), pill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = card.approachHint,
+                        color = Gold,
+                        fontSize = (type * 0.028f).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        } else {
+            card.quote?.let { quote ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(chip)
+                        .background(Gold.copy(alpha = 0.09f))
+                        .border(1.dp, Gold.copy(alpha = 0.26f), chip)
+                        .padding(horizontal = width * 0.026f, vertical = height * 0.018f),
+                ) {
+                    Text(
+                        text = quote,
+                        color = Color(0xFFFFE5A8),
+                        fontFamily = FontFamily.Serif,
+                        fontSize = (type * 0.026f).sp,
+                        lineHeight = (type * 0.035f).sp,
+                        maxLines = 2,
+                    )
+                }
+            }
+            card.nextQuestHint?.let { hint ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(chip)
+                        .background(Cyan.copy(alpha = 0.08f))
+                        .border(1.dp, Cyan.copy(alpha = 0.34f), chip)
+                        .padding(horizontal = width * 0.026f, vertical = height * 0.018f),
+                ) {
+                    Text(
+                        text = hint,
+                        color = StoryParchment,
+                        fontSize = (type * 0.024f).sp,
+                        lineHeight = (type * 0.033f).sp,
+                        maxLines = 2,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(
+                Modifier.fillMaxWidth().height(height * 0.14f),
+                horizontalArrangement = Arrangement.spacedBy(width * 0.024f),
+            ) {
+                if (card.canReplaySolo) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(pill)
+                            .background(if (card.soloActive) Cyan else Cyan.copy(alpha = 0.16f))
+                            .border(1.dp, Cyan.copy(alpha = 0.72f), pill)
+                            .spatialHoverEffect()
+                            .clickable(role = Role.Button) { onReplaySolo(card.signalId) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "♪ 再次倾听独奏",
+                            color = if (card.soloActive) StoryWarmInk else Cyan,
+                            fontSize = (type * 0.027f).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(pill)
+                        .background(Gold)
+                        .border(1.dp, Color(0xFFFFF2CA), pill)
+                        .spatialHoverEffect()
+                        .clickable(role = Role.Button) { deck.input.triggerBoard() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "↩ 回船继续航行",
+                        color = StoryWarmInk,
+                        fontSize = (type * 0.027f).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
 }

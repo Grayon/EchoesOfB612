@@ -6,7 +6,6 @@ import com.b612.echoes.physics.Vec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sign
 
@@ -112,7 +111,7 @@ class HandGestureFlight {
     private var lastTimestampNanos = -1L
     private var staleSeconds = 0.0
 
-    private val leftFist = Dwell(FIST_DWELL_S, FIST_RELEASE_GRACE_S)
+    private val leftFist = Dwell(FIST_DWELL_S, FIST_RELEASE_GRACE_S, TRACKING_HOLD_GRACE_S)
     private val palmMenu = Dwell(PALM_HOLD_S)
     private var menuCooldown = 0.0
     private var previousLeftPalm: Vec? = null
@@ -123,18 +122,10 @@ class HandGestureFlight {
 
     var orbFloating = false
         private set
-    private var consoleGrip = false
-    private var orbGrabbed = false
-    private var orbHovered = false
-    private var trackPinchPoint = false
-    private var initialGrabPoint = Vec.ZERO
-    private var spatialOrbDragging = false
-    private var spatialDragAccum = Vec.ZERO
-    private var deployProgress = 0.0
-    private var knobOffset = Vec.ZERO
 
-    private val rightFist = Dwell(FIST_DWELL_S, FIST_RELEASE_GRACE_S)
+    private val rightFist = Dwell(FIST_DWELL_S, FIST_RELEASE_GRACE_S, TRACKING_HOLD_GRACE_S)
     private var rightAnchor = Vec.ZERO
+    private var rightLastPalm = Vec.ZERO
     private var rightAxis = Vec.UP
     private var rightFade = 0.0
 
@@ -146,44 +137,27 @@ class HandGestureFlight {
         palmMenu.clear()
         menuCooldown = 0.0
         previousLeftPalm = null
+        leftAnchor = Vec.ZERO
+        leftLastPalm = Vec.ZERO
+        leftTetherTip = Vec.ZERO
         leftFade = 0.0
+        rightAnchor = Vec.ZERO
+        rightLastPalm = Vec.ZERO
+        rightAxis = Vec.UP
         rightFade = 0.0
-        consoleGrip = false
-        dockOrb()
-        deployProgress = 0.0
-        knobOffset = Vec.ZERO
-    }
-
-    private fun dockOrb() {
         orbFloating = false
-        orbGrabbed = false
-        orbHovered = false
-        spatialOrbDragging = false
-        spatialDragAccum = Vec.ZERO
     }
 
+    /** Retired floating grab-orb API kept as clean no-ops for interface compatibility. */
     fun toggleThrustOrb() {
-        if (orbFloating) dockOrb() else orbFloating = true
+        orbFloating = false
     }
 
-    fun beginSpatialOrbDrag() {
-        orbFloating = true
-        deployProgress = maxOf(deployProgress, 1.0)
-        orbGrabbed = false
-        spatialOrbDragging = true
-        spatialDragAccum = knobOffset
-    }
+    fun beginSpatialOrbDrag() = Unit
 
-    fun addSpatialOrbDrag(deltaMeters: Vec) {
-        if (!spatialOrbDragging || !deltaMeters.x.isFinite() || !deltaMeters.y.isFinite() ||
-            !deltaMeters.z.isFinite()) return
-        spatialDragAccum = (spatialDragAccum + deltaMeters).limited(ORB_MAX_TRAVEL_M * 1.15)
-        knobOffset = spatialDragAccum.limited(ORB_MAX_TRAVEL_M)
-    }
+    fun addSpatialOrbDrag(deltaMeters: Vec) = Unit
 
-    fun endSpatialOrbDrag() {
-        spatialOrbDragging = false
-    }
+    fun endSpatialOrbDrag() = Unit
 
     @Suppress("UNUSED_PARAMETER") // Keep the existing scene sampling interface.
     fun update(
@@ -195,9 +169,11 @@ class HandGestureFlight {
         smoothMovement: Boolean = false,
         surfaceBasis: Attitude = IDENTITY,
         landingAssist: Boolean = false,
+        automaticFlight: Boolean = false,
     ): HandGestureOutput {
         val safeDt = if (dt.isFinite()) dt.coerceIn(0.0, 0.1) else 0.0
         val fresh = frame?.takeIf { isFresh(it.timestampNanos, safeDt) }
+        val stale = frame != null && fresh == null
         val left = fresh?.left?.takeIf { it.isFinite() }
         val right = fresh?.right?.takeIf { it.isFinite() }
         val tracked = left != null || right != null
@@ -205,51 +181,63 @@ class HandGestureFlight {
         val onFoot = phase == GamePhase.ON_FOOT_SURFACE
         val walking = onFoot && smoothMovement
 
-        updateLeft(left, fresh?.headPosition ?: Vec.ZERO, inCockpit, safeDt)
-        val orbOwnsHand = updateOrb(right, inCockpit, safeDt)
-        val steeringBlocked = orbOwnsHand || palmMenu.active
+        updateLeft(left, fresh?.headPosition ?: Vec.ZERO, safeDt, forceClear = stale)
+        val steeringBlocked = palmMenu.active || stale
         val wasSteering = rightFist.active
-        rightFist.updateFist(if (steeringBlocked) null else right, safeDt)
+        if (steeringBlocked) rightFist.clear() else rightFist.updateFist(right, safeDt)
+        if (rightFist.active && right != null) {
+            if (!wasSteering) rightAnchor = right.palmPosition
+            rightLastPalm = right.palmPosition
+        }
+        val rightDelta = if (rightFist.active) rightLastPalm - rightAnchor else Vec.ZERO
         var pitch = 0.0
         var yaw = 0.0
-        // Grace preserves the anchor, but moving a UI pointer must never steer.
-        if (rightFist.active && right != null && !right.isPointerPinch()) {
-            if (!wasSteering) rightAnchor = right.palmPosition
-            val delta = right.palmPosition - rightAnchor
+        if (rightFist.active) {
             if (inCockpit) {
-                yaw = responseCurve(delta.x) * HAND_STEER_SCALE
-                pitch = responseCurve(delta.y) * HAND_STEER_SCALE
+                yaw = flightResponseCurve(rightDelta.x) * HAND_STEER_SCALE
+                pitch = flightResponseCurve(rightDelta.y) * HAND_STEER_SCALE
             } else if (onFoot) {
-                yaw = responseCurve(delta.x)
+                yaw = responseCurve(rightDelta.x)
             }
-            val tilt = Vec((delta.x / FULL_TRAVEL_M).coerceIn(-1.0, 1.0), 0.0,
-                -(delta.y / FULL_TRAVEL_M).coerceIn(-1.0, 1.0))
+            val travel = if (inCockpit) FLIGHT_FULL_TRAVEL_M else FULL_TRAVEL_M
+            val tilt = Vec((rightDelta.x / travel).coerceIn(-1.0, 1.0), 0.0,
+                -(rightDelta.y / travel).coerceIn(-1.0, 1.0))
             rightAxis = (Vec.UP + tilt * 0.85).unit()
         }
-        rightFade = if (steeringBlocked) 0.0 else fade(rightFade, rightFist.active, safeDt)
+        rightFade = if (palmMenu.active) 0.0 else fade(rightFade, rightFist.active, safeDt)
 
         val idle = HandGestureOutput.IDLE
-        val orbIdle = !orbFloating && deployProgress == 0.0 && knobOffset == Vec.ZERO
-        if (!tracked && leftFade == 0.0 && rightFade == 0.0 && orbIdle) return idle
+        val activeDrag = leftFist.active || rightFist.active
+        if (!tracked && !activeDrag && leftFade == 0.0 && rightFade == 0.0) return idle
 
-        val delta = if (leftFist.active && (inCockpit || onFoot)) leftLastPalm - leftAnchor else Vec.ZERO
-        val leftForward = if (phase == GamePhase.LANDED_IDLE) 0.0 else responseCurve(-delta.z)
-        val leftRight = if (walking) responseCurve(delta.x) else 0.0
-        val leftLift = when (phase) {
-            GamePhase.LANDED_IDLE -> responseCurve(delta.y).coerceAtLeast(0.0)
-            GamePhase.COCKPIT_FLIGHT -> responseCurve(delta.y)
+        val leftDelta = if (leftFist.active && (inCockpit || onFoot)) leftLastPalm - leftAnchor else Vec.ZERO
+        val strafeScale = if (landingAssist) 1.0 else HAND_STRAFE_SCALE
+        val cruiseScale = if (landingAssist) 1.0 else HAND_CRUISE_SCALE
+        val rightThrust = when (phase) {
+            GamePhase.COCKPIT_FLIGHT -> flightResponseCurve(leftDelta.x) * strafeScale
+            GamePhase.ON_FOOT_SURFACE -> responseCurve(leftDelta.x)
             else -> 0.0
         }
-        // Spring displacement is purely visual as soon as the grip opens.
-        val grabbed = spatialOrbDragging || orbGrabbed
-        val orb = if (grabbed) knobOffset else Vec.ZERO
-        // Clamp the combined command before scaling so two hands share one cockpit limit.
-        val cruiseScale = if (inCockpit) HAND_CRUISE_SCALE else 1.0
-        val input = if (!tracked && !grabbed) FlightInputState.IDLE else FlightInputState(
-            right = (leftRight + orbResponseCurve(orb.x)).coerceIn(-1.0, 1.0) * cruiseScale,
-            lift = if (inCockpit) (leftLift + orbResponseCurve(orb.y)).coerceIn(-1.0, 1.0) * HAND_LIFT_SCALE else 0.0,
-            forward = (leftForward + orbResponseCurve(-orb.z)).coerceIn(-1.0, 1.0) * cruiseScale,
-            jump = walking && responseCurve(delta.y) > 0.62,
+        val liftThrust = when (phase) {
+            GamePhase.LANDED_IDLE -> flightResponseCurve(leftDelta.y).coerceAtLeast(0.0) * HAND_LIFT_SCALE
+            GamePhase.COCKPIT_FLIGHT -> flightResponseCurve(leftDelta.y) * HAND_LIFT_SCALE
+            else -> 0.0
+        }
+        val forwardThrust = when (phase) {
+            GamePhase.COCKPIT_FLIGHT -> flightResponseCurve(-leftDelta.z) * cruiseScale
+            GamePhase.ON_FOOT_SURFACE -> responseCurve(-leftDelta.z)
+            else -> 0.0
+        }
+        val jump = walking && responseCurve(leftDelta.y) > 0.62
+        val anyInput = rightThrust != 0.0 || liftThrust != 0.0 || forwardThrust != 0.0 ||
+            jump || pitch != 0.0 || yaw != 0.0
+        // Keep both anchors and their visuals live while ignoring small motions during cruise.
+        val suppress = automaticFlight && inCockpit && !takingOver(phase, leftDelta, rightDelta)
+        val input = if (!anyInput || suppress) FlightInputState.IDLE else FlightInputState(
+            right = rightThrust.coerceIn(-1.0, 1.0),
+            lift = liftThrust.coerceIn(-1.0, 1.0),
+            forward = forwardThrust.coerceIn(-1.0, 1.0),
+            jump = jump,
             pitch = pitch,
             yaw = yaw,
             roll = 0.0,
@@ -259,17 +247,27 @@ class HandGestureFlight {
             trackingActive = tracked,
             leftTether = if (leftFade == 0.0) idle.leftTether
                 else PinchTetherVisual(true, leftFade, leftAnchor, leftTetherTip),
-            rightTether = idle.rightTether,
+            rightTether = if (rightFade == 0.0) idle.rightTether
+                else PinchTetherVisual(true, rightFade, rightAnchor, rightLastPalm),
             palmMenu = if (palmMenu.active && left != null)
                 PalmMenuVisual(true, left.palmPosition, left.palmNormal.unit()) else idle.palmMenu,
             teleportAim = idle.teleportAim,
-            thrustOrb = if (orbIdle) idle.thrustOrb else ThrustOrbVisual(
-                floating = orbFloating, grabbed = grabbed, hovered = orbHovered,
-                deployProgress = deployProgress, center = FLOAT_ORB_POS, knobOffset = knobOffset,
-            ),
+            thrustOrb = idle.thrustOrb,
             joystick = if (rightFade == 0.0) idle.joystick
                 else JoystickVisual(true, rightFade, rightAnchor, Vec.UP, rightAxis),
         )
+    }
+
+    private fun takingOver(phase: GamePhase, leftDelta: Vec, rightDelta: Vec): Boolean {
+        if (rightFist.active && (abs(rightDelta.x) > AUTOPILOT_TAKEOVER_M ||
+                abs(rightDelta.y) > AUTOPILOT_TAKEOVER_M)) return true
+        if (!leftFist.active) return false
+        return when (phase) {
+            GamePhase.COCKPIT_FLIGHT -> abs(leftDelta.x) > AUTOPILOT_TAKEOVER_M ||
+                abs(leftDelta.y) > AUTOPILOT_TAKEOVER_M || abs(leftDelta.z) > AUTOPILOT_TAKEOVER_M
+            GamePhase.LANDED_IDLE -> leftDelta.y > AUTOPILOT_TAKEOVER_M
+            else -> false
+        }
     }
 
     private fun isFresh(timestamp: Long, dt: Double): Boolean {
@@ -288,7 +286,11 @@ class HandGestureFlight {
     private fun HandPoseSample.isPointerPinch() = middleRingLittleAvgDist > 0.088 && holdsPinch()
 
     private fun Dwell.updateFist(hand: HandPoseSample?, dt: Double) {
-        if (hand == null || hand.palmPosition.y < ACTIVE_DROP_Y) {
+        if (hand == null) {
+            holdDropout(dt)
+            return
+        }
+        if (hand.palmPosition.y < ACTIVE_DROP_Y) {
             clear()
             return
         }
@@ -301,14 +303,14 @@ class HandGestureFlight {
         val pointerPinch = hand.isPointerPinch()
         update(
             engage = inActiveZone && !pointerPinch && (distance < FIST_ENGAGE_M || ratio < FIST_ENGAGE_RATIO),
-            keep = !pointerPinch && (distance <= FIST_RELEASE_M || ratio <= FIST_RELEASE_RATIO),
+            keep = distance <= FIST_RELEASE_M || ratio <= FIST_RELEASE_RATIO,
             dt = dt,
         )
     }
 
-    private fun updateLeft(left: HandPoseSample?, head: Vec, inCockpit: Boolean, dt: Double) {
+    private fun updateLeft(left: HandPoseSample?, head: Vec, dt: Double, forceClear: Boolean = false) {
         val wasFisting = leftFist.active
-        leftFist.updateFist(left, dt)
+        if (forceClear) leftFist.clear() else leftFist.updateFist(left, dt)
         leftFade = fade(leftFade, leftFist.active, dt)
         val previous = previousLeftPalm
         previousLeftPalm = left?.palmPosition
@@ -319,7 +321,7 @@ class HandGestureFlight {
         if (leftFist.active && left != null) {
             if (!wasFisting) leftAnchor = left.palmPosition
             leftLastPalm = left.palmPosition
-            leftTetherTip = if (inCockpit) Vec(leftAnchor.x, leftLastPalm.y, leftLastPalm.z) else leftLastPalm
+            leftTetherTip = leftLastPalm
         }
         if (left == null || menuCooldown > 0.0) {
             palmMenu.clear()
@@ -335,64 +337,19 @@ class HandGestureFlight {
         )
     }
 
-    /** Native drag takes priority over optical pickup. Only the initial reach is range limited. */
-    private fun updateOrb(right: HandPoseSample?, inCockpit: Boolean, dt: Double): Boolean {
-        if (!inCockpit) dockOrb()
-        val nearConsole = inCockpit && !palmMenu.active && right != null &&
-            right.palmPosition.distanceTo(CONSOLE_ORB_POS) <= CONSOLE_GRAB_RADIUS
-        val closing = right != null && right.fourFingerAvgDist < ORB_GRAB_ENGAGE_M
-        val holding = right != null && right.fourFingerAvgDist <= ORB_GRAB_RELEASE_M
-        // A single pickup cannot also steer or undo a panel stow.
-        if (!nearConsole || !holding) consoleGrip = false
-        if (nearConsole && !orbFloating && closing && !consoleGrip) {
-            consoleGrip = true
-            orbFloating = true
-        }
-        val step = dt / ORB_DEPLOY_SECONDS
-        val progress = deployProgress + if (orbFloating) step else -step
-        deployProgress = when {
-            progress < 1e-9 -> 0.0
-            progress > 1.0 - 1e-9 -> 1.0
-            else -> progress
-        }
-
-        orbHovered = spatialOrbDragging
-        if (spatialOrbDragging || !orbFloating || deployProgress <= 0.5 || right == null) {
-            orbGrabbed = false
-        } else {
-            val palmDist = right.palmPosition.distanceTo(FLOAT_ORB_POS)
-            val pinchDist = right.pinchPoint.distanceTo(FLOAT_ORB_POS)
-            val reach = minOf(palmDist, pinchDist)
-            orbHovered = reach <= 0.22
-            if (palmMenu.active) {
-                orbGrabbed = false
-            } else if (orbGrabbed) {
-                orbGrabbed = holding || right.holdsPinch()
-            } else if (reach <= FLOAT_GRAB_RADIUS &&
-                (closing || right.pinchDistance < 0.040 || (right.sdkPinchValue ?: 0.0) >= 0.55)) {
-                orbGrabbed = true
-                trackPinchPoint = pinchDist < palmDist
-                initialGrabPoint = if (trackPinchPoint) right.pinchPoint else right.palmPosition
-            }
-            if (orbGrabbed) {
-                val current = if (trackPinchPoint) right.pinchPoint else right.palmPosition
-                knobOffset = (current - initialGrabPoint).limited(ORB_MAX_TRAVEL_M)
-            }
-        }
-        if (!spatialOrbDragging && !orbGrabbed && knobOffset != Vec.ZERO) {
-            knobOffset *= exp(-ORB_SPRING_RATE * dt)
-            if (knobOffset.length < 1e-4) knobOffset = Vec.ZERO
-        }
-        return spatialOrbDragging || orbGrabbed || consoleGrip || (nearConsole && !orbFloating)
-    }
-
-    /** A tracked fist tolerates briefly missed poses. Tracking loss calls clear immediately. */
-    private class Dwell(private val duration: Double, private val releaseGrace: Double = 0.0) {
+    /** A tracked fist tolerates briefly missed poses and brief optical dropouts (up to trackingGrace). */
+    private class Dwell(
+        private val duration: Double,
+        private val releaseGrace: Double = 0.0,
+        private val trackingGrace: Double = 0.0,
+    ) {
         var active = false
             private set
         private var elapsed = 0.0
+        private var dropout = 0.0
 
         fun update(engage: Boolean, keep: Boolean, dt: Double) {
+            dropout = 0.0
             if (active) {
                 if (keep) elapsed = 0.0
                 else {
@@ -408,23 +365,34 @@ class HandGestureFlight {
             }
         }
 
+        fun holdDropout(dt: Double) {
+            if (!active) {
+                clear()
+                return
+            }
+            dropout += dt
+            if (dropout + 1e-9 >= trackingGrace) clear()
+        }
+
         fun clear() {
             active = false
             elapsed = 0.0
+            dropout = 0.0
         }
     }
 
     companion object {
         private val IDENTITY = Attitude()
         const val ACTIVE_MIN_Y = -0.45
-        const val ACTIVE_DROP_Y = -0.52
+        const val ACTIVE_DROP_Y = -0.58
         const val ACTIVE_MAX_Z = -0.14
-        const val FIST_ENGAGE_M = 0.060
-        const val FIST_RELEASE_M = 0.076
-        const val FIST_ENGAGE_RATIO = 0.82
-        const val FIST_RELEASE_RATIO = 1.02
+        const val FIST_ENGAGE_M = 0.062
+        const val FIST_RELEASE_M = 0.098
+        const val FIST_ENGAGE_RATIO = 0.84
+        const val FIST_RELEASE_RATIO = 1.22
         const val FIST_DWELL_S = 0.07
-        const val FIST_RELEASE_GRACE_S = 0.10
+        const val FIST_RELEASE_GRACE_S = 0.25
+        const val TRACKING_HOLD_GRACE_S = 0.35
         const val OPEN_PALM_MIN_M = 0.090
         const val OPEN_PALM_RELEASE_M = 0.078
         const val PALM_ENGAGE_DOT = 0.78
@@ -434,9 +402,13 @@ class HandGestureFlight {
         const val DEADZONE_M = 0.036
         const val FULL_TRAVEL_M = 0.200
         const val CURVE_EXP = 2.0
-        const val HAND_LIFT_SCALE = 0.62
-        const val HAND_CRUISE_SCALE = 0.45
-        const val HAND_STEER_SCALE = 0.62
+        const val FLIGHT_FULL_TRAVEL_M = 0.23
+        const val FLIGHT_CURVE_EXP = 2.25
+        const val AUTOPILOT_TAKEOVER_M = 0.105
+        const val HAND_STRAFE_SCALE = 0.34
+        const val HAND_LIFT_SCALE = 0.54
+        const val HAND_CRUISE_SCALE = 0.36
+        const val HAND_STEER_SCALE = 0.32
 
         val CONSOLE_ORB_POS = Vec(0.0, -0.645, -0.68)
         const val CONSOLE_GRAB_RADIUS = 0.16
@@ -470,6 +442,9 @@ class HandGestureFlight {
 
         fun responseCurve(displacementMeters: Double) =
             curve(displacementMeters, DEADZONE_M, FULL_TRAVEL_M, CURVE_EXP)
+
+        fun flightResponseCurve(displacementMeters: Double) =
+            curve(displacementMeters, DEADZONE_M, FLIGHT_FULL_TRAVEL_M, FLIGHT_CURVE_EXP)
 
         fun orbResponseCurve(displacementMeters: Double) =
             curve(displacementMeters, ORB_DEADZONE_M, ORB_FULL_TRAVEL_M, ORB_CURVE_EXP)

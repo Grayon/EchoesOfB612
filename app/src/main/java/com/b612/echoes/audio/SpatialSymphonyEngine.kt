@@ -1,7 +1,6 @@
 package com.b612.echoes.audio
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import androidx.annotation.MainThread
 import com.b612.echoes.R
@@ -11,14 +10,7 @@ import com.b612.echoes.model.Signals
 import com.b612.echoes.model.SolarSystemConfig as Solar
 import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.Vec
-import com.b612.echoes.scene.pose
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.ObjectAudioComponent
-import com.pico.spatial.core.ecs.audio.AudioPlayerController
-import com.pico.spatial.core.ecs.audio.AudioResourceConfig
-import com.pico.spatial.core.ecs.audio.DistanceAttenuationMode
-import com.pico.spatial.core.ecs.resource.AudioResource
-import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,12 +19,110 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Independent PICO object emitters. An inaudible stem keeps its clock running. */
+internal data class DecodedWav(
+    val sampleRate: Int,
+    val channels: Int,
+    val bitsPerSample: Int,
+    val pcmBytes: ByteArray,
+) {
+    val frameCount: Int get() = pcmBytes.size / (channels * (bitsPerSample / 8))
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DecodedWav) return false
+        return sampleRate == other.sampleRate &&
+            channels == other.channels &&
+            bitsPerSample == other.bitsPerSample &&
+            pcmBytes.contentEquals(other.pcmBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = sampleRate
+        result = 31 * result + channels
+        result = 31 * result + bitsPerSample
+        result = 31 * result + pcmBytes.contentHashCode()
+        return result
+    }
+}
+
+/** Pure-Kotlin RIFF/WAVE PCM reader that safely skips auxiliary chunks before `data`. */
+internal object WavPcmReader {
+    fun read(stream: InputStream): DecodedWav = stream.use { parse(it.readBytes()) }
+
+    fun parse(bytes: ByteArray): DecodedWav {
+        require(bytes.size >= 12) { "WAV header too short (${bytes.size} bytes)" }
+        require(chunkId(bytes, 0) == "RIFF" && chunkId(bytes, 8) == "WAVE") {
+            "Not a RIFF/WAVE stream"
+        }
+        var sampleRate = 0
+        var channels = 0
+        var bitsPerSample = 0
+        var fmtFound = false
+        var pcmBytes: ByteArray? = null
+
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val id = chunkId(bytes, offset)
+            val sizeLong = readUInt32LE(bytes, offset + 4)
+            val bodyStart = offset + 8
+            require(sizeLong <= (bytes.size - bodyStart).toLong()) {
+                "Truncated WAV chunk '$id' ($sizeLong bytes)"
+            }
+            val size = sizeLong.toInt()
+            when (id) {
+                "fmt " -> {
+                    require(size >= 16) { "WAV fmt chunk too short ($size bytes)" }
+                    val audioFormat = readUInt16LE(bytes, bodyStart)
+                    require(audioFormat == 1) { "Unsupported WAV audio format $audioFormat (expected PCM)" }
+                    channels = readUInt16LE(bytes, bodyStart + 2)
+                    sampleRate = readUInt32LE(bytes, bodyStart + 4).toInt()
+                    bitsPerSample = readUInt16LE(bytes, bodyStart + 14)
+                    require(channels > 0 && sampleRate > 0 && bitsPerSample > 0 && bitsPerSample % 8 == 0) {
+                        "Invalid WAV format ch=$channels sr=$sampleRate bps=$bitsPerSample"
+                    }
+                    fmtFound = true
+                }
+                "data" -> {
+                    pcmBytes = bytes.copyOfRange(bodyStart, bodyStart + size)
+                }
+            }
+            val padded = size + (size and 1)
+            val nextOffset = bodyStart.toLong() + padded.toLong()
+            if (nextOffset > bytes.size.toLong() || nextOffset <= offset.toLong()) break
+            offset = nextOffset.toInt()
+            if (fmtFound && pcmBytes != null) break
+        }
+        require(fmtFound) { "Missing WAV fmt chunk" }
+        val pcm = requireNotNull(pcmBytes) { "Missing WAV data chunk" }
+        val frameBytes = channels * (bitsPerSample / 8)
+        require(pcm.isNotEmpty() && pcm.size % frameBytes == 0) {
+            "Invalid WAV data length ${pcm.size} for frameBytes=$frameBytes"
+        }
+        return DecodedWav(sampleRate, channels, bitsPerSample, pcm)
+    }
+
+    private fun chunkId(bytes: ByteArray, offset: Int): String =
+        String(bytes, offset, 4, Charsets.US_ASCII)
+
+    private fun readUInt16LE(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+
+    private fun readUInt32LE(bytes: ByteArray, offset: Int): Long =
+        (bytes[offset].toLong() and 0xFFL) or
+            ((bytes[offset + 1].toLong() and 0xFFL) shl 8) or
+            ((bytes[offset + 2].toLong() and 0xFFL) shl 16) or
+            ((bytes[offset + 3].toLong() and 0xFFL) shl 24)
+}
+
+/** Simulation-facing side. Only ECS binding and source poses run on Main. */
 internal class SpatialSymphonyEngine : Closeable {
     private class Source(val body: Body, val res: Int, val music: Boolean = true)
 
@@ -77,40 +167,42 @@ internal class SpatialSymphonyEngine : Closeable {
     private val locations = sources.distinctBy { it.body.id }.associate { it.body.id to Location(it.body) }
     private val uniqueLocations = locations.values.toTypedArray()
     private val channelLocations = Array(sources.size) { locations.getValue(sources[it].body.id) }
-    private val config = AudioResourceConfig("B612", randomStart = false, loopEnable = true)
-    private val resources = AudioResourceCache<AudioResource>(sources.size) {
-        Log.w("B612", "Symphony resource close failed", it)
+    private val cues = intArrayOf(R.raw.sfx_awaken, R.raw.sfx_sunset, R.raw.sfx_shortwave)
+    private val resources = AudioResourceCache<PreparedAudio>(sources.size + cues.size) {
+        Log.w("B612", "Symphony buffer cleanup issue", it)
     }
-    private var listener: Entity? = null
-    private val playback = SymphonyPlayback(sources.size, ::prepare) { Log.w("B612", it) }
-    private lateinit var clock: SignalMix.MusicClock
-    private var checkIn = .45
-    private var elapsed = 0.0
-    private var reportAt = 0.0
+    private val score = SymphonyScore()
     private var ringBlend = 0.0
     private var lastAudition: String? = null
+    private var output: SymphonyOutput? = null
+    private var owned = emptyArray<PreparedAudio>()
+    private var closed = false
 
-    /** Loading is independent of the listener and may overlap construction of the scene. */
+    /** I/O and static buffer construction overlap world loading. No PCM copies in a frame. */
     suspend fun preload(context: Context) {
-        resources.preload(validate = { check(it.valid) { "Invalid WAV resource" } }) { index ->
-            val id = sources[index].res
-            val name = context.resources.getResourceEntryName(id)
-            val uri = Uri.parse("android.resource://${context.packageName}/$id")
-            AudioResource.load(name, uri, context, config)
+        val raw = context.applicationContext.resources
+        resources.preload { index ->
+            val loop = index < sources.size
+            val id = if (loop) sources[index].res else cues[index - sources.size]
+            val name = raw.getResourceEntryName(id)
+            val wav = WavPcmReader.read(raw.openRawResource(id))
+            PreparedAudio.prepare(name, wav, loop)
         }
     }
 
     @MainThread
     suspend fun open(context: Context, listenerFrame: Entity) {
+        if (output != null) return
         preload(context)
-        if (listener != null) return
+        currentCoroutineContext().ensureActive()
+        check(!closed)
         try {
-            listener = listenerFrame
-            val caller = currentCoroutineContext()
-            caller.ensureActive()
-            playback.prepare()
-            caller.ensureActive()
-            Log.i("B612", "Symphony prepared ${playback.channels.size} spatial sources")
+            owned = Array(sources.size + cues.size) { resources[it] }
+            for (asset in owned) asset.attach(listenerFrame)
+            val mixer = SymphonyOutput(owned, sources.size, musicCount, resources::close)
+            mixer.start()
+            output = mixer
+            Log.i("B612", "Symphony prepared ${sources.size} spatial sources + ${cues.size} object cues")
         } catch (failure: Throwable) {
             close()
             throw failure
@@ -118,74 +210,19 @@ internal class SpatialSymphonyEngine : Closeable {
     }
 
     @MainThread
-    private fun prepare(index: Int): SpatialVoice {
-        val source = sources[index]
-        val resource = resources[index]
-        val node = Entity()
-        try {
-            node.setName("Audio_${resource.getName()}")
-            check(checkNotNull(listener).addChild(node)) { "Cannot attach ${resource.getName()}" }
-            // Simulated distances drive the mix independently of render-space compression.
-            node.components.set(ObjectAudioComponent(
-                volume = if (source.music) SignalMix.MUSIC_TRIM else .42f,
-                distanceAttenuationMode = DistanceAttenuationMode.FIXED,
-                reverbVolume = if (source.music) .045f else .12f,
-            ))
-            val player = node.prepareAudio(resource)
-            try {
-                check(player.valid) { "Cannot prepare ${resource.getName()}" }
-                check(player.setLoop(true)) { "Cannot loop ${resource.getName()}" }
-                check(player.setVolume(0f)) { "Cannot mute ${resource.getName()}" }
-                return PicoVoice(node, player)
-            } catch (failure: Throwable) {
-                runCatching { player.close() }
-                throw failure
-            }
-        } catch (failure: Throwable) {
-            runCatching { node.destroy() }
-            throw failure
-        }
-    }
-
-    private class PicoVoice(private val entity: Entity, private val player: AudioPlayerController) : SpatialVoice() {
-        override fun play() = player.play()
-        override fun pause() = player.pause()
-        override fun resume() = player.resume()
-        override fun stop() = player.stop()
-        override fun isPlaying() = player.isPlaying()
-        override fun cursor() = player.getCurrentPosition()
-        override fun writeVolume(volume: Float) = player.setVolume(volume)
-        override fun writeRate(rate: Float) = player.setPlaybackSpeed(rate)
-        override fun writePosition(x: Float, y: Float, z: Float) {
-            entity.pose.position = Vector3(x, y, z)
-        }
-
-        override fun close() {
-            try {
-                player.close()
-            } finally {
-                entity.destroy()
-            }
-        }
-    }
-
-    fun update(state: GameState, forward: Vec, dt: Double, auditionId: String?) {
-        if (listener == null || playback.suspended) return
-        if (!playback.playing) {
-            if (!playback.start(dt)) return
-            // A failed group is rebuilt from the same resources. Warm up its new clocks together.
-            clock = SignalMix.MusicClock(musicCount)
-            elapsed = 0.0
-            checkIn = .45
-            reportAt = 0.0
-            Log.i("B612", "Symphony same-frame play ${playback.channels.size}/${sources.size}")
-        }
-        elapsed += dt
+    fun update(
+        state: GameState, forward: Vec, dt: Double, auditionId: String?,
+        finaleElapsed: Double?, reading: Signals.Reading?,
+    ) {
+        val mixer = output ?: return
+        if (mixer.paused) return
+        score.update(state.journal, state.time, finaleElapsed)
         val ear = state.eyeWorldPosition
         val inverse = state.eyeWorldOrientation.inverse()
         val listening = forward.unit()
-        val station = state.landedBodyId == Solar.station.id && Signals.reading(state)?.canReceive == true
-        val ensemble = state.journal.playing || station
+        val station = state.landedBodyId == Solar.station.id && reading?.canReceive == true
+        val listeningPreview = station && !state.journal.playing && Solar.station.id !in state.journal.discovered
+        val ensemble = state.journal.playing || station || score.surround
         val audition = SignalMix.audition(state.journal, auditionId)
         if (audition != lastAudition) {
             Log.i("B612", "Album solo=$audition")
@@ -195,10 +232,9 @@ internal class SpatialSymphonyEngine : Closeable {
         ringBlend += ((if (ensemble) 1.0 else 0.0) - ringBlend) * alpha
         val directionalScale = 2.5 * (1.0 - ringBlend)
         val surroundScale = 2.5 * ringBlend
-        val fade = clock.gain(elapsed)
         for (location in uniqueLocations) location.sample(state, ear)
         for (i in sources.indices) {
-            val track = playback.channels[i]
+            val track = owned[i]
             val source = sources[i]
             val location = channelLocations[i]
             val goal: Double
@@ -206,85 +242,83 @@ internal class SpatialSymphonyEngine : Closeable {
             if (source.music) {
                 val direction = location.direction(inverse)
                 val alignment = (listening dot direction).coerceIn(0.0, 1.0)
-                goal = SignalMix.music(state.journal, source.body.id, location.distance, alignment, audition, station) * fade
+                val ordinary = SignalMix.music(state.journal, source.body.id, location.distance,
+                    alignment, audition, station)
+                goal = score.gain(i, if (listeningPreview && audition == null) ordinary * .42 else ordinary)
                 val ring = surround[i]
-                position = Vec(
+                position = if (finaleElapsed != null) SymphonyScore.concertPosition(i, finaleElapsed) else Vec(
                     direction.x * directionalScale + ring.x * surroundScale,
                     direction.y * directionalScale + ring.y * surroundScale,
                     direction.z * directionalScale + ring.z * surroundScale,
                 )
             } else {
-                goal = SignalMix.ambience(location.distance - source.body.radius)
-                // A failed final mute must still be retried, even if no pose update is needed.
-                position = if (goal <= 0.0 && track.level <= .001) null else location.direction(inverse) * 2.0
+                goal = SignalMix.ambience(location.distance - source.body.radius) * score.ambienceScale
+                position = if (goal <= 0.0) null else location.direction(inverse) * 2.0
             }
-            track.mix(goal, alpha, position)
+            if (position != null) track.place(position, track.target == 0.0 && goal > 0.0)
+            track.target = goal
         }
-        checkIn -= dt
-        if (checkIn <= 0) {
-            synchronize(state.demo)
-            checkIn = if (clock.warmingUp) .30 else .65
+        val cue = score.cue
+        if (cue != null) {
+            val source = owned[sources.size + cue.ordinal]
+            val signal = score.signal
+            val delta = when {
+                signal == null -> ear * -1.0
+                reading?.signal == signal -> reading.toLandmark
+                else -> {
+                    val orbit = state.bodies.first { it.body.id == signal.id }
+                    signal.worldPoint(orbit, state.time) - ear
+                }
+            }
+            source.place(score.cuePosition(inverse.rotate(delta)), score.trigger)
+            if (score.trigger) {
+                source.target = if (finaleElapsed != null) .30 else cue.trim
+                source.event++
+            }
         }
+        mixer.publish(dt, state.demo)
     }
 
-    private fun synchronize(demo: Boolean) {
-        val tracks = playback.channels
-        val cursor = List(musicCount) { i -> runCatching { tracks[i].cursor() }.getOrDefault(-1L) }
-        val warmingUp = clock.warmingUp
-        val rates = clock.sample(cursor, elapsed)
-        if (warmingUp != clock.warmingUp ||
-            (elapsed >= reportAt && (demo || Log.isLoggable("B612", Log.DEBUG)))) {
-            val active = (0 until musicCount).count { i -> runCatching { tracks[i].isPlaying() }.getOrDefault(false) }
-            val skew = clock.skewMs?.let { "${it}ms" } ?: "unavailable"
-            Log.i("B612", "Symphony active=$active/6 positions=$cursor skew=$skew " +
-                "warmup=${clock.warmingUp} elapsed=$elapsed")
-            reportAt = elapsed + if (elapsed < 5.0) .6 else 5.0
-        }
-        for (i in rates.indices) tracks[i].tune(rates[i])
-    }
-
-    fun pause() = playback.pause()
-
-    fun resume() {
-        if (playback.resume()) {
-            clock.resetFilters()
-            checkIn = .6
-        }
-    }
+    fun pause() = output?.setSuspended(true)
+    fun resume() = output?.setSuspended(false)
 
     @MainThread
     override fun close() {
-        listener = null
-        try {
-            playback.close()
-        } finally {
-            resources.close()
-        }
+        if (closed) return
+        closed = true
+        val mixer = output
+        output = null
+        for (asset in owned) asset.detach()
+        owned = emptyArray()
+        // A failed or cancelled open may never have transferred ownership to a worker.
+        if (mixer != null) mixer.close()
+        else Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { resources.close() })
     }
 }
 
-/** One owner for every decoded WAV, including a batch still in flight. A null batch
+/** One owner for every prepared hardware buffer, including a batch still in flight. A null batch
  * means the owner was closed. Concurrent preload callers share one successful load. */
 internal class AudioResourceCache<T : Closeable>(
     private val count: Int, private val onCloseError: (Throwable) -> Unit,
 ) : Closeable {
     private val loading = Mutex()
-    @Volatile private var published: List<T>? = emptyList()
+    private val empty = emptyList<T>()
+    private val published = AtomicReference<List<T>?>(empty)
 
-    private fun batch() = published ?: throw CancellationException("Symphony closed")
+    private fun batch() = published.get() ?: throw CancellationException("Symphony closed")
 
     operator fun get(index: Int): T = batch()[index]
 
     suspend fun preload(validate: (T) -> Unit = {}, load: (Int) -> T) {
-        loading.withLock {
-            val caller = currentCoroutineContext()
-            caller.ensureActive()
-            if (batch().isNotEmpty()) return
-            // Own pending resources outside withContext. Dispatch back to the caller
-            // can be cancelled even after the last blocking load has returned.
-            val pending = ArrayList<T>(count)
-            try {
-                withContext(Dispatchers.IO) {
+        if (batch().isNotEmpty()) return
+        withContext(Dispatchers.IO) {
+            loading.withLock {
+                val caller = currentCoroutineContext()
+                caller.ensureActive()
+                if (batch().isNotEmpty()) return@withLock
+                // Until atomic publication the loading coroutine owns every pending handle.
+                val pending = ArrayList<T>(count)
+                try {
                     for (i in 0 until count) {
                         ensureActive()
                         batch() // A concurrent close cancels the rest of the batch.
@@ -293,26 +327,18 @@ internal class AudioResourceCache<T : Closeable>(
                         ensureActive()
                         validate(resource)
                     }
-                }
-                synchronized(this) {
                     caller.ensureActive()
-                    batch()
-                    published = pending
+                    if (!published.compareAndSet(empty, pending)) throw CancellationException("Symphony closed")
+                } catch (failure: Throwable) {
+                    release(pending)
+                    throw failure
                 }
-            } catch (failure: Throwable) {
-                release(pending)
-                throw failure
             }
         }
     }
 
     override fun close() {
-        val owned = synchronized(this) {
-            val previous = published ?: return
-            published = null
-            previous
-        }
-        release(owned)
+        release(published.getAndSet(null) ?: return)
     }
 
     private fun release(resources: List<T>) {
@@ -361,7 +387,7 @@ internal abstract class SpatialVoice : Closeable {
             val px = position.x.toFloat()
             val py = position.y.toFloat()
             val pz = position.z.toFloat()
-            if (unmuting || x != px || y != py || z != pz) {
+            if (unmuting || x.isNaN() || abs(px - x) + abs(py - y) + abs(pz - z) >= POSITION_DEADBAND) {
                 // Never reveal a previously silent source at a stale position.
                 if (runCatching { writePosition(px, py, pz) }.isSuccess) {
                     x = px
@@ -370,9 +396,14 @@ internal abstract class SpatialVoice : Closeable {
                 } else if (next > volume) return
             }
         } else if (unmuting) return
-        if (next != volume && (next == 0f || abs(level - volume) >= .002)) {
+        if (next != volume && (next == 0f || abs(next - volume) >= VOLUME_DEADBAND)) {
             if (runCatching { writeVolume(next) }.getOrDefault(false)) volume = next
         }
+    }
+
+    companion object {
+        const val POSITION_DEADBAND = 0.015f
+        const val VOLUME_DEADBAND = 0.008f
     }
 }
 

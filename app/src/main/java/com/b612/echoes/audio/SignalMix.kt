@@ -10,9 +10,12 @@ import kotlin.math.exp
 /** Pure gain law, independent of Android and of the speaker implementation. */
 object SignalMix {
     const val LOOP_MS = 16000L
+    const val BEAT_SECONDS = 2.0 / 3.0 // tools/music/players.py: 90 BPM, 24 beats per loop
+    fun entrance(index: Int) = index * 2 * BEAT_SECONDS
     const val ALIGNMENT = .80
     // Offline players are balanced as one ensemble. Keep headroom for cabin sounds.
     const val MUSIC_TRIM = .62f
+    const val LANDMARK_SOLO_SECONDS = 7.0
 
     fun alignment(forward: Vec, toward: Vec) = (forward.unit() dot toward.unit()).coerceIn(0.0, 1.0)
 
@@ -20,6 +23,14 @@ object SignalMix {
     fun audition(journal: Journal, auditionId: String?): String? = auditionId?.takeIf {
         journal.phase != StoryPhase.FINALE_SYMPHONY && it in journal.discovered && Signals.byId[it]?.hidden == false
     }
+
+    /** Landmark 7s solo spotlight takes precedence over the panel album audition outside the finale. */
+    fun activeAudition(
+        journal: Journal,
+        landmarkSoloId: String?,
+        panelVisible: Boolean,
+        panelAuditionId: String?,
+    ): String? = audition(journal, landmarkSoloId ?: if (panelVisible) panelAuditionId else null)
 
     fun music(
         journal: Journal, bodyId: String, distance: Double, alignment: Double, auditionId: String?,

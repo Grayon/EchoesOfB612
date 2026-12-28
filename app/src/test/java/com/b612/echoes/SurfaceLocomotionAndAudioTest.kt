@@ -1,17 +1,25 @@
 package com.b612.echoes
 
 import com.b612.echoes.audio.AudioResourceCache
+import com.b612.echoes.audio.CockpitAudioModel
+import com.b612.echoes.audio.FootstepMaterial
+import com.b612.echoes.audio.PropulsionAudioInput
 import com.b612.echoes.audio.SignalMix
 import com.b612.echoes.audio.SpatialVoice
 import com.b612.echoes.audio.SymphonyPlayback
+import com.b612.echoes.audio.WavPcmReader
 import com.b612.echoes.input.FlightDemonstration
 import com.b612.echoes.input.FlightInputState
 import com.b612.echoes.model.*
 import com.b612.echoes.model.SolarSystemConfig as Solar
 import com.b612.echoes.physics.*
 import com.b612.echoes.physics.PlayerSurfaceLocomotion as Walk
+import com.b612.echoes.scene.SurfaceGuidePath
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import kotlin.math.PI
 import kotlinx.coroutines.CancellationException
@@ -313,11 +321,15 @@ class SurfaceLocomotionAndAudioTest {
         }
     }
 
-    private fun touchdown(body: Body, atlas: SurfaceAtlas = SurfaceAtlas.SPHERES): FlightSimulation {
-        val sim = FlightSimulation(LandingController.approach(body, atlas))
+    private fun touchdown(
+        body: Body,
+        atlas: SurfaceAtlas = SurfaceAtlas.SPHERES,
+        settings: ExplorationSettings = ExplorationSettings(),
+    ): FlightSimulation {
+        val sim = FlightSimulation(LandingController.approach(body, atlas).copy(settings = settings))
         repeat(120) { sim.advance(dt, idle) }
-        assertEquals("hover ${body.id}", 12.0, LandingController.nearby(sim.state)!!.height, .02)
-        repeat(240) { sim.advance(1.0 / 60, FlightInputState(lift = -1.0)) }
+        assertEquals("hover ${body.id}", 16.0, LandingController.nearby(sim.state)!!.height, .02)
+        repeat(320) { sim.advance(1.0 / 60, FlightInputState(lift = -1.0)) }
         assertEquals(body.id, GamePhase.LANDED_IDLE, sim.state.phase)
         assertEquals(body.id, sim.state.landedBodyId)
         assertTrue(sim.state.systems.impactSpeed in 3.6..4.1)
@@ -362,12 +374,14 @@ class SurfaceLocomotionAndAudioTest {
     }
 
     @Test fun everyLandmarkCanBeReachedOnFootThroughTheRealHeightMap() {
+        val teleportSettings = ExplorationSettings(smoothMovement = false, snapTurn = true)
         for (signal in Signals.all) {
-            val sim = if (signal.body == Solar.home) FlightSimulation(ShipFlightPhysics.onPad().copy(terrain = terrain))
-                else touchdown(signal.body, terrain)
+            val sim = if (signal.body == Solar.home) {
+                FlightSimulation(ShipFlightPhysics.onPad().copy(terrain = terrain, settings = teleportSettings))
+            } else touchdown(signal.body, terrain, teleportSettings)
             ashore(sim)
             var hops = 0
-            while (signal.id !in sim.state.journal.discovered && hops++ < 15) {
+            while (Signals.reading(sim.state)?.canReceive != true && hops++ < 28) {
                 val here = sim.state
                 val delta = Signals.reading(here)!!.toLandmark
                 val aim = here.eyeWorldOrientation.inverse().rotate(delta).copy(y = 0.0).limited(4.9)
@@ -376,6 +390,11 @@ class SurfaceLocomotionAndAudioTest {
                 repeat(21) { sim.advance(dt, idle) }
                 assertEquals(signal.id, GamePhase.ON_FOOT_SURFACE, sim.state.phase)
             }
+            assertTrue("Did not reach ${signal.id}: ${Signals.reading(sim.state)}",
+                Signals.reading(sim.state)?.canReceive == true)
+            assertFalse("Must not auto-collect ${signal.id} without explicit action",
+                signal.id in sim.state.journal.discovered)
+            sim.advance(dt, FlightInputState(collect = true))
             assertTrue("${signal.id} ${Signals.reading(sim.state)}", signal.id in sim.state.journal.discovered)
         }
     }
@@ -387,7 +406,7 @@ class SurfaceLocomotionAndAudioTest {
             val frame = SurfaceGeometry.rotation(Solar.ridge, time)
             val needle = Attitude.between(Vec.FORWARD, frame.inverse().rotate(ridge.unit() * -1.0))
             val ringEnd = (frame * needle).rotate(Vec.FORWARD * -1.0)
-            assertEquals(110.0, shadow.length, 1e-9)
+            assertEquals(165.0, shadow.length, 1e-9)
             assertEquals(1.0, ringEnd dot shadow.unit(), 1e-9)
         }
     }
@@ -395,7 +414,7 @@ class SurfaceLocomotionAndAudioTest {
     @Test fun impactThresholdSeparatesSkidCompressionFromBounce() {
         val site = LandingController.approach()
         val near = LandingController.nearby(site)!!
-        val position = site.ship.position - near.normal * 12.001
+        val position = site.ship.position - near.normal * 16.001
         val ground = SurfaceGeometry.contact(near.orbit, position, 0.0, site.terrain)
         fun hit(v: Double): GameState {
             val ship = site.ship.copy(position = position, velocity = ground.groundVelocity - near.normal * v)
@@ -423,7 +442,7 @@ class SurfaceLocomotionAndAudioTest {
     }
 
     @Test fun teleportBlinksBeforeMovingAlignsUpAndKeepsInteractionLocal() {
-        val sim = touchdown(Solar.twilight)
+        val sim = touchdown(Solar.twilight, settings = ExplorationSettings(smoothMovement = false, snapTurn = true))
         val start = ashore(sim)
         val point = Walk.aimPoint(start, Vec(6.0, 0.0, -4.0))
         val command = FlightInputState(teleportTarget = point.eye)
@@ -524,11 +543,11 @@ class SurfaceLocomotionAndAudioTest {
 
     @Test fun smoothWalkAndJumpRespectGravityAndSnapTurnFiresOncePerPress() {
         fun jumpTime(body: Body): Double {
-            val sim = touchdown(body)
+            val sim = touchdown(body, settings = ExplorationSettings(smoothMovement = true, snapTurn = true))
             val ground = ashore(sim)
-            sim.advance(dt, FlightInputState(toggleMovement = true))
-            // Walk away from the front skids into unobstructed terrain.
-            repeat(80) { sim.advance(dt, FlightInputState(forward = 1.0, yaw = 1.0)) }
+            // Brief yaw hold (< 0.38s repeat threshold) snaps once by -PI/6 while walking away from the skids.
+            repeat(30) { sim.advance(dt, FlightInputState(forward = 1.0, yaw = 1.0)) }
+            repeat(50) { sim.advance(dt, FlightInputState(forward = 1.0)) }
             assertEquals(-PI / 6, sim.state.player.localYaw, 1e-9)
             assertTrue(sim.state.settings.smoothMovement)
             val p = sim.state
@@ -543,7 +562,7 @@ class SurfaceLocomotionAndAudioTest {
             }
             error("Did not fall back on ${body.id}")
         }
-        assertTrue(jumpTime(Solar.twilight) > 3 * jumpTime(Solar.ridge))
+        assertTrue(jumpTime(Solar.twilight) > 2 * jumpTime(Solar.ridge))
     }
 
     @Test fun isolatedCursorJitterDoesNotRetuneAnInstrumentAndAuditionKeepsOtherClocksRunning() {
@@ -652,5 +671,487 @@ class SurfaceLocomotionAndAudioTest {
         val local = state.landedRotation.rotate(state.player.localPosition) + state.landedOffset
         assertTrue("On terrace: $local, ${state.phase}", local.z in 2.0..3.8000001)
         assertEquals(Walk.STANDING_HEIGHT, local.y, 1e-6)
+    }
+
+    @Test fun surfaceWalkingTurningAndPalmMenuNeverTriggerThrustersOrRetro() {
+        val model = CockpitAudioModel()
+        val nonFlightPhases = listOf(
+            GamePhase.ON_FOOT_SURFACE,
+            GamePhase.LANDED_IDLE,
+            GamePhase.BOARDING_BEAM,
+            GamePhase.DISEMBARKING,
+        )
+        for (phase in nonFlightPhases) {
+            val out = model.step(
+                PropulsionAudioInput(
+                    phase = phase,
+                    landedBodyId = Solar.home.id,
+                    hatchOpen = 1.0,
+                    thrustVector = Vec(0.9, 0.8, -1.0),
+                    angularVelocity = Vec(0.5, -0.5, 0.4),
+                    prevAngularVelocity = Vec.ZERO,
+                    steeringInput = Vec(0.7, 1.0, 0.5),
+                    braking = true,
+                    velocityMatched = true,
+                    palmMenuVisible = phase == GamePhase.ON_FOOT_SURFACE,
+                    dt = 1.0 / 60.0,
+                )
+            )
+            assertEquals("main silent in $phase", 0f, out.mainThrusterVolume, 0f)
+            assertEquals("rcs silent in $phase", 0f, out.rcsVolume, 0f)
+            assertEquals("rcs left silent in $phase", 0f, out.rcsLeftVolume, 0f)
+            assertEquals("rcs right silent in $phase", 0f, out.rcsRightVolume, 0f)
+            assertFalse("no valve click in $phase", out.rcsValveClick)
+            assertFalse("no retro pulse in $phase", out.retroTriggered)
+        }
+
+        // Real simulation check: smooth-walking, continuous turning, and toggling palm menu on foot.
+        val sim = FlightSimulation(
+            ShipFlightPhysics.onPier().copy(
+                terrain = terrain,
+                settings = ExplorationSettings(smoothMovement = true, snapTurn = false),
+            )
+        )
+        val surfaceModel = CockpitAudioModel()
+        var uiTicks = 0
+        var footsteps = 0
+        repeat(120) { i ->
+            val prev = sim.state
+            val cmd = FlightInputState(
+                right = if (i < 90) 1.0 else 0.0,
+                yaw = if (i % 20 < 10) 0.9 else -0.9,
+            )
+            val next = sim.advance(1.0 / 60.0, cmd)
+            assertEquals(GamePhase.ON_FOOT_SURFACE, next.phase)
+            val palmOpen = i in 30..50
+            val out = surfaceModel.step(
+                CockpitAudioModel.inputFrom(
+                    prev = prev,
+                    state = next,
+                    steeringInput = Vec(cmd.pitch, cmd.yaw, cmd.roll),
+                    palmMenuVisible = palmOpen,
+                    dt = 1.0 / 60.0,
+                )
+            )
+            assertEquals(0f, out.mainThrusterVolume, 0f)
+            assertEquals(0f, out.rcsVolume, 0f)
+            assertFalse(out.rcsValveClick)
+            assertFalse(out.retroTriggered)
+            if (out.uiTickTriggered) uiTicks++
+            if (out.footstepMaterial != null) {
+                assertEquals(FootstepMaterial.SAND, out.footstepMaterial)
+                footsteps++
+            }
+        }
+        assertEquals("Palm menu tick fires once on rising edge", 1, uiTicks)
+        assertTrue("Expected multiple sand footsteps while walking, got $footsteps", footsteps >= 3)
+    }
+
+    @Test fun footstepsTriggerEveryStrideWithOrganicPitchAndBodyMaterial() {
+        assertEquals(FootstepMaterial.SAND, CockpitAudioModel.footstepMaterialFor(Solar.home.id))
+        assertEquals(FootstepMaterial.SAND, CockpitAudioModel.footstepMaterialFor(Solar.rose.id))
+        assertEquals(FootstepMaterial.SAND, CockpitAudioModel.footstepMaterialFor(Solar.well.id))
+        for (rocky in listOf(Solar.twilight.id, Solar.ring.id, Solar.ridge.id, Solar.station.id, Solar.shadow.id, null)) {
+            assertEquals("Expected ROCK for $rocky", FootstepMaterial.ROCK, CockpitAudioModel.footstepMaterialFor(rocky))
+        }
+
+        val model = CockpitAudioModel()
+        val rates = mutableListOf<Float>()
+        // 36 increments of 0.10 m = 3.60 m -> exactly 3 steps at 1.20 m stride.
+        repeat(36) {
+            val out = model.step(
+                PropulsionAudioInput(
+                    phase = GamePhase.ON_FOOT_SURFACE,
+                    landedBodyId = Solar.rose.id,
+                    onFootDistanceMoved = 0.10,
+                    onFootJumping = false,
+                    dt = 1.0 / 60.0,
+                )
+            )
+            if (out.footstepMaterial != null) {
+                assertEquals(FootstepMaterial.SAND, out.footstepMaterial)
+                assertTrue("Pitch out of organic band: ${out.footstepRate}", out.footstepRate in 0.94f..1.06f)
+                assertTrue("Footstep volume positive", out.footstepVolume > 0f)
+                rates.add(out.footstepRate)
+            }
+        }
+        assertEquals(3, rates.size)
+        assertTrue("Consecutive footstep pitches should vary", rates.distinct().size > 1)
+
+        // Airborne jumping suppresses footsteps even while moving horizontally.
+        repeat(20) {
+            val airborne = model.step(
+                PropulsionAudioInput(
+                    phase = GamePhase.ON_FOOT_SURFACE,
+                    landedBodyId = Solar.ridge.id,
+                    onFootDistanceMoved = 0.25,
+                    onFootJumping = true,
+                    dt = 1.0 / 60.0,
+                )
+            )
+            assertNull(airborne.footstepMaterial)
+        }
+
+        // Settling from a teleport blink triggers one soft step with the body's material.
+        val blinkStep = model.step(
+            PropulsionAudioInput(
+                phase = GamePhase.ON_FOOT_SURFACE,
+                landedBodyId = Solar.ridge.id,
+                blinkEnded = true,
+                onFootJumping = false,
+                dt = 1.0 / 60.0,
+            )
+        )
+        assertEquals(FootstepMaterial.ROCK, blinkStep.footstepMaterial)
+        assertEquals(CockpitAudioModel.FOOTSTEP_BLINK_VOLUME, blinkStep.footstepVolume, 1e-6f)
+        assertTrue(blinkStep.footstepRate in 0.94f..1.06f)
+    }
+
+    @Test fun mainThrusterEnvelopeSmoothlySpoolsAndSilencesInVacuumCoast() {
+        val model = CockpitAudioModel()
+        val dt60 = 1.0 / 60.0
+
+        // Start in vacuum coast with zero thrust -> pure silence.
+        val coast0 = model.step(PropulsionAudioInput(phase = GamePhase.COCKPIT_FLIGHT, dt = dt60))
+        assertEquals(0f, coast0.mainThrusterVolume, 0f)
+        assertEquals(0f, coast0.rcsVolume, 0f)
+
+        // Full forward main burn: smooth monotonic rise, pitch shifts 0.82 -> 1.18, zero RCS hiss.
+        var prevVol = 0f
+        var prevRate = CockpitAudioModel.MAIN_RATE_MIN
+        var peakState = coast0
+        repeat(30) {
+            peakState = model.step(
+                PropulsionAudioInput(
+                    phase = GamePhase.COCKPIT_FLIGHT,
+                    thrustVector = Vec(0.0, 0.0, -1.0),
+                    dt = dt60,
+                )
+            )
+            assertTrue("Attack should ramp up smoothly", peakState.mainThrusterVolume >= prevVol)
+            assertTrue("Pitch rate should rise with thrust", peakState.mainThrusterRate >= prevRate)
+            assertEquals("Pure forward burn should not fire RCS", 0f, peakState.rcsVolume, 0f)
+            prevVol = peakState.mainThrusterVolume
+            prevRate = peakState.mainThrusterRate
+        }
+        assertTrue("Near full volume after 0.5s", peakState.mainThrusterVolume > 0.40f)
+        assertTrue("Pitch approaches 1.18f", peakState.mainThrusterRate > 1.14f)
+
+        // Cut throttle in vacuum -> decays more slowly than attack (tau=0.22s vs 0.09s), then silences completely.
+        val afterOneTau = model.step(
+            PropulsionAudioInput(phase = GamePhase.COCKPIT_FLIGHT, thrustVector = Vec.ZERO, dt = 0.09)
+        )
+        assertTrue("Resonant die-down should still be audible after 0.09s", afterOneTau.mainThrusterVolume > 0.20f)
+        var finalState = afterOneTau
+        repeat(80) {
+            finalState = model.step(
+                PropulsionAudioInput(phase = GamePhase.COCKPIT_FLIGHT, thrustVector = Vec.ZERO, dt = dt60)
+            )
+        }
+        assertEquals("Coasting in vacuum must reach exact silence", 0f, finalState.mainThrusterVolume, 0f)
+
+        // Retro-brake fires once on rising edge in COCKPIT_FLIGHT.
+        val brake1 = model.step(PropulsionAudioInput(phase = GamePhase.COCKPIT_FLIGHT, braking = true, dt = dt60))
+        val brake2 = model.step(PropulsionAudioInput(phase = GamePhase.COCKPIT_FLIGHT, braking = true, dt = dt60))
+        assertTrue(brake1.retroTriggered)
+        assertFalse(brake2.retroTriggered)
+    }
+
+    @Test fun rcsRespondsToAngularAccelerationWithStereoPanAndCutsOffWhenCoasting() {
+        val model = CockpitAudioModel()
+        val dt60 = 1.0 / 60.0
+
+        // 1. Right-turn angular acceleration (-Y body angular velocity) -> port RCS (left-weighted pan < 0) + valve click.
+        val yawRight = model.step(
+            PropulsionAudioInput(
+                phase = GamePhase.COCKPIT_FLIGHT,
+                prevAngularVelocity = Vec.ZERO,
+                angularVelocity = Vec(0.0, -0.22, 0.0),
+                steeringInput = Vec(0.0, 0.85, 0.0),
+                dt = dt60,
+            )
+        )
+        assertTrue("RCS hiss active on right yaw torque", yawRight.rcsVolume > 0f)
+        assertTrue("Valve click on rising edge", yawRight.rcsValveClick)
+        assertTrue("Right turn fires port RCS -> left pan (${yawRight.rcsPan})", yawRight.rcsPan < -0.2f)
+        assertTrue("Left channel louder than right", yawRight.rcsLeftVolume > yawRight.rcsRightVolume)
+
+        // 2. Rapid re-trigger within 0.22s cooldown must NOT spam solenoid clicks.
+        model.step(
+            PropulsionAudioInput(
+                phase = GamePhase.COCKPIT_FLIGHT,
+                prevAngularVelocity = Vec(0.0, -0.22, 0.0),
+                angularVelocity = Vec(0.0, -0.22, 0.0),
+                steeringInput = Vec.ZERO,
+                dt = dt60,
+            )
+        )
+        val rapidRetrigger = model.step(
+            PropulsionAudioInput(
+                phase = GamePhase.COCKPIT_FLIGHT,
+                prevAngularVelocity = Vec(0.0, -0.22, 0.0),
+                angularVelocity = Vec(0.0, -0.45, 0.0),
+                steeringInput = Vec(0.0, 0.9, 0.0),
+                dt = dt60,
+            )
+        )
+        assertFalse("Cooldown must throttle rapid valve clicks", rapidRetrigger.rcsValveClick)
+
+        // 3. Free vacuum coast at constant angular velocity with zero torque -> RCS cuts off crisply to 0.
+        var coasting = rapidRetrigger
+        repeat(30) {
+            coasting = model.step(
+                PropulsionAudioInput(
+                    phase = GamePhase.COCKPIT_FLIGHT,
+                    prevAngularVelocity = Vec(0.0, -0.45, 0.0),
+                    angularVelocity = Vec(0.0, -0.45, 0.0),
+                    steeringInput = Vec.ZERO,
+                    dt = dt60,
+                )
+            )
+        }
+        assertEquals("Constant spin with zero torque silences RCS", 0f, coasting.rcsVolume, 0f)
+        assertEquals(0f, coasting.rcsLeftVolume, 0f)
+        assertEquals(0f, coasting.rcsRightVolume, 0f)
+
+        // 4. After cooldown (>0.22s has elapsed above), left turn fires starboard RCS (right-weighted pan > 0) + click.
+        val yawLeft = model.step(
+            PropulsionAudioInput(
+                phase = GamePhase.COCKPIT_FLIGHT,
+                prevAngularVelocity = Vec(0.0, -0.45, 0.0),
+                angularVelocity = Vec(0.0, 0.10, 0.0),
+                steeringInput = Vec(0.0, -0.85, 0.0),
+                dt = dt60,
+            )
+        )
+        assertTrue("Valve click returns after cooldown", yawLeft.rcsValveClick)
+        assertTrue("Left turn fires starboard RCS -> right pan (${yawLeft.rcsPan})", yawLeft.rcsPan > 0.2f)
+        assertTrue("Right channel louder than left", yawLeft.rcsRightVolume > yawLeft.rcsLeftVolume)
+
+        // 5. Pure pitch angular acceleration fires centered RCS; lateral strafe right fires port (left-weighted) RCS.
+        val pitchModel = CockpitAudioModel()
+        val pitchUp = pitchModel.step(
+            PropulsionAudioInput(
+                phase = GamePhase.COCKPIT_FLIGHT,
+                prevAngularVelocity = Vec.ZERO,
+                angularVelocity = Vec(0.24, 0.0, 0.0),
+                dt = dt60,
+            )
+        )
+        assertTrue(pitchUp.rcsVolume > 0f)
+        assertEquals(0f, pitchUp.rcsPan, 1e-4f)
+        assertEquals(pitchUp.rcsLeftVolume, pitchUp.rcsRightVolume, 1e-5f)
+
+        val strafeModel = CockpitAudioModel()
+        val strafeRight = strafeModel.step(
+            PropulsionAudioInput(
+                phase = GamePhase.COCKPIT_FLIGHT,
+                thrustVector = Vec(0.85, 0.0, 0.0),
+                dt = dt60,
+            )
+        )
+        assertTrue(strafeRight.rcsVolume > 0f)
+        assertTrue("Strafing right fires port RCS -> left-weighted", strafeRight.rcsLeftVolume > strafeRight.rcsRightVolume)
+    }
+
+    @Test fun physicalSfxWavsHaveValidMonoPcmHeadersAndCleanLoopSeams() {
+        val expectedMs = mapOf(
+            "sfx_thruster_loop.wav" to 4000L,
+            "sfx_rcs_hiss_loop.wav" to 2500L,
+            "sfx_rcs_valve_click.wav" to 140L,
+            "sfx_retro_pulse.wav" to 1100L,
+            "sfx_footstep_sand.wav" to 220L,
+            "sfx_footstep_rock.wav" to 180L,
+            "sfx_ui_tick.wav" to 80L,
+        )
+        for ((name, durationMs) in expectedMs) {
+            val file = File("src/main/res/raw/$name")
+            assertTrue("Missing SFX asset: $name", file.exists())
+            val bytes = file.readBytes()
+            val header = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assertEquals("PCM format: $name", 1, header.getShort(20).toInt())
+            assertEquals("Mono channel: $name", 1, header.getShort(22).toInt())
+            assertEquals("44.1kHz sample rate: $name", 44100, header.getInt(24))
+            assertEquals("16-bit depth: $name", 16, header.getShort(34).toInt())
+            val dataBytes = header.getInt(40)
+            assertEquals("File length: $name", 44 + dataBytes, bytes.size)
+            assertEquals("Duration ms: $name", durationMs, dataBytes * 1000L / 88200)
+
+            val frames = dataBytes / 2
+            val pcm = java.nio.ByteBuffer.wrap(bytes, 44, dataBytes)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            var energy = 0.0
+            var slopes = 0.0
+            for (i in 0 until frames) {
+                val y = pcm[i].toInt()
+                energy += y.toDouble() * y
+                if (i > 0) {
+                    val s = y - pcm[i - 1]
+                    slopes += s.toDouble() * s
+                }
+            }
+            assertTrue("Silent SFX: $name", energy / frames > 100.0)
+            if (name.endsWith("_loop.wav")) {
+                val splice = kotlin.math.abs(pcm[0] - pcm[frames - 1])
+                assertTrue("Loop splice click: $name", splice < 5.0 * kotlin.math.sqrt(slopes / frames))
+            }
+        }
+    }
+
+    @Test fun wavPcmReaderParsesSyntheticWavWithExtraChunksAndAllShippedRawAssets() {
+        fun le16(v: Int) = byteArrayOf((v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte())
+        fun le32(v: Int) = byteArrayOf(
+            (v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte(),
+            ((v shr 16) and 0xFF).toByte(), ((v shr 24) and 0xFF).toByte(),
+        )
+        val samples = shortArrayOf(0, 1200, -1200, 32767, -32768, 42)
+        val pcm = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) pcm.putShort(s)
+        val pcmBytes = pcm.array()
+        val junkBody = byteArrayOf(1, 2, 3, 4, 5) // Odd length tests RIFF 2-byte alignment pad.
+        val fmtBody = ByteArrayOutputStream().apply {
+            write(le16(1))     // PCM
+            write(le16(1))     // mono
+            write(le32(44100)) // sampleRate
+            write(le32(88200)) // byteRate
+            write(le16(2))     // blockAlign
+            write(le16(16))    // bitsPerSample
+        }.toByteArray()
+        val wavPayload = ByteArrayOutputStream().apply {
+            write("WAVE".toByteArray(Charsets.US_ASCII))
+            write("JUNK".toByteArray(Charsets.US_ASCII)); write(le32(junkBody.size)); write(junkBody); write(0)
+            write("fmt ".toByteArray(Charsets.US_ASCII)); write(le32(fmtBody.size)); write(fmtBody)
+            write("LIST".toByteArray(Charsets.US_ASCII)); write(le32(4)); write("INFO".toByteArray(Charsets.US_ASCII))
+            write("data".toByteArray(Charsets.US_ASCII)); write(le32(pcmBytes.size)); write(pcmBytes)
+        }.toByteArray()
+        val synthetic = ByteArrayOutputStream().apply {
+            write("RIFF".toByteArray(Charsets.US_ASCII))
+            write(le32(wavPayload.size))
+            write(wavPayload)
+        }.toByteArray()
+
+        val decoded = WavPcmReader.parse(synthetic)
+        assertEquals(44100, decoded.sampleRate)
+        assertEquals(1, decoded.channels)
+        assertEquals(16, decoded.bitsPerSample)
+        assertEquals(samples.size, decoded.frameCount)
+        assertArrayEquals(pcmBytes, decoded.pcmBytes)
+
+        assertThrows(IllegalArgumentException::class.java) { WavPcmReader.parse(byteArrayOf(0, 1, 2)) }
+        assertThrows(IllegalArgumentException::class.java) { WavPcmReader.parse("NOT_A_WAV_FILE!!".toByteArray()) }
+
+        // Validate all 9 shipped symphony & ambient raw WAV assets.
+        val expectedFrames = mapOf(
+            "stem_home.wav" to 44100 * 16,
+            "stem_rose.wav" to 44100 * 16,
+            "stem_twilight.wav" to 44100 * 16,
+            "stem_ring.wav" to 44100 * 16,
+            "stem_well.wav" to 44100 * 16,
+            "stem_ridge.wav" to 44100 * 16,
+            "amb_sun_corona.wav" to 44100 * 6,
+            "amb_rose_volcano.wav" to 44100 * 5,
+            "amb_well_cave.wav" to 44100 * 6,
+        )
+        for ((name, frames) in expectedFrames) {
+            val file = File("src/main/res/raw/$name")
+            assertTrue("Missing audio asset $name", file.exists())
+            val parsed = WavPcmReader.read(file.inputStream())
+            assertEquals("sampleRate $name", 44100, parsed.sampleRate)
+            assertEquals("channels $name", 1, parsed.channels)
+            assertEquals("bitsPerSample $name", 16, parsed.bitsPerSample)
+            assertEquals("frameCount $name", frames, parsed.frameCount)
+        }
+    }
+
+    @Test fun spatialVoiceMixEnforcesPositionAndVolumeDeadbands() {
+        assertEquals(0.015f, SpatialVoice.POSITION_DEADBAND, 0f)
+        assertEquals(0.008f, SpatialVoice.VOLUME_DEADBAND, 0f)
+
+        val v = TestVoice()
+        v.mix(0.50, 1.0, Vec(1.0, 0.0, 0.0))
+        assertEquals(listOf("pose", "volume=0.5"), v.calls)
+        v.calls.clear()
+
+        // Below position deadband (0.014 < 0.015) and below volume deadband (0.007 < 0.008) -> zero writes.
+        v.mix(0.507, 1.0, Vec(1.014, 0.0, 0.0))
+        assertTrue("Expected deadband suppression, got ${v.calls}", v.calls.isEmpty())
+
+        // Cross position deadband (0.016 >= 0.015) only -> pose write, volume still suppressed.
+        v.mix(0.507, 1.0, Vec(1.016, 0.0, 0.0))
+        assertEquals(listOf("pose"), v.calls)
+        v.calls.clear()
+
+        // Cross volume deadband (0.009 >= 0.008) only -> volume write, pose still suppressed.
+        v.mix(0.509, 1.0, Vec(1.020, 0.0, 0.0))
+        assertEquals(listOf("volume=0.509"), v.calls)
+        v.calls.clear()
+
+        // Final mute to 0f always writes even when delta is below VOLUME_DEADBAND.
+        v.mix(0.005, 1.0, Vec(1.020, 0.0, 0.0))
+        v.calls.clear()
+        v.mix(0.0, 1.0, Vec(1.020, 0.0, 0.0))
+        assertEquals(listOf("volume=0.0"), v.calls)
+    }
+
+    @Test fun landmarkSoloSpotlightOverridesPanelAuditionAndYieldsToFinale() {
+        assertEquals(7.0, SignalMix.LANDMARK_SOLO_SECONDS, 0.0)
+        val journal = Journal(discovered = setOf(Solar.home.id, Solar.rose.id, Solar.station.id))
+        assertEquals(
+            Solar.rose.id,
+            SignalMix.activeAudition(journal, landmarkSoloId = Solar.rose.id, panelVisible = true, panelAuditionId = Solar.home.id),
+        )
+        assertEquals(
+            Solar.home.id,
+            SignalMix.activeAudition(journal, landmarkSoloId = null, panelVisible = true, panelAuditionId = Solar.home.id),
+        )
+        assertNull(
+            SignalMix.activeAudition(journal, landmarkSoloId = null, panelVisible = false, panelAuditionId = Solar.home.id),
+        )
+        assertNull(
+            SignalMix.activeAudition(journal, landmarkSoloId = Solar.station.id, panelVisible = false, panelAuditionId = null),
+        )
+        val finale = Journal(discovered = Signals.primary.map { it.id }.toSet(), phase = StoryPhase.FINALE_SYMPHONY)
+        assertNull(
+            SignalMix.activeAudition(finale, landmarkSoloId = Solar.rose.id, panelVisible = true, panelAuditionId = Solar.home.id),
+        )
+    }
+
+    @Test fun storyCardPlacementRemainsUprightAndFacesViewerAtAnyLatitude() {
+        val cases = listOf(
+            Triple(Vec(0.0, 0.2, -4.0), Vec.UP, Vec.RIGHT),
+            Triple(Vec(0.0, 1.75, -3.6), Vec.UP, Vec.RIGHT),
+            Triple(Vec(0.0, 0.2, 4.0), Vec.UP, Vec.RIGHT),
+            Triple(Vec(0.2, 0.0, -4.0), Vec.RIGHT, Vec.UP),
+            Triple(Vec(0.0, -0.2, -4.0), Vec(0.0, -1.0, 0.0), Vec.RIGHT),
+        )
+        for ((toLandmark, up, fallbackRight) in cases) {
+            val u = up.unit()
+            val (pos, rot) = SurfaceGuidePath.storyCardPose(toLandmark, u, fallbackRight)
+            val cardUp = rot.rotate(Vec.UP)
+            val cardFront = rot.rotate(Vec(0.0, 0.0, 1.0))
+            val toViewer = pos * -1.0
+            val toViewerFlat = (toViewer - u * (toViewer dot u)).unit()
+            assertEquals("Upright alignment for up=$u", 1.0, cardUp dot u, 1e-6)
+            assertEquals("Tangent front normal for toLandmark=$toLandmark", 1.0, cardFront dot toViewerFlat, 1e-6)
+            assertTrue("Front must face viewer at comfortable pitch for toLandmark=$toLandmark", (cardFront dot toViewer.unit()) > 0.95)
+            val cardEyeHeight = pos dot u
+            assertTrue(
+                "Story card height $cardEyeHeight must stay clamped to eye comfort range for $toLandmark",
+                cardEyeHeight in SurfaceGuidePath.STORY_CARD_MIN_EYE_METERS..SurfaceGuidePath.STORY_CARD_MAX_EYE_METERS,
+            )
+
+            val crystal = SurfaceGuidePath.crystalBaseOffset(toLandmark, u)
+            val crystalEyeHeight = crystal dot u
+            assertTrue(
+                "Crystal height $crystalEyeHeight must stay clamped to eye comfort range for $toLandmark",
+                crystalEyeHeight in SurfaceGuidePath.CRYSTAL_MIN_EYE_METERS..SurfaceGuidePath.CRYSTAL_MAX_EYE_METERS,
+            )
+            val landmarkFlat = (toLandmark - u * (toLandmark dot u)).length
+            val crystalFlat = (crystal - u * crystalEyeHeight).length
+            assertTrue(
+                "Crystal should float slightly in front of landmark axis ($crystalFlat < $landmarkFlat)",
+                crystalFlat < landmarkFlat,
+            )
+        }
     }
 }

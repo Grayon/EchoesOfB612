@@ -18,7 +18,7 @@ case "${1:-debug}" in
   *) echo "Usage: $0 [debug|release|launch] [demo_mode] | verify" >&2; exit 2 ;;
 esac
 case "$mode" in
-  ""|pier|cockpit|boarding|journey|reel|autopilot|landing|tour|berth|sun_station|rose|twilight|ring|well|ridge|station|shadow|finale) ;;
+  ""|pier|cockpit|boarding|journey|reel|autopilot|landing|tour|berth|sun_station|rose|twilight|ring|well|ridge|station|shadow|finale|finale_wide|awaken|sunset|shortwave|sahara_noon|sahara_sunset|sahara_night|rose_surface|rose_surface_night) ;;
   *) echo "Unknown demo_mode: $mode" >&2; exit 2 ;;
 esac
 if [[ -n "$apk" && ! -f "$apk" ]]; then

@@ -16,6 +16,7 @@ data class WireframeHandDemoFrame(
     val highlightThumb: Boolean = false,
     val throttlePhase: Float = 0f,
     val liftPhase: Float = 0f,
+    val strafePhase: Float = 0f,
     val joystickTilt: Vec = Vec.ZERO,
     val orbVisible: Boolean = false,
     val orbGrabbed: Boolean = false,
@@ -28,7 +29,7 @@ data class WireframeHandDemoFrame(
         isLeft == other.isLeft && handOffset == other.handOffset && handRotation == other.handRotation &&
         fingerCurls.contentEquals(other.fingerCurls) && thumbAbduct.toBits() == other.thumbAbduct.toBits() &&
         highlightThumb == other.highlightThumb && throttlePhase.toBits() == other.throttlePhase.toBits() &&
-        liftPhase.toBits() == other.liftPhase.toBits() &&
+        liftPhase.toBits() == other.liftPhase.toBits() && strafePhase.toBits() == other.strafePhase.toBits() &&
         joystickTilt == other.joystickTilt && orbVisible == other.orbVisible && orbGrabbed == other.orbGrabbed &&
         orbKnobOffset == other.orbKnobOffset && palmMenuPopup.toBits() == other.palmMenuPopup.toBits() &&
         teleportArcAlpha.toBits() == other.teleportArcAlpha.toBits() && teleportFlash.toBits() == other.teleportFlash.toBits()
@@ -42,6 +43,7 @@ data class WireframeHandDemoFrame(
         hash = 31 * hash + highlightThumb.hashCode()
         hash = 31 * hash + throttlePhase.hashCode()
         hash = 31 * hash + liftPhase.hashCode()
+        hash = 31 * hash + strafePhase.hashCode()
         hash = 31 * hash + joystickTilt.hashCode()
         hash = 31 * hash + orbVisible.hashCode()
         hash = 31 * hash + orbGrabbed.hashCode()
@@ -71,7 +73,7 @@ object WireframeHandAnimator {
 
     fun evaluate(mode: GestureDemoMode, timeSeconds: Double): WireframeHandDemoFrame {
         val period = when (mode) {
-            GestureDemoMode.LEFT_THROTTLE -> 4.2
+            GestureDemoMode.LEFT_THROTTLE -> 5.2
             GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.RIGHT_FLOATING_ORB -> 4.0
             GestureDemoMode.LEFT_PALM_MENU, GestureDemoMode.SURFACE_TELEPORT -> 3.4
         }
@@ -97,14 +99,18 @@ object WireframeHandAnimator {
         smoothStep(t, start, peak) - smoothStep(t, release, end)
 
     private fun throttle(t: Double): WireframeHandDemoFrame {
-        val lift = pulse(t, .06, .63, .94, 1.46)
-        val throttle = smoothStep(t, 1.58, 2.12) - 2 * smoothStep(t, 2.38, 3.32) +
-            smoothStep(t, 3.58, 4.14)
+        // Demonstrate true 6-axis omnidirectional pulls from the locked amber center anchor:
+        // up (+Y) -> forward (-Z) -> right (+X) -> back (+Z), returning cleanly to origin between pulls.
+        val lift = pulse(t, .08, .56, .80, 1.24)
+        val push = pulse(t, 1.32, 1.80, 2.04, 2.48)
+        val strafe = pulse(t, 2.56, 3.04, 3.28, 3.72)
+        val pull = pulse(t, 3.80, 4.28, 4.52, 5.08)
+        val throttle = push - pull
         return WireframeHandDemoFrame(
             isLeft = true, handRotation = throttleGrip,
-            handOffset = Vec.UP * (.068 * lift) + Vec.FORWARD * (.075 * throttle),
+            handOffset = Vec.RIGHT * (.066 * strafe) + Vec.UP * (.068 * lift) + Vec.FORWARD * (.072 * throttle),
             fingerCurls = fist(), thumbAbduct = .18f,
-            liftPhase = lift.toFloat(), throttlePhase = throttle.toFloat(),
+            liftPhase = lift.toFloat(), throttlePhase = throttle.toFloat(), strafePhase = strafe.toFloat(),
         )
     }
 

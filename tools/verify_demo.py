@@ -29,7 +29,7 @@ def verify(log, mode):
     # before that frame's audio update. Check playback independently.
     if "Symphony same-frame play 9/9" not in log:
         raise ValueError("One or more spatial sources failed to start")
-    if mode == "finale":
+    if mode in ("finale", "finale_wide"):
         def event(phase):
             return float(expect(r"Journal count=6/6 .*phase=" + phase + r" .*demo=true t=(\S+)")[1])
 
@@ -49,8 +49,8 @@ def verify(log, mode):
         expect(r"COCKPIT_FLIGHT .*AUTOPILOT_" + stage + r" target=planet_rose")
     match = expect(r"AUTOPILOT_COMPLETE target=planet_rose dist=(\S+) rel=0(?:\.0+)? ")
     distance = float(match[1])
-    if not 19 <= distance <= 25:
-        raise ValueError(f"Outside the 22 m stand-off band: {distance}m")
+    if not 29 <= distance <= 35:
+        raise ValueError(f"Outside the 32 m stand-off band: {distance}m")
     expect(r"LANDING_ASSIST target=planet_rose")
     impact = float(expect(r"LANDED_IDLE .*landed=planet_rose impact=(\S+)")[1])
     if not 0 < impact <= 7.5:

@@ -153,19 +153,26 @@
 
 ## 🪐 六颗主星、两处彩蛋与星海结局 · Worlds & Symphony
 
-| 天体 | 代码名 | 轨道 / 半径 | 地标意象 | 空间声部与画册信号 |
-| :--- | :--- | :---: | :--- | :--- |
-| **撒哈拉母星** | `SAHARA` | 540 m / R 55 m | 第三轨道，栈桥上约每 154 秒迎来一次日出 | 弦乐 · **启航星火** |
-| **B-612 玫瑰星** | `B-612` | 415 m / R 22 m | 猴面包树拱门、三座小火山与玻璃罩红玫瑰 | 八音盒 · **玫瑰星露** |
-| **329 号点灯人星** | `AST-329` | 300 m / R 15 m | 极速自转（25s/圈）迷你岩星与山巅铸铁路灯 | 口琴 · **黄昏灯芯** |
-| **328 号碎星环** | `RING-04` | 785 m / R 28 m | 含金脉陨石环带与商人的黄铜星秤 | 竖琴 · **星尘韵律** |
-| **麦田深井星** | `WELL-05` | 665 m / R 40 m | 金色麦浪、古井水镜留声机与木质风车 | 尼龙吉他 · **狐狸星铃** |
-| **330 号苍蓝观测星** | `RIDGE-06` | 910 m / R 48 m | 冰川雪脊、锈铜天文台与青铜浑天仪 | 大提琴 · **远航坐标** |
-| **第 44 次日落站** *(彩蛋)* | `SUN-44` | 178 m / R 6.2 m | 极近轨日冕木石悬空露台、望远镜与独椅 | 仅支持手动靠泊，不占主线名额 |
-| **B-613 暗影星** *(彩蛋)* | `B-613` | 1020 m / R 12 m | 外星本影中的「蛇吞象」小行星、双翼机与小狐狸 | 仅支持手动靠泊，不占主线名额 |
+### v1.6.0 · 日落站与星海合鸣
 
-- **收录方式**：下船靠近主星地标约 3.6 m 自动收录；或停稳 / 距名义表面 35 m 内且相对速度 < 5 m/s 时按 **H** 触发「共鸣采集」。两处隐藏彩蛋需手动靠泊并下船接近实物。
-- **星海合鸣终章**：集齐 6 段主星信号后，飞入距太阳中心 215 m 内区域（或按 **N** / 面板触发「星海合鸣」），六个空间声源环绕奏响约 25 秒后无缝进入自由漫游，全程保持第一人称。
+查看 [轨道数据、演出时序、性能边界和各模块文件清单](docs/verification/v1.6.0.md)。
+
+| 天体 | 代码名 | 轨道半径 / 天体半径 | 公转周期 | 地标与声部 |
+| :--- | :--- | ---: | ---: | :--- |
+| 第 44 次日落站 | `SUN-44` | 232 / 6.2 m | 38 s | 露台留声机 · 金色星象仪与黑胶合奏 |
+| 329 号点灯人星 | `AST-329` | 440 / 28 m | 105 s | 山巅路灯 · 口琴 |
+| B-612 玫瑰星 | `B-612` | 600 / 40 m | 150 s | 玻璃罩玫瑰 · 八音盒 |
+| 撒哈拉母星 | `SAHARA` | 780 / 90 m | 210 s | 泊位罗盘 · 弦乐 |
+| 麦田深井星 | `WELL-05` | 970 / 66 m | 265 s | 水镜留声机 · 尼龙吉他 |
+| 328 号碎星环 | `RING-04` | 1,150 / 48 m | 320 s | 黄铜星秤 · 竖琴 |
+| 苍蓝观测星 | `RIDGE-06` | 1,340 / 78 m | 380 s | 青铜浑天仪 · 大提琴 |
+| 本影暗影星 | `B-613` | 1,505 / 22 m | 380 s | 金色围巾 · 短波星铃与蓝金极光 |
+
+**靠近日落站**　手动接近，进入近距范围后可用自动停泊或辅助下降，落在露台后方的八角泊位。日落站朝向太阳的一侧始终朝内，距日面 52 m，切向速度约 38.36 m/s。站上露台时，观察日珥在球面上掠过、两层火星沿反切线流动和远处恒星移位。38 秒是取整的周期，按当前太阳参数计算的圆轨道周期约 38.067 秒。六颗主星沿用各自的公转和自转周期。
+
+**唤醒星球**　下船接近地标并触碰晶体或按 **H**。主星也可在停稳后，或距名义地表不超过 48 m 且相对速度低于 5 m/s 时发起共鸣。5.5 秒内，晶体升起，三道波纹穿过星尘，螺旋音带托起这颗星的星座。收录后，近处仍有萤火，远处可见星晕。两处彩蛋都需要下船靠近并主动触发，各有约 8 秒的演出和常驻余韵。
+
+**星海合鸣**　集齐六个主星信号，在飞行中进入距日心 290 m 以内的区域，或按 **N**、使用面板触发。前 8 秒六件乐器依次加入，彗星沿双股星桥奔向太阳。第 8–18 秒，五层日冕莲华绽放，玫瑰、狐狸、路灯、天平和围巾在舱外浮现。最后 7 秒，蓝金波纹掠过座舱，结语出现在视线下方。25 秒后进入自由漫游，保留星冕、星花和六颗星的唤醒状态。
 
 ---
 
@@ -175,42 +182,27 @@
 
 项目基于 **PICO Spatial SDK 6.3.4**、**Kotlin 2.1.20**、**Android Gradle Plugin 8.13.2** 与 **Gradle Wrapper 8.13**。包名 `com.b612.echoes`，仅打包 `arm64-v8a`，`compileSdk` / `minSdk` / `targetSdk` 均为 **35**。应用 **100% 离线运行**，无云端 API Key 或外部下载依赖。
 
-### 标准本地构建 · Standard Local Build（推荐开源二次开发使用）
+### 远端 DevBox 构建与本机 PICO 模拟器验收
 
-在任意已安装 **JDK 17** 与 **Android SDK 35**（Platform 35 + Build-Tools 35.x）的 macOS / Linux / Windows 开发机上，均可直接使用 Gradle Wrapper 完成单测与打包：
+所有 Android Gradle 任务均由 `tools/devbox.sh` 在远端运行。远端需具备 JDK 17、Android SDK 35 和 Build-Tools 35.0.0。本机使用 SSH、rsync、Python 3 和 `pico-cli`。可用 `B612_DEVBOX` 指定 SSH 别名（默认 `devbox`），用 `B612_AVD` 和 `B612_DEVICE` 指定模拟器和序列号。
 
-```bash
-# 1. 配置本机 Android SDK 路径（如已设置 ANDROID_HOME 可跳过）
-printf "sdk.dir=%s\n" "${ANDROID_HOME}" > local.properties
-
-# 2. 运行全部 195 项 JVM 单元测试（11 个测试套件，含 0/6→6/6 全流程与 30/30 主星转移）
-./gradlew :app:testDebugUnitTest
-
-# 3. 构建 Debug APK（产物位于 app/build/outputs/apk/debug/app-debug.apk）
-./gradlew :app:assembleDebug
-
-# 4. 安装并启动到已连接的 PICO 真机或模拟器
-pico-cli app install app/build/outputs/apk/debug/app-debug.apk --replace --grant-permissions
-pico-cli app launch com.b612.echoes
-```
-
-> Release 打包（`./gradlew :app:assembleRelease`）默认产出未签名包 `app-release-unsigned.apk`（`ENABLE_DEMO_EXTRAS=false`，零 `ui-tooling` 调试类）；若需本地安装 Release 冒烟包，可追加 `-Pb612.localRelease=true` 使用 Debug 证书签名测试。
-
-### 可选：远端 DevBox 构建与 PICO 模拟器自动化验收（作者工作流）
-
-若本机未安装 Android SDK，可配合 SSH 远端 Linux 构建机与本机 `pico-cli` 运行仓库附带的自动化脚本（`B612_DEVBOX` 默认 SSH 别名 `devbox`，`B612_AVD` 默认 `Pico_Emulator_6_3`，`B612_DEVICE` 可固定序列号）：
+`release` 会在远端执行 `testDebugUnitTest`、`assembleDebug`、`lintVitalRelease` 与 `assembleRelease`，取回并校验 APK 和测试报告的 SHA-256。正式未签名包和供模拟器使用的测试签名包分别是 `app/build/outputs/apk/release/app-release-unsigned.apk` 和 `app-release-local.apk`。
 
 ```bash
 # 在远端独立目录完成单测与构建，取回校验 SHA-256，并在本机模拟器启动就绪
 ./tools/devbox.sh run
 ./tools/devbox.sh run journey      # 直接演示登船、巡航、着陆、地表闪现与返航
 
-# 仅远端测试、构建并取回 Debug / Release 产物与 JUnit 报告
+# 检查渲染与音频帧回调，再远端测试、构建并取回 APK 与 JUnit 报告
+python3 tools/audit_frame_paths.py
 ./tools/devbox.sh build
 ./tools/devbox.sh release
 
 # 安装测试签名 Release 并运行自动化端到端验收（journey + finale 25 秒合奏）
 ./tools/emulator.sh verify
+# 可选。复核已安装包，按顺序采集四组演示的截图与日志，保存在 app/build/performances-*/
+python3 tools/capture_performances.py awaken shortwave sunset finale_wide
+./tools/emulator.sh launch         # 返回常规游戏
 ./tools/emulator.sh launch landing # 直接跳转指定演示模式（省略参数则启动常规游戏）
 ```
 
@@ -226,7 +218,9 @@ pico-cli app launch com.b612.echoes
 | `autopilot` / `landing` | 带切向侧漂的三阶段自动驾驶起点 / 玫瑰星脚下圆窗降落辅助 |
 | `rose`、`twilight`、`ring`、`well`、`ridge` | 对应主星近轨接近视角 |
 | `station` / `sun_station` / `berth` / `shadow` | 第 44 次日落太阳站外景、靠泊点或 B-613 暗影星 |
-| `finale` | 预置 6/6 信号的近太阳星海合鸣演示 |
+| `awaken` / `sunset` / `shortwave` | 以步行视角启动，1.6 秒后分别触发玫瑰、露台留声机或暗影星围巾的实际收录流程 |
+| `finale` | 预置 6/6 信号，从太阳近轨启动合鸣 |
+| `finale_wide` | 从距日心 616 m 处起步，预热 4 秒后发出常规伴航指令，观察完整星桥和莲华 |
 
 进入演示模式后，按数字键 **1–6** 可直达六颗主星，**7 / 8** 前往两处隐藏彩蛋，**0** 结束演示并恢复原存档。模拟器默认以键盘模式启动并保留头显姿态跟踪。Debug 和测试签名 Release（`app-release-local.apk`）支持 `demo_mode` 和 `--ez keyboard_only false`。检查首次启动的裸手教程时请省略 `demo_mode`。正式未签名 Release 忽略这两项参数。
 

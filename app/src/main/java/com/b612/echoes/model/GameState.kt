@@ -14,13 +14,16 @@ enum class GamePhase {
 enum class FlightSubMode(val readout: String) {
     MANUAL("手动驾驶"),
     MATCHING_VELOCITY("匹配速度"),
+    AUTO_DEPART("自动升空脱离"),
     AUTOPILOT_ALIGN("第1阶段 · 校准飞行轨道"),
     AUTOPILOT_ACCEL("第2阶段 · 加速冲向目的地"),
     AUTOPILOT_BRAKE("第3阶段 · 发射反推火箭"),
     AUTOPILOT_COMPLETE("自动驾驶完成"),
+    AUTO_LANDING("自动对准着陆"),
+    FINALE_VOYAGE("星海合鸣 · 终章巡礼"),
     LANDING_ASSIST("降落模式");
 
-    val automatic get() = this in AUTOPILOT_ALIGN..AUTOPILOT_COMPLETE
+    val automatic get() = this in AUTO_DEPART..FINALE_VOYAGE
 }
 
 data class Ship(
@@ -45,6 +48,7 @@ data class PlayerRig(
     val jumpHeight: Double = 0.0,
     val verticalSpeed: Double = 0.0,
     val turnLatched: Boolean = false,
+    val turnCooldown: Double = 0.0,
     val blinkStart: Double = -1.0,
     val blinkDestination: Vec? = null,
 ) {
@@ -52,8 +56,8 @@ data class PlayerRig(
 }
 
 data class ExplorationSettings(
-    val smoothMovement: Boolean = false,
-    val snapTurn: Boolean = true,
+    val smoothMovement: Boolean = true,
+    val snapTurn: Boolean = false,
     val mixedReality: Boolean = false,
 )
 
@@ -69,6 +73,9 @@ data class ShipSystems(
     val noticeUntil: Double = 0.0,
     val impactTime: Double = -1.0,
     val impactSpeed: Double = 0.0,
+    val autoLand: Boolean = false,
+    val pendingCruiseBodyId: String? = null,
+    val pendingFinaleVoyage: Boolean = false,
 ) {
     fun announce(text: String, time: Double) = copy(notice = text, noticeUntil = time + 2.0)
     fun idle() = ShipSystems(headlightsOn = headlightsOn)

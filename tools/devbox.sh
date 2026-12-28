@@ -21,7 +21,7 @@ if ! ssh "$host" "cd '$work' && bash -s -- '$mode'" <<'REMOTE'
 set -euo pipefail
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
 tasks=(testDebugUnitTest assembleDebug)
-if [[ "$1" == release ]]; then tasks+=(assembleRelease); fi
+if [[ "$1" == release ]]; then tasks+=(lintVitalRelease assembleRelease); fi
 ./gradlew "${tasks[@]}" --console=plain --max-workers=4
 tools="$ANDROID_HOME/build-tools/35.0.0"
 debug=app/build/outputs/apk/debug/app-debug.apk

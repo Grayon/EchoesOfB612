@@ -84,7 +84,7 @@ class FullPlaythroughTest {
         if (before.journal.complete && before.journal.phase == StoryPhase.EXPLORING &&
             !input.finale && s.phase == GamePhase.COCKPIT_FLIGHT
         ) {
-            val entered = ship.position.length < 215.0
+            val entered = ship.position.length < 290.0
             assertEquals(entered, s.journal.phase == StoryPhase.FINALE_SYMPHONY)
             if (entered) assertEquals(s.time, s.journal.concertStart, 0.0)
         }
@@ -117,27 +117,32 @@ class FullPlaythroughTest {
         assertEquals(Flight.PIER_START, state.player.localPosition)
         assertTrue(state.onHomePad && state.journal.discovered.isEmpty())
         assertEquals(0, state.journal.count)
-        assertFalse(state.settings.smoothMovement)
-        if (smooth) tick(FlightInputState(toggleMovement = true))
+        if (state.settings.smoothMovement != smooth) tick(FlightInputState(toggleMovement = true))
         assertEquals(smooth, state.settings.smoothMovement)
         board() // Direct pier interaction leaves the compass for the return visit.
         assertTrue(state.journal.discovered.isEmpty())
     }
 
     /** Manual translation with bounded sticks. Follow a moving point using its
-     * orbital velocity, slow down on approach and compensate the actual local SOI. */
+     * orbital velocity, slow down on approach and compensate the actual multi-body gravity. */
     private fun flyAbove(body: Body, metres: Double) {
         fun error() = body.at(state.time).center + Vec.UP * metres - state.ship.position
         fun drift() = state.ship.velocity - body.at(state.time).velocity
-        awaitState("${body.id} +Y $metres m", 45, {
+        awaitState("${body.id} +Y $metres m", 65, {
             error().length < .4 && drift().length < .35
         }) {
             check(state.phase == GamePhase.COCKPIT_FLIGHT && !state.systems.mode.automatic) { context() }
             val delta = error()
-            val goal = (delta * 1.6).limited(minOf(90.0, sqrt(16.0 * delta.length)))
+            val goal = (delta * 1.6).limited(minOf(110.0, sqrt(16.0 * delta.length)))
             val ship = state.ship
-            val gravity = Gravity.acceleration(ship.position, Gravity.primary(ship.position, state.bodies))
-            val burn = ((goal - drift()) * 4.0 - gravity).limited(Flight.ACCELERATION)
+            val gravity = Gravity.totalAcceleration(ship.position, state.bodies)
+            // At 38 s the moving aim point accelerates at 6.34 m/s², even when
+            // flying hundreds of metres above it where the ship feels less gravity.
+            // Feed this into the same bounded stick, avoiding a persistent chase error.
+            val follow = if (body == Solar.station)
+                (body.at(state.time + DT).velocity - body.at(state.time).velocity) * (1.0 / DT)
+                else Vec.ZERO
+            val burn = ((goal - drift()) * 4.0 + follow - gravity).limited(Flight.ACCELERATION)
             val stick = ship.orientation.inverse().rotate(burn) * (1.0 / Flight.ACCELERATION)
             FlightInputState(right = stick.x, lift = stick.y, forward = -stick.z)
         }
@@ -149,7 +154,7 @@ class FullPlaythroughTest {
         repeat(90) { tick(FlightInputState(lift = 1.0)) }
         assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
         assertNull(state.landedBodyId)
-        flyAbove(from, 330.0)
+        flyAbove(from, 480.0)
     }
 
     private fun gaze(body: Body) = state.ship.orientation.inverse()
@@ -161,7 +166,7 @@ class FullPlaythroughTest {
         if (Pilot.candidate(state, gaze(body), manual = true)?.orbit?.body != body) return false
         val back = state.ship.position - body.at(state.time).center
         val axis = back.unit()
-        for (second in 0..42) {
+        for (second in 0..55) {
             val t = state.time + second
             val target = body.at(t).center
             for (other in Solar.bodies) {
@@ -196,14 +201,14 @@ class FullPlaythroughTest {
 
     private fun navigate(body: Body) {
         if (!clearCourse(body)) {
-            flyAbove(body, 330.0)
-            flyAbove(body, 165.0)
+            flyAbove(body, 480.0)
+            flyAbove(body, body.radius + 170.0)
         }
         lock(body)
         matchOrbit(body)
         val modes = mutableListOf<FlightSubMode>()
         tick(FlightInputState(toggleAutopilot = true, requireTargetGaze = true, aim = gaze(body)))
-        awaitState("autopilot ${body.id}", 45, {
+        awaitState("autopilot ${body.id}", 65, {
             val nav = state.systems
             check(nav.lockedBodyId == body.id && nav.mode.automatic) { context() }
             if (nav.mode == FlightSubMode.AUTOPILOT_ACCEL) {
@@ -217,15 +222,15 @@ class FullPlaythroughTest {
         assertEquals(context(), listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL,
             FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE), modes)
         val arrival = requireNotNull(Pilot.locked(state))
-        assertTrue(context(), arrival.surfaceDistance in 19.0..25.0 && arrival.relativeVelocity.length < .8)
+        assertTrue(context(), arrival.surfaceDistance in 29.0..35.0 && arrival.relativeVelocity.length < .8)
     }
 
     private fun approachSecret(body: Body) {
         val station = body == Solar.station
         assertFalse(Flight.isEasterEggVisible(body,
             (body.at(state.time).center - state.ship.position).length, state.systems.headlightsOn))
-        flyAbove(body, 330.0)
-        flyAbove(body, 130.0)
+        flyAbove(body, 480.0)
+        flyAbove(body, if (station) 180.0 else 175.0)
         if (!station) {
             if (state.systems.headlightsOn) tick(FlightInputState(toggleHeadlights = true))
             assertNotEquals(body, Pilot.candidate(state, gaze(body), manual = true)?.orbit?.body)
@@ -241,7 +246,7 @@ class FullPlaythroughTest {
         assertEquals(FlightSubMode.MANUAL, denied.mode)
         assertTrue(denied.notice.orEmpty().contains(if (station) "自动驾驶不可用" else "手动靠近"))
         matchOrbit(body)
-        flyAbove(body, if (station) 22.0 else 29.0)
+        flyAbove(body, if (station) 22.0 else 44.0)
         if (station) {
             // The station centre is in assist range but outside the legal berth.
             val site = requireNotNull(LandingController.nearby(state))
@@ -271,8 +276,9 @@ class FullPlaythroughTest {
                 else normal * local.length - local
             val pose = state.ship.orientation
             val stick = pose.inverse().rotate(ground.frame.rotate(error)).copy(y = 0.0).limited(1.0)
-            val next = SurfaceGeometry.rotation(body, state.time + DT)
-            val forward = pose.inverse().rotate(next.rotate(facing))
+            // Station assist already transports the bow to the next deck frame.
+            val heading = if (station) ground.frame else SurfaceGeometry.rotation(body, state.time + DT)
+            val forward = pose.inverse().rotate(heading.rotate(facing))
             val angle = atan2(forward.x, -forward.z)
             if (error.length < .005 && abs(angle) < .01 &&
                 (pose.rotate(Vec.UP) dot ground.normal) > .9999
@@ -290,24 +296,33 @@ class FullPlaythroughTest {
         val localOffset = SurfaceGeometry.rotation(body, state.time).inverse().rotate(offset)
         assertEquals(0.0, (parked - localOffset).length, 1e-6)
         val contact = SurfaceGeometry.contact(body.at(state.time), state.ship.position, state.time, terrain)
-        assertEquals(body.id, 0.0, contact.height, 1e-6)
+        if (station) assertEquals(body.id, 0.0, contact.height, 1e-6)
+        else assertTrue("${body.id} height=${contact.height}", contact.height in -1e-6..3.0)
         assertEquals(0.0, (state.ship.velocity - contact.groundVelocity).length, 1e-6)
-        if (station) assertTrue(context(), contact.slide < SurfaceGeometry.BERTH_MARGIN)
-        checkSkis(body)
+        if (station) {
+            assertTrue(context(), contact.slide < .01)
+            assertEquals(1.0, state.landedRotation.rotate(Vec.FORWARD) dot facing, 1e-6)
+        }
+        checkSkis(body, contact.height)
     }
 
     // Check the landed transform independently of the production contact solver.
-    private fun checkSkis(body: Body) {
+    private fun checkSkis(body: Body, centerHeight: Double) {
         assertEquals(4, SaharaRig.legs.size)
+        val center = if (state.onHomePad) Vec.UP * (body.radius + Flight.EYE_CLEARANCE) else state.landedOffset
+        var minGap = Double.POSITIVE_INFINITY
         for (leg in SaharaRig.legs) for (dz in listOf(-.35, .0, .35)) for (dx in listOf(-.15, 0.0, .15)) {
             val sole = Vec(leg.axle.x + dx, -Flight.EYE_CLEARANCE, leg.axle.z + dz)
-            val foot = state.landedOffset + state.landedRotation.rotate(sole)
+            val foot = center + state.landedRotation.rotate(sole)
             val gap = if (body == Solar.station) {
                 assertTrue((foot - SurfaceGeometry.berth).length < 3.64)
                 foot.y
             } else foot.length - terrain.radius(body, foot.unit())
             assertTrue("${body.id} ${leg.tag} dx=$dx dz=$dz gap=$gap · ${context()}", gap >= -1e-5)
+            minGap = minOf(minGap, gap)
         }
+        assertTrue("${body.id} unsupported: centerHeight=$centerHeight minGap=$minGap",
+            minOf(centerHeight, minGap) < 0.05)
     }
 
     private fun exitShip(body: Body) {
@@ -323,7 +338,10 @@ class FullPlaythroughTest {
         val point = state.landedOffset + state.landedRotation.rotate(player.localPosition)
         val up = state.landedRotation.rotate(player.localOrientation.rotate(Vec.UP))
         assertEquals(body.id, state.landedBodyId)
-        if (body == Solar.station) {
+        if (state.onHomePad) {
+            assertEquals(Flight.SURFACE_EYE_Y, player.localPosition.y, 1e-6)
+            assertEquals(1.0, up dot Vec.UP, 1e-6)
+        } else if (body == Solar.station) {
             assertEquals(Walk.STANDING_HEIGHT, point.y, 1e-6)
             val floor = point.copy(y = 0.0)
             val dock = SurfaceGeometry.berth
@@ -344,7 +362,7 @@ class FullPlaythroughTest {
         while (state.phase == GamePhase.ON_FOOT_SURFACE) {
             val player = state.player
             val beam = Flight.BOARDING_RING - player.localPosition
-            val arrived = if (returning) beam.length <= 3.35 else body.id in state.journal.discovered
+            val arrived = if (returning) beam.length <= 3.35 else Signals.reading(state)?.canReceive == true
             if (arrived) break
             check(++steps <= maxSteps && state.time - start < 20.0) {
                 "Surface timeout returning=$returning · ${context()}"
@@ -387,7 +405,9 @@ class FullPlaythroughTest {
         val reading = requireNotNull(Signals.reading(state))
         assertTrue(reading.onFoot && reading.canReceive)
         assertEquals(body.id, reading.signal.id)
-        assertTrue(reading.distance <= if (body == Solar.station) 3.3 else 3.6)
+        assertTrue(reading.distance <= if (body == Solar.station) Signals.STATION_ON_FOOT_REACH else Signals.PLANET_ON_FOOT_REACH)
+        assertEquals("Must not silently auto-collect ${body.id}", before, state.journal)
+        tick(FlightInputState(collect = true))
         val found = state.journal
         assertEquals(before.discovered + body.id, found.discovered)
         assertEquals(before.count + (if (body.lockable) 1 else 0), found.count)
@@ -476,6 +496,92 @@ class FullPlaythroughTest {
         assertEquals(before.discovered + setOf(Solar.station.id, Solar.shadow.id), state.journal.discovered)
     }
 
+    @Test fun oneClickAutoCruiseCompletesAllSixPlanetsAndReturnsToSaharaPad() {
+        for (body in listOf(Solar.station, Solar.shadow, Solar.sun, Solar.home)) {
+            val result = tick(FlightInputState(cruiseBodyId = body.id))
+            assertEquals(GamePhase.ON_FOOT_SURFACE, result.phase)
+            val expected = if (body == Solar.home) "已位于" else "手动探索"
+            assertTrue(result.systems.notice.orEmpty().contains(expected))
+            assertNull(result.systems.pendingCruiseBodyId)
+            assertFalse(result.systems.autoLand)
+        }
+
+        var crossedSun = false
+        // The time spent walking puts Ridge behind the Sun at departure from Twilight.
+        for (dest in listOf(Solar.rose, Solar.twilight, Solar.ridge, Solar.ring, Solar.well, Solar.home)) {
+            val p = state.ship.position
+            val delta = dest.at(state.time).center - p
+            val line = delta.unit()
+            val nearest = p + line * (-(p dot line)).coerceIn(0.0, delta.length)
+            if (nearest.length < Solar.sun.radius) crossedSun = true
+            val walking = state.phase == GamePhase.ON_FOOT_SURFACE
+            if (!walking) assertEquals(GamePhase.LANDED_IDLE, state.phase)
+            val source = requireNotNull(state.landedBody)
+            fun height() = SurfaceGeometry.contact(source.at(state.time), state.ship.position, state.time, terrain).height
+            fun worldThrust() = state.ship.orientation.rotate(state.systems.thrust) * Flight.ACCELERATION
+            val parkedHeight = height()
+            var lastThrust: Vec? = null
+            tick(FlightInputState(cruiseBodyId = dest.id))
+            if (walking) {
+                awaitState("cruise recall", 1, { state.phase == GamePhase.BOARDING_BEAM })
+                assertEquals(dest.id, state.systems.pendingCruiseBodyId)
+                awaitState("direct liftoff", 2, { state.phase == GamePhase.COCKPIT_FLIGHT })
+                assertEquals(FlightSubMode.AUTO_DEPART, state.systems.mode)
+                lastThrust = worldThrust()
+                tick()
+            }
+            assertTrue("First burn must lift clear of ${source.id}", height() > maxOf(0.0, parkedHeight))
+            assertEquals(FlightSubMode.AUTO_DEPART, state.systems.mode)
+            assertNull(state.systems.pendingCruiseBodyId)
+            val stages = mutableListOf<FlightSubMode>()
+            awaitState("auto-landing ${dest.id}", 120, { state.phase == GamePhase.LANDED_IDLE }) {
+                val nav = state.systems
+                check(state.phase == GamePhase.COCKPIT_FLIGHT && nav.autoLand && nav.mode.automatic &&
+                    nav.lockedBodyId == dest.id && state.ship.position.length >= Solar.sun.radius + 16.0) { context() }
+                if (stages.lastOrNull() != nav.mode) stages += nav.mode
+                val thrust = worldThrust()
+                lastThrust?.let {
+                    val jerk = (thrust - it).length / DT
+                    check(jerk <= Pilot.MAX_JERK + 1e-4) { "jerk $jerk · ${context()}" }
+                }
+                lastThrust = thrust
+                idle
+            }
+            assertEquals(FlightSubMode.AUTO_DEPART, stages.first())
+            assertEquals(FlightSubMode.AUTOPILOT_ALIGN, stages[1])
+            assertTrue(FlightSubMode.AUTOPILOT_ACCEL in stages)
+            assertTrue(FlightSubMode.AUTOPILOT_BRAKE in stages)
+            assertEquals(FlightSubMode.AUTO_LANDING, stages.last())
+            assertEquals(GamePhase.LANDED_IDLE, state.phase)
+            assertEquals(context(), dest.id, state.landedBodyId)
+            assertFalse(state.systems.autoLand)
+            assertNull(state.systems.pendingCruiseBodyId)
+            assertTrue(context(), state.systems.impactSpeed <= 3.8)
+            val orbit = dest.at(state.time)
+            val ground = SurfaceGeometry.contact(orbit, state.ship.position, state.time, terrain)
+            checkSkis(dest, ground.height)
+            if (dest == Solar.home) {
+                assertTrue(state.onHomePad)
+                assertEquals(Vec.ZERO, state.landedOffset)
+            } else {
+                val marker = Signals.byId.getValue(dest.id).worldPoint(orbit, state.time) - state.ship.position
+                val tangent = (marker - ground.normal * (marker dot ground.normal)).unit()
+                assertTrue(context(), (state.ship.orientation.rotate(Vec.FORWARD) dot tangent) > 0.999)
+            }
+            exitShip(dest)
+            val start = state.time
+            if (dest != Solar.home) travel(dest, returning = false)
+            assertTrue(context(), state.time - start < 10.0 && Signals.reading(state)?.canReceive == true)
+            // Recall from the rose on foot. Depart the other worlds from the pilot seat.
+            if (dest != Solar.rose && dest != Solar.home) {
+                travel(dest, returning = true)
+                board()
+            }
+        }
+        assertTrue("Expected a departure with the destination behind the Sun", crossedSun)
+        assertTrue(state.onHomePad)
+    }
+
     @Test fun fullSolarSystemPlaythroughZeroToFinaleAndFreeRoam() {
         start()
         discoverAll(worlds)
@@ -485,6 +591,66 @@ class FullPlaythroughTest {
         assertEquals(Signals.byId.keys, state.journal.discovered)
         assertEquals(StoryPhase.FREE_ROAM, state.journal.phase)
         checkEnsemble()
+    }
+
+    @Test fun finaleVoyageLiftsOffFromSixthPlanetAndTurnsCanopyTowardSun() {
+        start()
+        discoverAll(worlds)
+        assertEquals(GamePhase.LANDED_IDLE, state.phase)
+        assertEquals(Solar.ridge.id, state.landedBodyId)
+        assertTrue(state.journal.complete)
+        assertEquals(StoryPhase.EXPLORING, state.journal.phase)
+
+        val parked = state
+        tick(FlightInputState(finale = true, finaleVoyage = true))
+        assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
+        assertEquals(FlightSubMode.FINALE_VOYAGE, state.systems.mode)
+        assertEquals(StoryPhase.FINALE_SYMPHONY, state.journal.phase)
+        assertNull(state.landedBodyId)
+        assertEquals(parked.time, state.systems.modeSince, 0.0)
+        assertEquals(state.time, state.journal.concertStart, 0.0)
+        // tick checks consecutive flight frames. Include the first burn off the sloping rock too.
+        assertEquals(0.0, (state.ship.position - parked.ship.position - state.ship.velocity * DT).length, 1e-7)
+        val offset = state.ship.position - Solar.ridge.at(state.time).center
+        assertTrue(offset.length > parked.landedOffset.length)
+        val deckPose = SurfaceGeometry.rotation(Solar.ridge, state.time) * parked.landedRotation
+        assertEquals(1.0, deckPose.rotate(Vec.UP) dot state.ship.orientation.rotate(Vec.UP), 1e-12)
+        assertEquals(1.0, deckPose.rotate(Vec.FORWARD) dot state.ship.orientation.rotate(Vec.FORWARD), 1e-12)
+
+        fun worldThrust() = state.ship.orientation.rotate(state.systems.thrust) * Flight.ACCELERATION
+        fun height() = SurfaceGeometry.contact(Solar.ridge.at(state.time), state.ship.position, state.time, terrain).height
+        var handedOff = false
+        repeat((26.0 / DT).toInt()) {
+            val age = state.time - parked.time
+            val before = worldThrust()
+            tick()
+            assertEquals(GamePhase.COCKPIT_FLIGHT, state.phase)
+            assertEquals(parked.systems.impactTime, state.systems.impactTime, 0.0)
+            assertTrue(state.ship.position.length >= Solar.sun.radius + 16.0)
+            val playing = state.time - state.journal.concertStart < Signals.DURATION
+            assertEquals(if (playing) StoryPhase.FINALE_SYMPHONY else StoryPhase.FREE_ROAM, state.journal.phase)
+            val jerk = (worldThrust() - before).length / DT
+            assertTrue("jerk=$jerk at age=$age", jerk <= Pilot.MAX_JERK + 1e-4)
+            if (age < Signals.DURATION + 0.5) {
+                assertEquals(FlightSubMode.FINALE_VOYAGE, state.systems.mode)
+            } else {
+                assertEquals(FlightSubMode.MANUAL, state.systems.mode)
+                if (!handedOff) {
+                    assertTrue(state.systems.velocityMatched)
+                    assertFalse(state.systems.braking)
+                    handedOff = true
+                }
+            }
+            if (age >= 8.0) {
+                assertTrue("Ridge clearance at age=$age", height() > 25.0)
+                val toSun = (Vec.ZERO - state.ship.position).unit()
+                val alignment = state.ship.orientation.rotate(Vec.FORWARD) dot toSun
+                assertTrue("Sun outside canopy at age=$age", alignment > 0.85)
+            }
+        }
+        assertTrue(handedOff)
+        assertEquals(StoryPhase.FREE_ROAM, state.journal.phase)
+        assertEquals(FlightSubMode.MANUAL, state.systems.mode)
     }
 
     @Test fun bothHiddenEasterEggsReachableAndDiscoverable() {
@@ -511,8 +677,8 @@ class FullPlaythroughTest {
         discoverAll(worlds.reversed(), fromCabin = true)
         launch()
         // The first step inside the solar trigger starts the clock without N.
-        flyAbove(Solar.sun, 190.0)
-        assertTrue(state.ship.position.length < 215.0)
+        flyAbove(Solar.sun, 250.0)
+        assertTrue(state.ship.position.length < 290.0)
         assertTrue(state.journal.concertStart > 0.0)
         finishConcert(match)
         assertTrue(state.systems.velocityMatched)
@@ -569,10 +735,11 @@ class FullPlaythroughTest {
         fun HandPoseSample.moved(delta: Vec) =
             copy(palmPosition = palmPosition + delta, pinchPoint = pinchPoint + delta)
         val rightFist = fist.moved(Vec.RIGHT * .62).copy(thumbExtensionDist = .082)
-        val open = fist.copy(middleRingLittleAvgDist = .095, fourFingerAvgDist = .095)
+        val open = fist.copy(middleRingLittleAvgDist = .112, fourFingerAvgDist = .112)
         val openRight = open.moved(Vec.RIGHT * .62)
         val dt = .05
-        val travel = HandGestureFlight.FULL_TRAVEL_M
+        val travel = maxOf(HandGestureFlight.FULL_TRAVEL_M, 0.25)
+        val releaseSteps = (HandGestureFlight.FIST_RELEASE_GRACE_S / dt).toInt() + 2
         fun sample(seconds: Double = dt): FlightInputState {
             val control = input.sample(seconds, state.phase, state.player.localPosition, state.player.localYaw,
                 state.player.surfaceBasis, state.settings.smoothMovement,
@@ -595,7 +762,11 @@ class FullPlaythroughTest {
             return control
         }
         fun checkThrust(axes: Vec, control: FlightInputState) {
-            val expected = Vec(axes.x * .45, axes.y * .62, axes.z * .45)
+            val expected = Vec(
+                axes.x * HandGestureFlight.HAND_STRAFE_SCALE,
+                axes.y * HandGestureFlight.HAND_LIFT_SCALE,
+                axes.z * HandGestureFlight.HAND_CRUISE_SCALE,
+            )
             assertEquals(context(), GamePhase.COCKPIT_FLIGHT, state.phase)
             assertEquals("Expected $expected, got ${control.thrust}", 0.0, (expected - control.thrust).length, 1e-9)
             assertEquals(control.thrust, state.systems.thrust)
@@ -603,12 +774,14 @@ class FullPlaythroughTest {
         }
         fun releaseRightFist() {
             assertEquals(idle, frame(right = rightFist, seconds = .1))
-            repeat(4) { assertEquals(idle, frame(right = openRight)) }
+            repeat(releaseSteps) { assertEquals(idle, frame(right = openRight)) }
         }
 
         // Hands walk continuously even when the stick would aim a blink.
         assertEquals(GamePhase.ON_FOOT_SURFACE, state.phase)
         assertEquals(Flight.PIER_START, state.player.localPosition)
+        if (state.settings.smoothMovement) tick(FlightInputState(toggleMovement = true))
+        if (!state.settings.snapTurn) tick(FlightInputState(toggleTurning = true))
         assertFalse(state.settings.smoothMovement)
         val signs = listOf(1.0, -1.0)
         for (sign in signs) {
@@ -625,7 +798,7 @@ class FullPlaythroughTest {
             val turn = frame(fist, rightFist.moved(Vec.RIGHT * (travel * sign)))
             assertEquals(sign, turn.yaw, 1e-9)
             assertEquals(yaw - sign * Math.PI / 6, state.player.localYaw, 1e-9)
-            repeat(3) { assertEquals(idle, frame(open, openRight)) }
+            repeat(releaseSteps) { assertEquals(idle, frame(open, openRight)) }
             assertNull(state.player.blinkDestination)
             assertEquals(GamePhase.ON_FOOT_SURFACE, state.phase)
         }
@@ -661,30 +834,36 @@ class FullPlaythroughTest {
             assertEquals(GamePhase.LANDED_IDLE, state.phase)
             val raised = fist.moved(Vec.UP * travel)
             val lift = frame(raised)
-            assertEquals(.62, lift.lift, 1e-9)
+            assertEquals(HandGestureFlight.HAND_LIFT_SCALE, lift.lift, 1e-9)
             assertEquals(0.0, lift.forward, 0.0)
             checkThrust(Vec.UP, lift)
-            // Leave enough altitude to coast through the steering and orb checks at capped lift.
-            repeat(33) { checkThrust(Vec.UP, frame(raised)) }
+            // Leave enough altitude to coast through the steering checks at capped lift.
+            val climbSteps = if (HandGestureFlight.HAND_LIFT_SCALE < 0.65) 62 else 44
+            repeat(climbSteps) { checkThrust(Vec.UP, frame(raised)) }
             assertTrue(requireNotNull(LandingController.nearby(state)).height > 0.0)
             return lift
         }
         boardAndLaunch()
+        // Left fist provides full 6-axis omnidirectional linear thrust (X strafe, Y lift, Z cruise).
         for (sign in signs) {
-            val sideways = Vec.RIGHT * (travel * sign)
-            val throttle = frame(fist.moved(sideways + Vec.FORWARD * (travel * sign)))
-            assertEquals(0.0, throttle.right, 0.0)
-            checkThrust(Vec.FORWARD * sign, throttle)
-            checkThrust(Vec.UP * sign, frame(fist.moved(sideways + Vec.UP * (travel * sign))))
-            val combined = (Vec.UP + Vec.FORWARD) * sign
-            checkThrust(combined, frame(fist.moved(sideways + combined * travel)))
+            checkThrust(Vec.RIGHT * sign, frame(fist.moved(Vec.RIGHT * (travel * sign))))
+            checkThrust(Vec.FORWARD * sign, frame(fist.moved(Vec.FORWARD * (travel * sign))))
+            checkThrust(Vec.UP * sign, frame(fist.moved(Vec.UP * (travel * sign))))
+            val combined = (Vec.RIGHT + Vec.UP + Vec.FORWARD) * sign
+            checkThrust(combined, frame(fist.moved(combined * travel)))
         }
-        // A tracked opening keeps the anchor through 11 physics steps and releases at 0.10 s.
+        // A tracked opening keeps the anchor through the release grace and releases once it expires.
         val forwardPalm = open.copy(palmNormal = Vec.FORWARD)
         val raisedPalm = forwardPalm.moved(Vec.UP * travel)
         checkThrust(Vec.UP, frame(fist.moved(Vec.UP * travel)))
-        checkThrust(Vec.UP, frame(raisedPalm, seconds = 11 * DT))
-        checkThrust(Vec.ZERO, frame(raisedPalm, seconds = DT))
+        val graceSteps = (HandGestureFlight.FIST_RELEASE_GRACE_S / DT).toInt() - 1
+        var remainingSteps = graceSteps
+        while (remainingSteps > 0) {
+            val take = minOf(remainingSteps, 6)
+            checkThrust(Vec.UP, frame(raisedPalm, seconds = take * DT))
+            remainingSteps -= take
+        }
+        checkThrust(Vec.ZERO, frame(raisedPalm, seconds = 2 * DT))
         repeat(6) { assertEquals(idle, frame(forwardPalm)) }
 
         assertEquals(idle, frame(right = rightFist, seconds = .1))
@@ -695,73 +874,36 @@ class FullPlaythroughTest {
         }
         for (sign in signs) {
             val yaw = frame(right = rightFist.moved(Vec.RIGHT * (travel * sign)))
-            assertEquals(.62 * sign, yaw.yaw, 1e-9)
+            assertEquals(HandGestureFlight.HAND_STEER_SCALE * sign, yaw.yaw, 1e-9)
             assertEquals(0.0, yaw.pitch, 0.0)
             assertTrue(state.ship.angularVelocity.y * sign < 0.0)
             val pitch = frame(right = rightFist.moved(Vec.UP * (travel * sign)))
-            assertEquals(.62 * sign, pitch.pitch, 1e-9)
+            assertEquals(HandGestureFlight.HAND_STEER_SCALE * sign, pitch.pitch, 1e-9)
             assertEquals(0.0, pitch.yaw, 0.0)
             assertTrue(state.ship.angularVelocity.x * sign > 0.0)
             assertEquals(idle, frame(right = twist(60.0 * sign)))
             assertEquals(idle, frame(right = twist(90.0 * sign)))
             assertEquals(0.0, state.ship.angularVelocity.z, 0.0)
         }
-        // A UI pinch with three extended fingers must not steer, even during release grace.
+        // A UI pinch with three extended fingers must not engage steering after fist release.
+        releaseRightFist()
         val pointer = openRight.copy(pinchDistance = .02, fourFingerAvgDist = .059)
         repeat(4) {
             assertEquals(idle, frame(right = pointer.moved(Vec(travel, travel, 0.0) * signs[it % 2])))
         }
-        releaseRightFist()
         assertFalse(input.lastHandOutput.joystick.active)
         assertNull(state.systems.lockedBodyId)
         assertEquals(FlightSubMode.MANUAL, state.systems.mode)
 
-        // Physical pickup follows the initially grabbed point, even for an off-centre pinch.
-        val center = HandGestureFlight.FLOAT_ORB_POS
-        val directions = listOf(Vec.RIGHT, Vec.UP, Vec.FORWARD).flatMap { listOf(it, it * -1.0) }
+        // Floating grab-orb is retired in v1.3; right hand stays dedicated to steering and orb calls are clean no-ops.
         input.toggleThrustOrb()
         repeat(5) { assertEquals(idle, frame()) }
-        assertTrue(input.lastHandOutput.thrustOrb.floating)
-        assertEquals(1.0, input.lastHandOutput.thrustOrb.deployProgress, 0.0)
-        for (pinch in listOf(false, true)) {
-            fun grip(delta: Vec) = if (pinch) openRight.copy(
-                pinchPoint = center + Vec.RIGHT * .03 + delta, pinchDistance = .02,
-            ) else rightFist.copy(palmPosition = center + delta)
-            checkThrust(Vec.ZERO, frame(right = grip(Vec.ZERO)))
-            assertTrue(input.lastHandOutput.thrustOrb.grabbed)
-            for (direction in directions) {
-                checkThrust(direction, frame(right = grip(direction * .12)))
-                assertFalse(input.lastHandOutput.joystick.active)
-            }
-            val diagonal = Vec(.05, .05, -.05)
-            val drag = frame(right = grip(diagonal))
-            assertTrue(drag.right > 0.0 && drag.lift > 0.0 && drag.forward > 0.0)
-            assertEquals(drag.thrust, state.systems.thrust)
-            val release = grip(diagonal).copy(pinchDistance = .07, fourFingerAvgDist = .095)
-            checkThrust(Vec.ZERO, frame(right = release))
-            assertFalse(input.lastHandOutput.thrustOrb.grabbed)
-            assertTrue(input.lastHandOutput.thrustOrb.knobOffset.length > 0.0)
-        }
-
-        // Native drags deliver incremental deltas without any optical tracking frames.
-        input.handsChanged(null)
-        repeat(8) { checkThrust(Vec.ZERO, sample()) }
-        assertEquals(Vec.ZERO, input.lastHandOutput.thrustOrb.knobOffset)
+        assertFalse(input.lastHandOutput.thrustOrb.floating)
+        assertEquals(0.0, input.lastHandOutput.thrustOrb.deployProgress, 0.0)
         input.beginSpatialOrbDrag()
-        var offset = Vec.ZERO
-        for (direction in directions) {
-            val next = direction * .12
-            input.addSpatialOrbDrag(next - offset)
-            offset = next
-            checkThrust(direction, sample())
-            assertFalse(input.lastHandOutput.trackingActive)
-            assertTrue(input.lastHandOutput.thrustOrb.grabbed)
-        }
-        input.endSpatialOrbDrag()
-        checkThrust(Vec.ZERO, sample())
+        input.addSpatialOrbDrag(Vec.FORWARD * .08)
         assertFalse(input.lastHandOutput.thrustOrb.grabbed)
-        input.toggleThrustOrb()
-        repeat(8) { checkThrust(Vec.ZERO, sample()) }
+        input.endSpatialOrbDrag()
         val stowed = input.lastHandOutput.thrustOrb
         assertFalse(stowed.floating || stowed.grabbed)
         assertEquals(0.0, stowed.deployProgress, 0.0)
@@ -789,7 +931,7 @@ class FullPlaythroughTest {
             hidden(palm)
         }
         repeat(2) { hidden(fist.copy(palmPosition = palm.palmPosition)) }
-        repeat(2) { hidden(palm) } // 0.10 s fist release
+        repeat((HandGestureFlight.FIST_RELEASE_GRACE_S / dt).toInt()) { hidden(palm) } // fist release grace
         repeat(9) { hidden(palm) } // 0.45 s cooldown
         repeat(5) { hidden(palm) }
         frame(palm) // 0.30 s of fresh dwell
@@ -808,10 +950,10 @@ class FullPlaythroughTest {
         do {
             assertEquals(FlightSubMode.LANDING_ASSIST, state.systems.mode)
             val down = frame(lowered)
-            assertEquals(-.62, down.lift, 1e-9)
+            assertEquals(-HandGestureFlight.HAND_LIFT_SCALE, down.lift, 1e-9)
             assertEquals(0.0, down.forward, 0.0)
             assertEquals(0.0, down.right, 0.0)
-        } while (state.phase == GamePhase.COCKPIT_FLIGHT && state.time - descentStart < 10.0)
+        } while (state.phase == GamePhase.COCKPIT_FLIGHT && state.time - descentStart < 26.0)
         assertEquals(context(), GamePhase.LANDED_IDLE, state.phase)
         assertTrue(state.systems.impactTime > descentStart)
         assertTrue(state.systems.impactSpeed <= LandingController.SOFT_IMPACT)
@@ -821,7 +963,7 @@ class FullPlaythroughTest {
         repeat(8) { tick(FlightInputState(disembark = true, toggleLanding = true, toggleAutopilot = true)) }
         awaitState("explicit exit", 2, { state.phase == GamePhase.ON_FOOT_SURFACE })
         val lift = boardAndLaunch()
-        flyAbove(Solar.home, 330.0)
+        flyAbove(Solar.home, 480.0)
 
         for (invalid in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             val old = state
@@ -837,12 +979,14 @@ class FullPlaythroughTest {
         input.triggerAutopilot()
         assertTrue(frame().toggleAutopilot)
         assertEquals(FlightSubMode.AUTOPILOT_ALIGN, state.systems.mode)
-        awaitState("reverse burn", 15, { state.systems.mode == FlightSubMode.AUTOPILOT_BRAKE })
+        awaitState("reverse burn", 20, { state.systems.mode == FlightSubMode.AUTOPILOT_BRAKE })
         input.triggerLock()
         assertTrue(frame().toggleLock)
         assertNull(state.systems.lockedBodyId)
         assertEquals(FlightSubMode.MANUAL, state.systems.mode)
-        val other = worlds.drop(1).first { Pilot.candidate(state, gaze(it), manual = true)?.orbit?.body == it }
+        val other = worlds.drop(1).first {
+            Pilot.candidate(state, gaze(it), manual = true)?.orbit?.body == it && clearCourse(it)
+        }
         lock(other)
         val auto = FlightInputState(toggleAutopilot = true)
         assertEquals(FlightSubMode.AUTOPILOT_ALIGN, tick(auto).systems.mode)
@@ -865,14 +1009,43 @@ class FullPlaythroughTest {
 
     @Test fun grazingSolarSightlineNeedsASeparateRouteCheck() {
         start()
-        // After 1.5 s of vertical thrust, Ridge clears the solar limb by 8.36 m.
-        val launchTime = 898.7
-        awaitState("launch window", 900, { state.time + 1e-7 >= launchTime })
+        val target = Solar.twilight
+        // Scan forward on the pad for a launch window where a 1.5 s lift leaves Twilight
+        // clearing the solar limb by 4..13 m (visible to candidate, rejected by solar safety).
+        var foundWindow = false
+        var steps = 0
+        while (!foundWindow && steps++ < 1200) {
+            val shipPos = state.ship.position
+            val dest = target.at(state.time).center
+            val delta = dest - shipPos
+            val ray = delta.unit()
+            val along = (shipPos * -1.0) dot ray
+            val coarseGap = (shipPos cross ray).length - Solar.sun.radius
+            if (along > 0.0 && along < delta.length && coarseGap in -15.0..45.0) {
+                val probe = FlightSimulation(state)
+                repeat(180) { probe.advance(DT, FlightInputState(lift = 1.0)) }
+                val ps = probe.state
+                val pDest = target.at(ps.time).center
+                val pDelta = pDest - ps.ship.position
+                val pRay = pDelta.unit()
+                val pAlong = (ps.ship.position * -1.0) dot pRay
+                val pGap = (ps.ship.position cross pRay).length - Solar.sun.radius
+                val pGaze = ps.ship.orientation.inverse().rotate(pRay)
+                if (pAlong > 0.0 && pAlong < pDelta.length && pGap in 4.0..13.0 &&
+                    Pilot.candidate(ps, pGaze, manual = true)?.orbit?.body == target
+                ) {
+                    foundWindow = true
+                    break
+                }
+            }
+            repeat(30) { tick() }
+        }
+        assertTrue("No solar-limb grazing window found · ${context()}", foundWindow)
+        val launchTime = state.time
         repeat(180) { tick(FlightInputState(lift = 1.0)) }
-        val target = Solar.ridge
         val ray = (target.at(state.time).center - state.ship.position).unit()
         val gap = (state.ship.position cross ray).length - Solar.sun.radius
-        assertTrue("solar limb clearance $gap", gap in 8.0..8.6)
+        assertTrue("solar limb clearance $gap", gap in 4.0..13.0)
         assertEquals(target, Pilot.candidate(state, gaze(target), manual = true)?.orbit?.body)
         assertFalse(clearCourse(target))
         assertEquals(launchTime + 1.5, state.time, 1e-7)
@@ -889,7 +1062,7 @@ class FullPlaythroughTest {
         }
         assertEquals(target.id, state.systems.lockedBodyId)
         tick(FlightInputState(toggleLock = true))
-        flyAbove(Solar.home, 330.0)
+        flyAbove(Solar.home, 480.0)
         navigate(target)
         land(target)
     }

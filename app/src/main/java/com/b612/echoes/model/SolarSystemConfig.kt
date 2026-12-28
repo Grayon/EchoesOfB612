@@ -39,19 +39,22 @@ data class Body(
 data class OrbitState(val body: Body, val center: Vec, val velocity: Vec)
 
 object SolarSystemConfig {
-    val sun = Body("sun", "SUN", 140.0, 260.0, 18.0, spin = 180.0, lockable = false)
-    val twilight = Body("planet_twilight", "AST-329", 15.0, 48.0, 2.5, 300.0, 215.0, phase = 1.18, tilt = 0.14, spin = 25.0)
-    val rose = Body("planet_rose", "B-612", 22.0, 65.0, 3.9, 415.0, 285.0, phase = 0.42, tilt = -0.06, spin = 150.0)
-    // Sahara's prograde spin and orbit give a solar day of 1 / (1/108 - 1/360) ≈ 154.3 s.
-    val home = Body("planet_home", "SAHARA", 55.0, 135.0, 9.8, 540.0, 360.0, phase = 0.0, tilt = 0.0, spin = 108.0)
-    val well = Body("planet_well", "WELL-05", 40.0, 105.0, 6.8, 665.0, 435.0, phase = 2.05, tilt = 0.05, spin = 185.0)
-    val ring = Body("planet_ring", "RING-04", 28.0, 78.0, 4.9, 785.0, 505.0, phase = 1.26, tilt = 0.04, spin = 110.0)
-    val ridge = Body("planet_ridge", "RIDGE-06", 48.0, 120.0, 8.8, 910.0, 580.0, phase = 2.48, tilt = 0.12, spin = 240.0)
-    // Start opposite Sahara, behind the Sun. The station has a local deck and no gravity well.
-    val station = Body("station_sun", "SUN-44", 6.2, 0.0, 0.0, 178.0, 95.0, phase = PI, tilt = -0.18, lockable = false)
+    val sun = Body("sun", "SUN", 180.0, 2400.0, 10.5, spin = 300.0, lockable = false)
+    // Both angular and linear speeds decrease outwards. The six worlds retain
+    // their authored day lengths and the transfer windows used by the flight tour.
+    val twilight = Body("planet_twilight", "AST-329", 28.0, 150.0, 3.8, 440.0, 105.0, phase = 1.18, tilt = 0.14, spin = 128.0)
+    val rose = Body("planet_rose", "B-612", 40.0, 210.0, 5.4, 600.0, 150.0, phase = 0.42, tilt = -0.06, spin = 220.0)
+    // Sahara's prograde spin and orbit give a calm solar day of 1 / (1/150 - 1/210) = 525.0 s.
+    val home = Body("planet_home", "SAHARA", 90.0, 400.0, 9.8, 780.0, 210.0, phase = 0.0, tilt = 0.0, spin = 150.0)
+    val well = Body("planet_well", "WELL-05", 66.0, 300.0, 7.4, 970.0, 265.0, phase = 2.05, tilt = 0.05, spin = 260.0)
+    val ring = Body("planet_ring", "RING-04", 48.0, 230.0, 5.8, 1150.0, 320.0, phase = 1.26, tilt = 0.04, spin = 210.0)
+    val ridge = Body("planet_ridge", "RIDGE-06", 78.0, 340.0, 9.2, 1340.0, 380.0, phase = 2.48, tilt = 0.12, spin = 310.0)
+    // Start behind the Sun. T = 2π√(r³/μ) ≈ 38.067 s with μ = g☉ R☉².
+    // The 38 s orbit requires just 0.0222 m/s² above solar gravity at the station centre.
+    val station = Body("station_sun", "SUN-44", 6.2, 0.0, 0.0, 232.0, 38.0, phase = PI, tilt = -0.18, lockable = false)
     val shadow = Body(
-        "planet_shadow", "B-613", 12.0, 30.0, 2.0,
-        ridge.orbit + 110.0, ridge.period, ridge.phase, ridge.tilt, spin = 100.0, lockable = false,
+        "planet_shadow", "B-613", 22.0, 110.0, 3.2,
+        ridge.orbit + 165.0, ridge.period, ridge.phase, ridge.tilt, spin = 240.0, lockable = false,
     )
     val bodies = listOf(sun, twilight, rose, home, well, ring, ridge, station, shadow)
     fun sample(seconds: Double) = bodies.map { it.at(seconds) }

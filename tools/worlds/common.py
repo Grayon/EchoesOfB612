@@ -62,6 +62,67 @@ def save_png(path: Path, data: np.ndarray):
     )
 
 
+def save_indexed_png(path: Path, indices: np.ndarray, palette: np.ndarray):
+    """Write an 8-bit lossless palette PNG (<=256 RGB entries) for crisp compact normal/ORM maps."""
+    idx = np.ascontiguousarray(indices, dtype=np.uint8)
+    pal = np.ascontiguousarray(np.clip(palette, 0, 255), dtype=np.uint8)
+    if pal.ndim != 2 or pal.shape[1] != 3 or not (1 <= pal.shape[0] <= 256):
+        raise ValueError("Palette must have shape (1..256, 3)")
+    h, w = idx.shape
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(payload))
+            + tag
+            + payload
+            + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+        )
+
+    header = struct.pack(">IIBBBBB", w, h, 8, 3, 0, 0, 0)
+    rows = b"".join(b"\x00" + row.tobytes() for row in idx)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"PLTE", pal.tobytes())
+        + chunk(b"IDAT", zlib.compress(rows, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def quantize_normal_map(normal_rgb: np.ndarray, half_steps: int = 7, spread: float = 2.7):
+    """Quantize tangent-space normal RGB [0..255] onto a (2*half_steps+1)^2 arcsinh slope grid."""
+    side = 2 * half_steps + 1
+    if side * side > 256:
+        raise ValueError("Normal LUT exceeds 256 palette entries")
+    nm = np.asarray(normal_rgb, dtype=np.float32) / 127.5 - 1.0
+    slope = nm[..., :2] / np.maximum(0.01, nm[..., 2:3])
+    steps = np.clip(np.rint(half_steps * np.arcsinh(4.0 * slope) / spread), -half_steps, half_steps).astype(np.int32)
+    indices = ((steps[..., 0] + half_steps) * side + (steps[..., 1] + half_steps)).astype(np.uint8)
+    dx, dy = np.mgrid[-half_steps : half_steps + 1, -half_steps : half_steps + 1].astype(np.float32)
+    lut = np.stack((np.sinh(dx * spread / half_steps) / 4.0, np.sinh(dy * spread / half_steps) / 4.0, np.ones_like(dx)), -1)
+    lut /= np.linalg.norm(lut, axis=-1, keepdims=True)
+    palette = np.clip(np.rint((lut.reshape(-1, 3) + 1.0) * 127.5), 0, 255).astype(np.uint8)
+    return indices, palette
+
+
+def quantize_orm_map(ao: np.ndarray, rough: np.ndarray, ao_levels: int = 16, rough_levels: int = 16,
+                     r_min: float = 0.45, r_max: float = 0.98):
+    """Quantize non-metallic AO+Roughness onto an ao_levels x rough_levels palette (<=256 entries)."""
+    if ao_levels * rough_levels > 256:
+        raise ValueError("ORM LUT exceeds 256 palette entries")
+    ao_c = np.clip(ao, 0.0, 1.0)
+    r_c = np.clip((rough - r_min) / max(1e-5, r_max - r_min), 0.0, 1.0)
+    ai = np.clip(np.rint(ao_c * (ao_levels - 1)), 0, ao_levels - 1).astype(np.uint8)
+    ri = np.clip(np.rint(r_c * (rough_levels - 1)), 0, rough_levels - 1).astype(np.uint8)
+    indices = (ai * rough_levels + ri).astype(np.uint8)
+    ag, rg = np.mgrid[:ao_levels, :rough_levels].astype(np.float32)
+    ao_vals = np.rint(255.0 * ag / max(1, ao_levels - 1))
+    r_vals = np.rint(255.0 * (r_min + (r_max - r_min) * rg / max(1, rough_levels - 1)))
+    palette = np.clip(np.stack((ao_vals, r_vals, np.zeros_like(ao_vals)), -1).reshape(-1, 3), 0, 255).astype(np.uint8)
+    return indices, palette
+
+
 def save_jpg(path: Path, data: np.ndarray, quality: int = 90):
     """Write top-down, already sRGB-encoded RGB samples in [0, 255]."""
     h, w, channels = data.shape
@@ -200,6 +261,23 @@ def height_to_normal(height: np.ndarray, lat: np.ndarray, strength: float = 2.0)
     return np.clip((norm * 0.5 + 0.5) * 255.0, 0, 255)
 
 
+def spherical_height_to_normal(height: np.ndarray, lat: np.ndarray, strength: float = 1.0) -> np.ndarray:
+    """Isotropic tangent-space normal map for non-uniform polar-concentrated UV grids."""
+    _, w_px = height.shape
+    dh_dv, dh_du = np.gradient(height)
+    dh_du[:, 0] = 0.5 * (height[:, 1] - height[:, -1])
+    dh_du[:, -1] = 0.5 * (height[:, 0] - height[:, -2])
+    d_lon = tau / w_px
+    d_lat = np.maximum(1e-5, np.abs(np.gradient(lat, axis=0)))
+    ds_u = np.maximum(0.08 * d_lon, np.cos(lat) * d_lon)
+    ref = pi / 1024.0
+    dx = (dh_du / ds_u) * ref * strength
+    dy = (dh_dv / d_lat) * ref * strength
+    norm = np.dstack((-dx, dy, np.ones_like(height, dtype=np.float32)))
+    norm /= np.linalg.norm(norm, axis=2, keepdims=True)
+    return np.clip((norm * 0.5 + 0.5) * 255.0, 0.0, 255.0)
+
+
 def _attach_gltf_occlusion(nt, orm_sep_red_socket):
     """Expose the packed red channel to Blender's glTF exporter."""
     name = "glTF Material Output"
@@ -252,6 +330,7 @@ def make_planet_material(
     alpha_mode: str = "OPAQUE",
     double_sided: bool = False,
     alpha_cutoff: float = 0.5,
+    albedo_quality: int = 90,
 ) -> bpy.types.Material:
     """Bake byte-range color/normal maps and normalized scalar maps. RGBA always uses PNG."""
     if alpha_mode not in {"OPAQUE", "CLIP", "BLEND"}:
@@ -273,7 +352,10 @@ def make_planet_material(
     def save_color(label, pixels, use_jpg):
         jpeg = use_jpg and pixels.shape[2] == 3
         path = CACHE / f"{prefix}_{label}.{'jpg' if jpeg else 'png'}"
-        (save_jpg if jpeg else save_png)(path, pixels)
+        if jpeg:
+            save_jpg(path, pixels, quality=albedo_quality if label == "Albedo" else 90)
+        else:
+            save_png(path, pixels)
         return path
 
     p_alb = save_color("Albedo", albedo, albedo_jpg)

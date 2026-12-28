@@ -11,7 +11,7 @@ import org.junit.Test
 
 class WireframeHandAnimatorTest {
     private fun period(mode: GestureDemoMode) = when (mode) {
-        LEFT_THROTTLE -> 4.2
+        LEFT_THROTTLE -> 5.2
         RIGHT_THUMBS_UP, RIGHT_FLOATING_ORB -> 4.0
         LEFT_PALM_MENU, SURFACE_TELEPORT -> 3.4
     }
@@ -35,6 +35,7 @@ class WireframeHandAnimatorTest {
         }
         assertTrue(throttlePhase in -1f..1f)
         assertTrue(liftPhase in 0f..1f)
+        assertTrue(strafePhase in -1f..1f)
         assertTrue(joystickTilt.x in -1.0..1.0 && joystickTilt.y in -1.0..1.0)
         assertEquals(0.0, joystickTilt.z, 0.0)
         assertTrue(orbKnobOffset.length <= .052001)
@@ -42,6 +43,7 @@ class WireframeHandAnimatorTest {
         if (mode != LEFT_THROTTLE) {
             assertEquals(0f, liftPhase, 0f)
             assertEquals(0f, throttlePhase, 0f)
+            assertEquals(0f, strafePhase, 0f)
         }
         if (mode != RIGHT_THUMBS_UP) assertEquals(Vec.ZERO, joystickTilt)
         if (!orbVisible) {
@@ -107,37 +109,43 @@ class WireframeHandAnimatorTest {
             assertNotEquals(frame.hashCode(), other.hashCode())
             assertEquals(frame, evaluate(mode, 1.2))
         }
-        val lifted = evaluate(LEFT_THROTTLE, .8)
+        val lifted = evaluate(LEFT_THROTTLE, .7)
         val withoutLift = lifted.copy(liftPhase = 0f)
         assertNotEquals(lifted, withoutLift)
         assertNotEquals(lifted.hashCode(), withoutLift.hashCode())
+        val strafed = evaluate(LEFT_THROTTLE, 3.15)
+        val withoutStrafe = strafed.copy(strafePhase = 0f)
+        assertNotEquals(strafed, withoutStrafe)
+        assertNotEquals(strafed.hashCode(), withoutStrafe.hashCode())
     }
 
-    @Test fun throttleFistLiftsAndSettlesBeforeForwardAndReverseThrust() {
+    @Test fun throttleFistDemonstratesSixAxisOmnidirectionalPullsFromOrigin() {
         val frames = samples(LEFT_THROTTLE)
         for (f in listOf(frames.first(), frames.last())) {
             assertEquals(Vec.ZERO, f.handOffset)
             assertEquals(0f, f.liftPhase, 0f)
             assertEquals(0f, f.throttlePhase, 0f)
+            assertEquals(0f, f.strafePhase, 0f)
         }
         for (f in frames) {
             assertTrue(f.handRotation.rotate(Vec.FORWARD * -1.0).y < -.9)
             assertTrue(f.handRotation.rotate(Vec.UP).z < -.8)
-            assertTrue(f.liftPhase == 0f || f.throttlePhase == 0f)
-            assertEquals(0.0, f.handOffset.x, 0.0)
+            assertTrue(listOf(f.liftPhase, f.throttlePhase, f.strafePhase).count { it != 0f } <= 1)
+            assertEquals(.066 * f.strafePhase, f.handOffset.x, 1e-8)
             assertEquals(.068 * f.liftPhase, f.handOffset.y, 1e-8)
-            assertEquals(-.075 * f.throttlePhase, f.handOffset.z, 1e-8)
+            assertEquals(-.072 * f.throttlePhase, f.handOffset.z, 1e-8)
         }
         val lift = frames.indexOfFirst { it.liftPhase > .99f && it.handOffset.y > .067 }
-        val push = frames.indexOfFirst { it.throttlePhase > .99f && it.handOffset.z < -.074 }
-        val pull = frames.indexOfFirst { it.throttlePhase < -.99f && it.handOffset.z > .074 }
-        assertTrue(lift > 0 && push > lift && pull > push)
-        val endOfLift = frames.indexOfLast { it.liftPhase > 0f }
-        val startOfPush = frames.indexOfFirst { it.throttlePhase != 0f }
-        assertTrue(endOfLift + 1 < startOfPush)
-        assertEquals(Vec.ZERO, frames[endOfLift + 1].handOffset)
+        val push = frames.indexOfFirst { it.throttlePhase > .99f && it.handOffset.z < -.071 }
+        val strafe = frames.indexOfFirst { it.strafePhase > .99f && it.handOffset.x > .065 }
+        val pull = frames.indexOfFirst { it.throttlePhase < -.99f && it.handOffset.z > .071 }
+        assertTrue(lift > 0 && push > lift && strafe > push && pull > strafe)
+        assertTrue(frames.subList(lift, push).any { it.handOffset == Vec.ZERO })
+        assertTrue(frames.subList(push, strafe).any { it.handOffset == Vec.ZERO })
+        assertTrue(frames.subList(strafe, pull).any { it.handOffset == Vec.ZERO })
         assertEquals(1f, frames.maxOf { it.liftPhase }, 0f)
         assertEquals(1f, frames.maxOf { it.throttlePhase }, 0f)
+        assertEquals(1f, frames.maxOf { it.strafePhase }, 0f)
         assertEquals(-1f, frames.minOf { it.throttlePhase }, 0f)
     }
 

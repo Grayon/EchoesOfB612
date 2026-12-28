@@ -1,11 +1,17 @@
 package com.b612.echoes
 
+import com.b612.echoes.audio.CockpitAudio
+import com.b612.echoes.audio.CockpitAudioModel
+import com.b612.echoes.audio.PropulsionAudioInput
 import com.b612.echoes.input.FlightDemonstration
 import com.b612.echoes.input.FlightInputState
+import com.b612.echoes.input.HandGestureFlight
 import com.b612.echoes.model.Body
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.FlightSubMode
+import com.b612.echoes.model.Journal
 import com.b612.echoes.model.ShipSystems
+import com.b612.echoes.model.Signals
 import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.AutopilotController as Pilot
 import com.b612.echoes.model.GameState
@@ -63,9 +69,23 @@ class ShipPhysicsAndAutopilotTest {
     @Test fun saharaIsTheThirdPlanetWithAShortSolarDay() {
         val planets = Solar.bodies.filter { it.lockable }.sortedBy { it.orbit }
         assertEquals(listOf(Solar.twilight, Solar.rose, Solar.home, Solar.well, Solar.ring, Solar.ridge), planets)
-        assertEquals(listOf(300.0, 415.0, 540.0, 665.0, 785.0, 910.0), planets.map { it.orbit })
+        assertEquals(listOf(440.0, 600.0, 780.0, 970.0, 1150.0, 1340.0), planets.map { it.orbit })
+        assertEquals(listOf(105.0, 150.0, 210.0, 265.0, 320.0, 380.0), planets.map { it.period })
+        assertEquals(38.0, Solar.station.period, 0.0)
+        assertEquals(380.0, Solar.shadow.period, 0.0)
+        assertEquals(listOf(128.0, 220.0, 150.0, 260.0, 210.0, 310.0), planets.map { it.spin })
+        for ((body, expectedTiltDeg) in listOf(
+            Solar.twilight to 16.0,
+            Solar.rose to 12.0,
+            Solar.well to 14.0,
+            Solar.ring to 25.0,
+            Solar.ridge to 18.0,
+        )) {
+            val tiltDeg = Math.toDegrees(acos((SurfaceGeometry.spinAxis(body) dot Vec.UP).coerceIn(-1.0, 1.0)))
+            assertEquals("Axial tilt for ${body.id}", expectedTiltDeg, tiltDeg, 1e-6)
+        }
         val day = 1.0 / (1.0 / Solar.home.spin - 1.0 / Solar.home.period)
-        assertEquals(154.3, day, 0.05)
+        assertEquals(525.0, day, 0.05)
         near(Flight.onPier().skyDisk(Solar.sun).direction, Flight.onPier(day).skyDisk(Solar.sun).direction)
     }
 
@@ -76,7 +96,7 @@ class ShipPhysicsAndAutopilotTest {
         assertTrue(Math.toDegrees(asin(up.y)) in 27.0..33.0)
         assertTrue(Math.toDegrees(asin(radial.y)) in 27.0..33.0)
 
-        val sun = (0..160).map { Flight.onPier(it.toDouble()).skyDisk(Solar.sun) }
+        val sun = (0..525 step 3).map { Flight.onPier(it.toDouble()).skyDisk(Solar.sun) }
         assertTrue(sun.first().separation(sun[15]) >= 20.0)
         val noon = sun.indices.maxBy { sun[it].altitude }
         val night = sun.indices.minBy { sun[it].altitude + sun[it].angularRadius }
@@ -100,8 +120,8 @@ class ShipPhysicsAndAutopilotTest {
             val view = Flight.onPier(second.toDouble())
             val star = view.skyDisk(Solar.sun)
             val rose = view.skyDisk(Solar.rose)
-            assertTrue("Rose at $second s: ${rose.distance} m", rose.distance in 200.0..270.0)
-            assertTrue(rose.altitude > rose.angularRadius && abs(rose.azimuth) < 90.0)
+            assertTrue("Rose at $second s: ${rose.distance} m", rose.distance in 260.0..385.0)
+            assertTrue(rose.altitude > rose.angularRadius && abs(rose.azimuth) < 95.0)
             assertTrue(star.separation(rose) - star.angularRadius - rose.angularRadius > 20.0)
         }
     }
@@ -120,7 +140,7 @@ class ShipPhysicsAndAutopilotTest {
                 // Limit the solar clearance check to the segment ending at Rose.
                 val p = state.ship.position
                 val along = (-(p dot target.direction)).coerceIn(0.0, target.distance)
-                assertTrue((p + target.direction * along).length > Solar.sun.soi)
+                assertTrue((p + target.direction * along).length > Solar.sun.radius * 2.4)
                 val mode = state.systems.mode
                 if (stages.lastOrNull() != mode) stages += mode
                 if (mode == FlightSubMode.AUTOPILOT_COMPLETE) break
@@ -136,11 +156,59 @@ class ShipPhysicsAndAutopilotTest {
         for (body in Solar.bodies) {
             val state = body.at(31.0)
             near(state.center, body.at(31.0 + body.period).center)
-            near(state.velocity, (body.at(31.001).center - body.at(30.999).center) * 500.0)
+            // A 1 ms half-step has 1.75e-7 m/s truncation error on SUN-44.
+            val h = .0005
+            near(state.velocity, (body.at(31.0 + h).center - body.at(31.0 - h).center) * (.5 / h))
         }
         for (time in listOf(0.0, 135.0, 244.0, 5000.0)) {
             val ridge = Solar.ridge.at(time).center
-            near(ridge.unit() * 110.0, Solar.shadow.at(time).center - ridge)
+            near(ridge.unit() * 165.0, Solar.shadow.at(time).center - ridge)
+        }
+    }
+
+    @Test fun nearKeplerStationBalancesSolarPullAndWorldsSlowOutwards() {
+        val station = Solar.station
+        val order = listOf(station, Solar.twilight, Solar.rose, Solar.home, Solar.well, Solar.ring, Solar.ridge)
+        for ((inside, outside) in order.zipWithNext()) {
+            assertTrue(inside.orbit < outside.orbit)
+            assertTrue(inside.at(0.0).velocity.length > outside.at(0.0).velocity.length)
+            assertTrue("distinct angular speeds", 360.0 / inside.period - 360.0 / outside.period > .15)
+            assertTrue("gentle spin", Math.toDegrees(SurfaceGeometry.spinRate(outside)) in 1.0..3.0)
+        }
+        assertEquals(9.473684, Math.toDegrees(SurfaceGeometry.spinRate(station)), 1e-6)
+        for (i in 0..16) {
+            val time = station.period * i / 16.0
+            val orbit = station.at(time)
+            val gravity = Gravity.totalAcceleration(orbit.center, Solar.sample(time))
+            val acceleration = (station.at(time + dt).velocity - station.at(time - dt).velocity) * (.5 / dt)
+            assertEquals(38.3605, orbit.velocity.length, 1e-4)
+            assertEquals(6.34279, acceleration.length, 1e-5)
+            assertEquals(6.32060, gravity.length, 1e-5)
+            assertTrue((acceleration - gravity).length < gravity.length * .004)
+            val deck = SurfaceGeometry.rotation(station, time)
+            near(orbit.center.unit(), deck.rotate(Vec.FORWARD))
+            near(orbit.velocity.unit(), deck.rotate(Vec.RIGHT) * -1.0)
+        }
+    }
+
+    @Test fun finaleApproachHasAValidLevelPoseLookingAtTheSun() {
+        val state = Flight.approachingBody(Solar.sun, 86.0)
+        val pose = state.eyeWorldOrientation
+        assertEquals(1.0, (pose.xyz dot pose.xyz) + pose.w * pose.w, 1e-12)
+        near(state.eyeWorldPosition.unit() * -1.0, pose.rotate(Vec.FORWARD))
+        assertTrue((pose.rotate(Vec.UP) dot Vec.UP) > .95)
+        val sim = FlightSimulation(state.copy(
+            journal = Journal(Signals.primary.map { it.id }.toSet()),
+            systems = ShipSystems(mode = FlightSubMode.FINALE_VOYAGE),
+        ))
+        repeat((Signals.DURATION / dt).toInt()) {
+            val s = sim.advance(dt, idle)
+            assertEquals(FlightSubMode.FINALE_VOYAGE, s.systems.mode)
+            assertTrue(s.journal.playing)
+            assertTrue(s.ship.position.length in 260.0..370.0)
+            if (s.time > 13.0) assertTrue(s.ship.position.length > 345.0)
+            assertTrue((s.ship.orientation.rotate(Vec.FORWARD) dot s.ship.position.unit()) < -.99)
+            assertEquals(-1.0, s.systems.impactTime, 0.0)
         }
     }
 
@@ -166,8 +234,8 @@ class ShipPhysicsAndAutopilotTest {
 
     @Test fun easterEggsStayHiddenAtLongRangeAndRevealUpClose() {
         assertEquals(6.2, Solar.station.radius, 0.0)
-        assertEquals(178.0, Solar.station.orbit, 0.0)
-        assertEquals(38.0, Solar.station.orbit - Solar.sun.radius, 0.0)
+        assertEquals(232.0, Solar.station.orbit, 0.0)
+        assertEquals(52.0, Solar.station.orbit - Solar.sun.radius, 0.0)
         assertFalse(Solar.station.lockable)
         assertFalse(Solar.shadow.lockable)
         val launch = Flight.onPier()
@@ -181,14 +249,14 @@ class ShipPhysicsAndAutopilotTest {
             assertFalse(Flight.isEasterEggVisible(body, distance, headlightsOn = true))
         }
         assertTrue(Flight.isEasterEggVisible(Solar.rose, 800.0, headlightsOn = false))
-        assertFalse(Flight.isEasterEggVisible(Solar.station, 250.0, headlightsOn = true))
-        assertTrue(Flight.isEasterEggVisible(Solar.station, 195.0, headlightsOn = false))
-        assertTrue(Flight.isEasterEggVisible(Solar.station, 150.0, headlightsOn = false))
-        assertFalse(Flight.isEasterEggVisible(Solar.shadow, 130.0, headlightsOn = false))
-        assertTrue(Flight.isEasterEggVisible(Solar.shadow, 130.0, headlightsOn = true))
-        assertFalse(Flight.isEasterEggVisible(Solar.shadow, 200.0, headlightsOn = true))
-        assertTrue(Flight.isEasterEggVisible(Solar.shadow, 95.0, headlightsOn = false))
-        assertTrue(Flight.isEasterEggVisible(Solar.shadow, 160.0, headlightsOn = true))
+        assertFalse(Flight.isEasterEggVisible(Solar.station, 320.0, headlightsOn = true))
+        assertTrue(Flight.isEasterEggVisible(Solar.station, 285.0, headlightsOn = false))
+        assertTrue(Flight.isEasterEggVisible(Solar.station, 200.0, headlightsOn = false))
+        assertFalse(Flight.isEasterEggVisible(Solar.shadow, 180.0, headlightsOn = false))
+        assertTrue(Flight.isEasterEggVisible(Solar.shadow, 180.0, headlightsOn = true))
+        assertFalse(Flight.isEasterEggVisible(Solar.shadow, 280.0, headlightsOn = true))
+        assertTrue(Flight.isEasterEggVisible(Solar.shadow, 140.0, headlightsOn = false))
+        assertTrue(Flight.isEasterEggVisible(Solar.shadow, 235.0, headlightsOn = true))
 
         val station = Flight.approachingBody(Solar.station, 28.0)
         val toStation = Solar.station.at(station.time).center - station.eyeWorldPosition
@@ -197,13 +265,13 @@ class ShipPhysicsAndAutopilotTest {
         assertTrue(Flight.isEasterEggVisible(Solar.station, toStation.length, station.systems.headlightsOn))
         val shadow = Flight.approachingBody(Solar.shadow, 36.0)
         val toShadow = Solar.shadow.at(shadow.time).center - shadow.eyeWorldPosition
-        assertEquals(48.0, toShadow.length, 1e-9)
+        assertEquals(58.0, toShadow.length, 1e-9)
         near(toShadow.unit(), shadow.eyeWorldOrientation.rotate(Vec.FORWARD))
         assertTrue(shadow.systems.headlightsOn)
         assertTrue(Flight.isEasterEggVisible(Solar.shadow, toShadow.length, shadow.systems.headlightsOn))
-        assertEquals(0.0, Flight.shadowRadioVisibility(150.0, headlightsOn = true), 0.0)
-        assertTrue(Flight.shadowRadioVisibility(48.0, headlightsOn = true) > 0.5)
-        for ((lights, range) in listOf(false to 65.0, true to 115.0)) {
+        assertEquals(0.0, Flight.shadowRadioVisibility(180.0, headlightsOn = true), 0.0)
+        assertTrue(Flight.shadowRadioVisibility(58.0, headlightsOn = true) > 0.5)
+        for ((lights, range) in listOf(false to 95.0, true to 165.0)) {
             assertEquals(0.0, Flight.shadowRadioVisibility(range, lights), 0.0)
             assertEquals(0.5, Flight.shadowRadioVisibility((range + 25.0) / 2, lights), 1e-9)
             assertEquals(1.0, Flight.shadowRadioVisibility(25.0, lights), 0.0)
@@ -214,19 +282,110 @@ class ShipPhysicsAndAutopilotTest {
     @Test fun smallestSphereWinsOverlapsAndGravityFallsWithDistanceSquared() {
         val bodies = Solar.sample(0.0)
         val twilight = Solar.twilight.at(0.0)
-        val overlap = twilight.center - twilight.center.unit() * 44.0
+        val overlap = twilight.center - twilight.center.unit() * 100.0
         assertTrue(overlap.length < Solar.sun.soi)
         assertEquals(twilight, Gravity.primary(overlap, bodies))
         val home = Solar.home.at(0.0)
-        val p = home.center + Vec.FORWARD * 55.0
+        val p = home.center + Vec.FORWARD * 90.0
         assertEquals(home, Gravity.primary(p, bodies))
         near(Vec.FORWARD * -9.8, Gravity.acceleration(p, home))
-        near(Vec.FORWARD * -2.45, Gravity.acceleration(home.center + Vec.FORWARD * 110.0, home))
-        assertEquals(Solar.sun, Gravity.primary(Vec.UP * 190.0, bodies)?.body)
+        near(Vec.FORWARD * -2.45, Gravity.acceleration(home.center + Vec.FORWARD * 180.0, home))
+        assertEquals(Solar.sun, Gravity.primary(Vec.UP * 500.0, bodies)?.body)
         assertEquals(Solar.shadow, Gravity.primary(Solar.shadow.at(0.0).center, bodies)?.body)
-        assertNull(Gravity.primary(Vec.UP * 500.0, bodies))
+        assertNull(Gravity.primary(Vec.UP * 2500.0, bodies))
         near(Vec.ZERO, Gravity.acceleration(home.center, home))
-        near(Vec.ZERO, Gravity.acceleration(home.center + Vec.UP * 135.0, home))
+        near(Vec.ZERO, Gravity.acceleration(home.center + Vec.UP * 400.0, home))
+    }
+
+    @Test fun monumentalScaleRadiiAndNonOverlappingOrbits() {
+        assertEquals(180.0, Solar.sun.radius, 0.0)
+        assertEquals(2400.0, Solar.sun.soi, 0.0)
+        assertEquals(10.5, Solar.sun.gravity, 0.0)
+        assertEquals(28.0, Solar.twilight.radius, 0.0)
+        assertEquals(40.0, Solar.rose.radius, 0.0)
+        assertEquals(90.0, Solar.home.radius, 0.0)
+        assertEquals(66.0, Solar.well.radius, 0.0)
+        assertEquals(48.0, Solar.ring.radius, 0.0)
+        assertEquals(78.0, Solar.ridge.radius, 0.0)
+        assertEquals(6.2, Solar.station.radius, 0.0)
+        assertEquals(22.0, Solar.shadow.radius, 0.0)
+        assertEquals(Solar.ridge.orbit + 165.0, Solar.shadow.orbit, 0.0)
+
+        val ordered = Solar.bodies.sortedBy { it.orbit }
+        for ((inner, outer) in ordered.zipWithNext()) {
+            val clearance = outer.orbit - inner.orbit - (inner.radius + outer.radius)
+            assertTrue("Insufficient clearance between ${inner.id} and ${outer.id}: $clearance m", clearance > 30.0)
+            assertTrue("${outer.id} must lie inside system-wide solar SOI", outer.orbit + outer.radius < Solar.sun.soi)
+        }
+    }
+
+    @Test fun continuousMultiBodyGravitySuperposesSmoothlyAndBendsInterplanetaryCoast() {
+        val bodies = Solar.sample(0.0)
+        val homeOrbit = Solar.home.at(0.0)
+
+        // Open interplanetary space: only Sun's continuous well acts, bending trajectories inward.
+        val openSpace = Vec.UP * 800.0
+        assertEquals(Solar.sun, Gravity.primary(openSpace, bodies)?.body)
+        val expectedSolar = 10.5 * (180.0 / 800.0).pow(2)
+        near(Vec.UP * -expectedSolar, Gravity.totalAcceleration(openSpace, bodies))
+
+        // Unpowered coast bends measurably toward the Sun over 4 s.
+        val initialVel = Vec.RIGHT * 40.0
+        val start = Flight.approachingRose().copy(
+            ship = Ship(openSpace, initialVel),
+            systems = ShipSystems(),
+        )
+        val sim = FlightSimulation(start)
+        repeat(4 * 120) { sim.advance(dt, idle) }
+        assertTrue("Continuous solar gravity must pull velocity inward", sim.state.ship.velocity.y < -1.8)
+        val straightLine = openSpace + initialVel * 4.0
+        assertTrue("Trajectory must curve measurably from straight-line coast",
+            (sim.state.ship.position - straightLine).length > 3.5)
+
+        // Inside Rose's SOI: totalAcceleration is the exact superposition of all active wells (Rose + Sun + Home).
+        val nearRose = Solar.rose.at(0.0).center + Vec.UP * 80.0
+        val roseOnly = Gravity.acceleration(nearRose, Solar.rose.at(0.0))
+        val superposed = Gravity.totalAcceleration(nearRose, bodies)
+        val sum = bodies.fold(Vec.ZERO) { acc, orbit -> acc + Gravity.acceleration(nearRose, orbit) }
+        near(sum, superposed)
+        assertTrue("Continuous solar/neighbor gravity must superpose with planet gravity",
+            (superposed - roseOnly).length > 0.7)
+
+        // Outer 15% of SOI (340..400 m on Sahara) fades smoothly with zero force cliff.
+        val innerEdge = homeOrbit.center + Vec.UP * (0.85 * Solar.home.soi)
+        val midFade = homeOrbit.center + Vec.UP * (0.925 * Solar.home.soi)
+        val outerEdge = homeOrbit.center + Vec.UP * Solar.home.soi
+        val innerMag = 9.8 * (Solar.home.radius / (0.85 * Solar.home.soi)).pow(2)
+        val midMag = 0.5 * 9.8 * (Solar.home.radius / (0.925 * Solar.home.soi)).pow(2)
+        assertEquals(innerMag, Gravity.acceleration(innerEdge, homeOrbit).length, 1e-9)
+        assertEquals(midMag, Gravity.acceleration(midFade, homeOrbit).length, 1e-9)
+        assertEquals(0.0, Gravity.acceleration(outerEdge, homeOrbit).length, 1e-12)
+        val justInside = Gravity.acceleration(homeOrbit.center + Vec.UP * (Solar.home.soi - 0.5), homeOrbit).length
+        assertTrue("Boundary fade must be smooth with no abrupt cliff: $justInside", justInside in 0.0..1e-3)
+    }
+
+    @Test fun solarGravityNeverOverpowersGentleManualFlightAndCoronaRepelsPhotosphereContact() {
+        val sun = Solar.sun.at(0.0)
+        val surface = Solar.sun.radius + Flight.EYE_CLEARANCE
+        val stationPull = Gravity.acceleration(Solar.station.at(0.0).center, sun).length
+        val surfacePull = Gravity.acceleration(Vec.UP * surface, sun).length
+        assertTrue(stationPull < HandGestureFlight.HAND_STRAFE_SCALE * Flight.ACCELERATION)
+        assertTrue(surfacePull < HandGestureFlight.HAND_LIFT_SCALE * Flight.ACCELERATION)
+
+        // Both a gentle skim and a hard dive cross the contact plane on the first tick.
+        for (speed in listOf(4.0, 28.0)) {
+            val ship = Ship(Vec.UP * (surface + 0.02), Vec.UP * -speed)
+            val sim = FlightSimulation(Flight.approachingRose().copy(ship = ship))
+            val hit = sim.advance(dt, idle)
+            assertEquals(GamePhase.COCKPIT_FLIGHT, hit.phase)
+            assertEquals(FlightSubMode.MANUAL, hit.systems.mode)
+            assertEquals(hit.time, hit.systems.impactTime, 0.0)
+            assertTrue(hit.systems.notice.orEmpty().contains("日冕"))
+            assertTrue((hit.ship.velocity dot hit.ship.position.unit()) >= 15.5)
+            repeat(120) { sim.advance(dt, idle) }
+            assertTrue(sim.state.ship.position.length > surface + 10.0)
+            assertEquals(hit.time, sim.state.systems.impactTime, 0.0)
+        }
     }
 
     @Test fun padTracksOrbitAndSunVisiblyDriftsAcrossSky() {
@@ -238,14 +397,15 @@ class ShipPhysicsAndAutopilotTest {
         near(expected, pad.ship.velocity)
         // Non-tidally-locked home rotation means the Sun direction in the pad frame visibly drifts over time.
         val sunDirAt3 = pad.ship.orientation.inverse().rotate((Vec.ZERO - pad.ship.position).unit())
-        val later = Flight.onPad(33.0)
-        val sunDirAt33 = later.ship.orientation.inverse().rotate((Vec.ZERO - later.ship.position).unit())
-        assertTrue("Sun must drift across the sky rather than stay fixed ahead", (sunDirAt3 dot sunDirAt33) < 0.92)
+        val later = Flight.onPad(48.0)
+        val sunDirAt48 = later.ship.orientation.inverse().rotate((Vec.ZERO - later.ship.position).unit())
+        assertTrue("Sun must drift across the sky rather than stay fixed ahead", (sunDirAt3 dot sunDirAt48) < 0.92)
         val next = simulation.advance(FlightSimulation.STEP, lift)
         assertEquals(GamePhase.COCKPIT_FLIGHT, next.phase)
-        val delta = next.ship.velocity - pad.ship.velocity
-        assertEquals(0.0, pad.ship.orientation.inverse().rotate(delta).x, 1e-9)
-        assertTrue((delta dot next.ship.orientation.rotate(Vec.UP)) > 0.0)
+        val gravityStep = Gravity.totalAcceleration(pad.ship.position, pad.bodies) * FlightSimulation.STEP
+        val thrustDelta = next.ship.velocity - pad.ship.velocity - gravityStep
+        assertEquals(0.0, pad.ship.orientation.inverse().rotate(thrustDelta).x, 1e-9)
+        assertTrue((next.ship.velocity - pad.ship.velocity dot next.ship.orientation.rotate(Vec.UP)) > 0.0)
     }
 
     @Test fun roseShowcaseLooksAtTheDaySideThroughoutTheOrbit() {
@@ -265,7 +425,7 @@ class ShipPhysicsAndAutopilotTest {
         val lock = Flight.forwardTargetLock(approach)
         assertNotNull(lock)
         assertEquals(Solar.rose, lock!!.orbit.body)
-        assertEquals(78.0, lock.surfaceDistance, 1.0)
+        assertEquals(115.0, lock.surfaceDistance, 1.0)
         assertEquals(0.0, lock.radialSpeed, 1e-6)
         val closing = approach.copy(
             ship = approach.ship.copy(velocity = approach.ship.velocity + approach.ship.orientation.rotate(Vec.FORWARD) * 14.2)
@@ -310,11 +470,12 @@ class ShipPhysicsAndAutopilotTest {
         val stages = mutableListOf<FlightSubMode>()
         for (step in 1..3600) {
             val before = sim.state.ship.orientation.rotate(Vec.FORWARD)
+            val beforeMode = if (step == 1) FlightSubMode.AUTOPILOT_ALIGN else sim.state.systems.mode
             val state = sim.advance(dt, if (step == 1) FlightInputState(toggleAutopilot = true) else idle)
             val after = state.ship.orientation.rotate(Vec.FORWARD)
             val turn = acos((before dot after).coerceIn(-1.0, 1.0))
-            if (step == 1) assertEquals(.62 * dt, turn, 1e-9)
-            assertTrue(turn <= .62 * dt + 1e-9)
+            if (step == 1) assertEquals(1.05 * dt, turn, 1e-9)
+            assertTrue(turn <= (if (beforeMode == FlightSubMode.AUTOPILOT_ALIGN) 1.05 else 0.62) * dt + 1e-9)
             assertEquals(Solar.rose.id, state.systems.lockedBodyId)
             val mode = state.systems.mode
             if (stages.lastOrNull() != mode) stages += mode
@@ -323,7 +484,7 @@ class ShipPhysicsAndAutopilotTest {
         assertEquals(listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL,
             FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE), stages)
         val arrival = requireNotNull(Pilot.locked(sim.state))
-        assertTrue(arrival.surfaceDistance in 19.0..25.0)
+        assertTrue(arrival.surfaceDistance in 29.0..35.0)
         near(Vec.ZERO, arrival.relativeVelocity)
     }
 
@@ -416,7 +577,7 @@ class ShipPhysicsAndAutopilotTest {
     }
 
     @Test fun matchingUsesLockedOrbitOutsideItsSoiAndReleasesIntoCoast() {
-        val base = Flight.approachingRose()
+        val base = Flight.approachingBody(Solar.rose, standoffMeters = 240.0)
         val drift = base.ship.orientation.rotate(Vec(10.0, 2.0, -14.0))
         val sim = FlightSimulation(base.copy(ship = base.ship.copy(velocity = base.ship.velocity + drift)))
         sim.advance(FlightSimulation.STEP, FlightInputState(toggleLock = true))
@@ -424,22 +585,25 @@ class ShipPhysicsAndAutopilotTest {
         assertEquals(10.0, lock.drift.x, 0.1)
         assertEquals(2.0, lock.drift.y, 0.1)
         assertEquals(14.0, lock.radialSpeed, 0.1)
-        assertNull(Gravity.primary(sim.state.ship.position, sim.state.bodies))
+        assertEquals(Solar.sun, Gravity.primary(sim.state.ship.position, sim.state.bodies)?.body)
         repeat(120) { sim.advance(1.0 / 60, FlightInputState(brake = true)) }
         assertTrue(sim.state.systems.velocityMatched)
         near(Solar.rose.at(sim.state.time).velocity, sim.state.ship.velocity)
         assertEquals(Vec.ZERO, Pilot.locked(sim.state)!!.drift)
         val matched = sim.state.ship.velocity
-        near(matched, sim.advance(0.05, idle).ship.velocity)
-        assertEquals(FlightSubMode.MANUAL, sim.state.systems.mode)
+        val g = Gravity.totalAcceleration(sim.state.ship.position, sim.state.bodies)
+        assertTrue(g.length > 0.4)
+        val coasted = sim.advance(0.05, idle)
+        near(matched + g * 0.05, coasted.ship.velocity, 1e-2)
+        assertEquals(FlightSubMode.MANUAL, coasted.systems.mode)
     }
 
     @Test fun autopilotAlignsCancelsDriftAndBrakesAtComputedDistanceUnderThrust() {
         val sim = FlightSimulation(Flight.autopilotDemo())
         val dt = FlightSimulation.STEP
-        assertEquals(22.0 + 22.0, Pilot.brakeDistance(22.0, 0.0), 1e-9)
-        assertEquals(22.0 + 22.0, Pilot.brakeDistance(22.0, -25.0), 1e-9)
-        assertEquals(22.0 + 22.0 + 110.0 * 0.72 + 110.0 * 110.0 / (2.0 * 5.4), Pilot.brakeDistance(22.0, 110.0), 1e-9)
+        assertEquals(40.0 + 32.0, Pilot.brakeDistance(40.0, 0.0), 1e-9)
+        assertEquals(40.0 + 32.0, Pilot.brakeDistance(40.0, -25.0), 1e-9)
+        assertEquals(40.0 + 32.0 + 110.0 * 0.72 + 110.0 * 110.0 / (2.0 * 6.0), Pilot.brakeDistance(40.0, 110.0), 1e-9)
         val stages = mutableListOf(sim.state.systems.mode)
         var maxClosing = 0.0
         var maxJerk = 0.0
@@ -447,7 +611,7 @@ class ShipPhysicsAndAutopilotTest {
         for (frame in 1..3600) {
             val old = sim.state
             val next = sim.advance(dt, idle)
-            val g = Gravity.acceleration(old.ship.position, Gravity.primary(old.ship.position, old.bodies))
+            val g = Gravity.totalAcceleration(old.ship.position, old.bodies)
             val dv = next.ship.velocity - old.ship.velocity - g * dt
             assertTrue("unbounded burn at ${old.time}", dv.length <= Flight.ACCELERATION * dt + 1e-7)
             val worldThrust = next.ship.orientation.rotate(next.systems.thrust) * Flight.ACCELERATION
@@ -472,7 +636,7 @@ class ShipPhysicsAndAutopilotTest {
                     assertTrue("threshold offset $crossing", crossing in 0.0..4.0)
                 }
                 FlightSubMode.AUTOPILOT_COMPLETE -> {
-                    assertTrue(lock.surfaceDistance in 19.0..25.0)
+                    assertTrue(lock.surfaceDistance in 29.0..35.0)
                     assertTrue(lock.relativeVelocity.length < 0.8)
                 }
                 FlightSubMode.MANUAL -> {
@@ -489,10 +653,261 @@ class ShipPhysicsAndAutopilotTest {
         assertTrue("expected non-zero smooth thrust slew: $maxJerk", maxJerk > 1.0)
     }
 
+    @Test fun autopilotDynamicallyCancelsHighLateralAndReverseMomentumWithoutManualBrake() {
+        val start = Flight.approachingBody(Solar.rose, 410.0)
+        val drift = start.ship.orientation.rotate(Vec(42.0, 0.0, 35.5))
+        val sim = FlightSimulation(start.copy(
+            ship = start.ship.copy(velocity = start.ship.velocity + drift),
+            systems = ShipSystems(lockedBodyId = Solar.rose.id),
+        ))
+        val initial = requireNotNull(Pilot.locked(sim.state))
+        assertEquals(55.0, initial.relativeVelocity.length, 0.01)
+        assertEquals(-35.5, initial.radialSpeed, 1e-8)
+        assertEquals(42.0, initial.tangent.length, 1e-8)
+        val stages = mutableListOf<FlightSubMode>()
+        var previous = Vec.ZERO
+        for (step in 1..3600) {
+            val before = sim.state
+            val next = sim.advance(dt, if (step == 1) FlightInputState(toggleAutopilot = true) else idle)
+            val mode = next.systems.mode
+            assertTrue(mode.automatic)
+            val thrust = next.ship.orientation.rotate(next.systems.thrust) * Flight.ACCELERATION
+            val jerk = (thrust - previous).length / dt
+            assertTrue("jerk $jerk at ${before.time}", jerk <= Pilot.MAX_JERK + 1e-4)
+            previous = thrust
+            if (stages.lastOrNull() != mode) {
+                stages += mode
+                if (mode == FlightSubMode.AUTOPILOT_ACCEL) {
+                    val lock = requireNotNull(Pilot.locked(before))
+                    assertTrue(lock.tangent.length < 1.0 && lock.radialSpeed >= -1.5)
+                    assertTrue("drift correction took ${before.time} s", before.time < 5.0)
+                }
+            }
+            if (next.systems.velocityMatched) break
+        }
+        assertEquals(listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL,
+            FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE), stages)
+        assertTrue(sim.state.systems.velocityMatched)
+        val arrival = requireNotNull(Pilot.locked(sim.state))
+        assertTrue(arrival.surfaceDistance in 29.0..35.0)
+        near(Vec.ZERO, arrival.relativeVelocity)
+    }
+
+    @Test fun alignmentBleedsOffManualOverspeedBeforeStartingTheCruiseRamp() {
+        val start = Flight.approachingBody(Solar.rose, 1500.0)
+        val forward = start.ship.orientation.rotate(Vec.FORWARD)
+        val sim = FlightSimulation(start.copy(
+            ship = start.ship.copy(velocity = start.ship.velocity + forward * 110.0),
+            systems = ShipSystems(lockedBodyId = Solar.rose.id),
+        ))
+        for (step in 1..480) {
+            val before = requireNotNull(Pilot.locked(sim.state))
+            val next = sim.advance(dt, if (step == 1) FlightInputState(toggleAutopilot = true) else idle)
+            if (next.systems.mode == FlightSubMode.AUTOPILOT_ACCEL) {
+                assertTrue(before.radialSpeed <= Pilot.CRUISE_MAX_SPEED + 1.0)
+                return
+            }
+            assertEquals(FlightSubMode.AUTOPILOT_ALIGN, next.systems.mode)
+        }
+        fail("Manual overspeed was not corrected in time")
+    }
+
+    @Test fun cruiseCanRetargetDuringBoardingAndYieldToManualInputInFlight() {
+        val sim = FlightSimulation(Flight.boardingMidway())
+        sim.advance(dt, FlightInputState(cruiseBodyId = Solar.ring.id))
+        val pending = sim.advance(dt, FlightInputState(cruiseBodyId = Solar.rose.id)).systems
+        assertEquals(Solar.rose.id, pending.pendingCruiseBodyId)
+        repeat(120) { sim.advance(dt, idle) }
+        val departing = sim.state
+        assertEquals(FlightSubMode.AUTO_DEPART, departing.systems.mode)
+        assertEquals(Solar.rose.id, departing.systems.lockedBodyId)
+        assertTrue(departing.systems.autoLand)
+        assertNull(departing.systems.pendingCruiseBodyId)
+
+        for (control in listOf(
+            lift, FlightInputState(toggleAutopilot = true), FlightInputState(brake = true),
+            FlightInputState(lockBodyId = Solar.ridge.id), FlightInputState(toggleLanding = true),
+        )) {
+            val nav = Flight.step(departing, control, dt).systems
+            assertFalse(nav.autoLand || nav.mode.automatic)
+            assertNull(nav.pendingCruiseBodyId)
+        }
+        val nearby = Flight.step(departing, FlightInputState(cruiseBodyId = Solar.well.id), dt)
+        assertEquals(FlightSubMode.AUTO_DEPART, nearby.systems.mode)
+        assertEquals(Solar.well.id, nearby.systems.lockedBodyId)
+        val high = Flight.step(Flight.approachingRose(), FlightInputState(
+            cruiseBodyId = Solar.rose.id, lockBodyId = Solar.ring.id, toggleLock = true, toggleAutopilot = true,
+        ), dt)
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, high.systems.mode)
+        assertEquals(Solar.rose.id, high.systems.lockedBodyId)
+        assertTrue(high.systems.autoLand)
+    }
+
+    @Test fun autoLandLevelsCabinFloorToLocalPlanetVerticalBeforeAndDuringOrbitalGlide() {
+        val body = Solar.rose
+        val orbit = body.at(0.0)
+        val site = LandingController.landingSiteDirection(body)
+        val siteUp = SurfaceGeometry.rotation(body, 0.0).rotate(site)
+        val normal = Attitude.axisAngle(siteUp cross Vec.RIGHT, Math.toRadians(140.0)).rotate(siteUp)
+        // Pitching out of this radial dive leaves the bow facing exactly away from the glide.
+        val shipUp = (normal * (siteUp dot normal) - siteUp).unit()
+        val pose = Flight.orientationFromBasis((shipUp cross normal).unit(), shipUp, normal)
+        val ship = Ship(orbit.center + normal * (body.radius + Pilot.STANDOFF), orbit.velocity, pose)
+        val sim = FlightSimulation(GameState(
+            time = 0.0, bodies = Solar.sample(0.0), phase = GamePhase.COCKPIT_FLIGHT,
+            ship = ship, terrain = atlas, landedBodyId = null,
+            systems = ShipSystems(mode = FlightSubMode.AUTO_LANDING, lockedBodyId = body.id, autoLand = true),
+        ))
+        var lastUpright = shipUp dot normal
+        var leveled = false
+        var gliding = false
+        var descending = false
+        var lastThrust = Vec.ZERO
+        for (step in 1..(60.0 / dt).toInt()) {
+            val before = sim.state.ship
+            val s = sim.advance(dt, idle)
+            if (s.phase == GamePhase.LANDED_IDLE) break
+            assertEquals(FlightSubMode.AUTO_LANDING, s.systems.mode)
+            near(before.position + s.ship.velocity * dt, s.ship.position)
+            val thrust = s.ship.orientation.rotate(s.systems.thrust) * Flight.ACCELERATION
+            val jerk = (thrust - lastThrust).length / dt
+            assertTrue("jerk=$jerk at ${s.time}", jerk <= Pilot.MAX_JERK + 1e-4)
+            lastThrust = thrust
+
+            val ground = SurfaceGeometry.contact(body.at(s.time), s.ship.position, s.time, atlas)
+            val up = ground.normal
+            val upright = s.ship.orientation.rotate(Vec.UP) dot up
+            val relative = s.ship.velocity - ground.groundVelocity
+            val tanSpeed = (relative - up * (relative dot up)).length
+            val arcDist = acos((up dot ground.frame.rotate(site)).coerceIn(-1.0, 1.0)) * (body.radius + 18.0)
+            if (!leveled) assertTrue("tilt increased at ${s.time}", upright >= lastUpright - 1e-9)
+            lastUpright = upright
+            if (arcDist > 2.0) {
+                val turn = s.ship.orientation * before.orientation.inverse()
+                assertTrue(2.0 * atan2(turn.xyz.length, abs(turn.w)) <= 1.45 * dt + 1e-9)
+            }
+            if (tanSpeed > 2.5) {
+                assertTrue("glide before levelling at ${s.time}", leveled && upright >= 0.86)
+                if (arcDist > 2.0) {
+                    assertTrue("upright=$upright at ${s.time}", upright >= 0.96)
+                    gliding = true
+                }
+            }
+            if (upright >= 0.99) leveled = true
+            if (ground.height < 3.0) {
+                assertTrue("sliding at touchdown, v=$tanSpeed", tanSpeed < 0.2 && (relative dot up) < 0.0)
+                descending = true
+            }
+        }
+        val landed = sim.state
+        assertTrue(gliding && descending)
+        assertEquals(GamePhase.LANDED_IDLE, landed.phase)
+        assertEquals(body.id, landed.landedBodyId)
+        assertTrue(landed.systems.impactSpeed in 0.0..2.0)
+        val endOrbit = body.at(landed.time)
+        val up = (landed.ship.position - endOrbit.center).unit()
+        val rose = Signals.byId.getValue(body.id).worldPoint(endOrbit, landed.time) - landed.ship.position
+        val tangent = (rose - up * (rose dot up)).unit()
+        assertTrue((landed.ship.orientation.rotate(Vec.FORWARD) dot tangent) > 0.999)
+    }
+
+    @Test fun finaleVoyageRecallsThePilotAndYieldsToManualControls() {
+        val journal = Journal(discovered = Signals.primary.map { it.id }.toSet())
+        val request = FlightInputState(finale = true, finaleVoyage = true)
+        assertEquals(GamePhase.LANDED_IDLE, Flight.step(Flight.onPad(), request, dt).phase)
+        val parked = Flight.onPad().copy(journal = journal)
+        assertEquals(GamePhase.LANDED_IDLE, Flight.step(parked, FlightInputState(finale = true), dt).phase)
+        val sim = FlightSimulation(Flight.onPier().copy(journal = journal, terrain = atlas))
+        sim.advance(dt, request)
+        repeat(20) { sim.advance(dt, idle) }
+        assertEquals(GamePhase.BOARDING_BEAM, sim.state.phase)
+        assertTrue(sim.state.systems.pendingFinaleVoyage)
+        val cruise = FlightInputState(cruiseBodyId = Solar.rose.id)
+        val retargeted = Flight.step(sim.state, cruise, dt)
+        assertFalse(retargeted.systems.pendingFinaleVoyage)
+        assertEquals(Solar.rose.id, retargeted.systems.pendingCruiseBodyId)
+        val recalled = Flight.step(retargeted, request, dt)
+        assertTrue(recalled.systems.pendingFinaleVoyage)
+        assertNull(recalled.systems.pendingCruiseBodyId)
+        repeat(240) { sim.advance(dt, idle) }
+        val flying = sim.state
+        assertEquals(GamePhase.COCKPIT_FLIGHT, flying.phase)
+        assertEquals(FlightSubMode.FINALE_VOYAGE, flying.systems.mode)
+        assertFalse(flying.systems.pendingFinaleVoyage)
+        assertNull(flying.landedBodyId)
+        for (control in listOf(
+            lift, FlightInputState(toggleAutopilot = true), FlightInputState(lockBodyId = Solar.rose.id),
+        )) {
+            assertEquals(FlightSubMode.MANUAL, Flight.step(flying, control, dt).systems.mode)
+        }
+        val braking = Flight.step(flying, FlightInputState(brake = true), dt)
+        assertEquals(FlightSubMode.MATCHING_VELOCITY, braking.systems.mode)
+        assertTrue(Flight.step(flying, cruise, dt).systems.autoLand)
+
+        val exit = Flight.step(parked, FlightInputState(disembark = true), dt)
+        val recall = FlightSimulation(Flight.step(exit, request, dt))
+        repeat(420) { recall.advance(dt, idle) }
+        assertEquals(FlightSubMode.FINALE_VOYAGE, recall.state.systems.mode)
+    }
+
+    @Test fun finaleVoyageIgnoresAnOldLockAcrossTheSun() {
+        val start = Flight.approachingRose().copy(
+            ship = Ship(Solar.rose.at(0.0).center * -1.0, Vec.ZERO),
+            journal = Journal(discovered = Signals.primary.map { it.id }.toSet()),
+            systems = ShipSystems(lockedBodyId = Solar.rose.id),
+        )
+        val sim = FlightSimulation(start)
+        sim.advance(dt, FlightInputState(finaleVoyage = true))
+        repeat(120) {
+            val s = sim.advance(dt, idle)
+            assertEquals(FlightSubMode.FINALE_VOYAGE, s.systems.mode)
+            assertEquals(Solar.rose.id, s.systems.lockedBodyId)
+        }
+    }
+
+    @Test fun finaleVoyageBrakesASolarDiveWithTheSunDirectlyBelow() {
+        val sim = FlightSimulation(Flight.approachingRose().copy(
+            ship = Ship(Vec.UP * 500.0, Vec.UP * -76.0), terrain = atlas,
+            journal = Journal(discovered = Signals.primary.map { it.id }.toSet()),
+        ))
+        var lastThrust = Vec.ZERO
+        repeat((Signals.DURATION / dt).toInt()) { step ->
+            val s = sim.advance(dt, if (step == 0) FlightInputState(finaleVoyage = true) else idle)
+            assertEquals(FlightSubMode.FINALE_VOYAGE, s.systems.mode)
+            assertTrue(s.ship.position.length >= Solar.sun.radius + 16.0)
+            val q = s.ship.orientation
+            assertEquals(1.0, (q.xyz dot q.xyz) + q.w * q.w, 1e-12)
+            val thrust = q.rotate(s.systems.thrust) * Flight.ACCELERATION
+            assertTrue((thrust - lastThrust).length / dt <= Pilot.MAX_JERK + 1e-4)
+            lastThrust = thrust
+        }
+    }
+
+    @Test fun cruiseBrakesARadialSolarDiveWithoutDroppingTheDestination() {
+        val start = Flight.approachingRose().copy(
+            ship = Ship(Vec.UP * 500.0, Vec.UP * -76.0), terrain = atlas,
+        )
+        val sim = FlightSimulation(start)
+        val first = sim.advance(dt, FlightInputState(cruiseBodyId = Solar.rose.id))
+        assertTrue(first.systems.braking)
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, first.systems.mode)
+        val thrust = first.ship.orientation.rotate(first.systems.thrust) * Flight.ACCELERATION
+        near(Vec.UP * (Pilot.MAX_JERK * dt), thrust)
+        for (step in 1..12000) {
+            val state = sim.advance(dt, idle)
+            assertTrue(state.ship.position.length >= Solar.sun.radius + 16.0)
+            if (state.phase == GamePhase.LANDED_IDLE) break
+            assertTrue(state.systems.autoLand && state.systems.mode.automatic)
+            assertEquals(Solar.rose.id, state.systems.lockedBodyId)
+        }
+        assertEquals(Solar.rose.id, sim.state.landedBodyId)
+        assertTrue(sim.state.systems.impactSpeed <= 3.8)
+    }
+
     @Test fun sightseeingAutopilotRampsSmoothlyCapsCruiseSpeedAndGlidesSoftlyToStandoff() {
         assertEquals(22.0, Flight.ACCELERATION, 0.0)
-        // 1) Wait for a ~380 m leg from 35 m above Sahara to B-612's surface.
-        val departure = 138.0
+        // 1) Medium interplanetary sightseeing leg (~505 m) from Sahara to B-612's surface.
+        val departure = 46.84
         val homeCenter = Solar.home.at(departure).center
         val roseOrbit = Solar.rose.at(departure)
         val toRose = (roseOrbit.center - homeCenter).unit()
@@ -505,7 +920,7 @@ class ShipPhysicsAndAutopilotTest {
                 systems = ShipSystems(lockedBodyId = Solar.rose.id, mode = FlightSubMode.AUTOPILOT_ALIGN),
             )
         }
-        assertEquals(380.0, Pilot.locked(saharaStart)!!.surfaceDistance, 1.0)
+        assertEquals(504.6, Pilot.locked(saharaStart)!!.surfaceDistance, 1.5)
         val saharaSim = FlightSimulation(saharaStart)
         var accelStart = -1.0
         var earlyAccelSample = -1.0
@@ -546,20 +961,20 @@ class ShipPhysicsAndAutopilotTest {
                 break
             }
         }
-        assertTrue("Sahara->B-612 sightseeing travel time $arrivedAt s", arrivedAt in 16.5..21.0)
+        assertTrue("Sahara->B-612 sightseeing travel time $arrivedAt s", arrivedAt in 17.0..22.5)
         assertTrue("smooth ramp-in at 0.25s should be gentle, got $earlyAccelSample",
             earlyAccelSample in 0.3..(Pilot.CRUISE_ACCELERATION * 0.45))
         assertTrue("full cruise accel by 1.15s should reach ~${Pilot.CRUISE_ACCELERATION}, got $fullAccelSample",
             fullAccelSample in (Pilot.CRUISE_ACCELERATION - 0.6)..(Pilot.CRUISE_ACCELERATION + 0.6))
         assertTrue("gentle braking deceleration $peakBrakeDecel",
-            peakBrakeDecel in 4.5..(Pilot.BRAKE_DECELERATION + 0.35))
+            peakBrakeDecel in 5.0..(Pilot.BRAKE_DECELERATION + 0.35))
         assertTrue("soft final 20m docking glide at +10m: $dockingSpeedAt10m m/s",
-            dockingSpeedAt10m in 3.0..8.5)
-        assertTrue("no standoff overshoot: minSurface=$minSurface", minSurface >= 21.0)
+            dockingSpeedAt10m in 3.0..9.5)
+        assertTrue("no standoff overshoot: minSurface=$minSurface", minSurface >= 31.0)
         assertTrue("bounded jerk across transitions: $maxJerk", maxJerk <= Pilot.MAX_JERK + 1e-4)
 
-        // 2) Long 700m cruise leg verifies the sightseeing speed cap (~55-58 m/s).
-        val longStart = Flight.approachingBody(Solar.rose, standoffMeters = 700.0)
+        // 2) Long 950m cruise leg verifies the sightseeing speed cap (~76-78 m/s).
+        val longStart = Flight.approachingBody(Solar.rose, standoffMeters = 950.0)
         val longSim = FlightSimulation(longStart.copy(
             systems = ShipSystems(lockedBodyId = Solar.rose.id, mode = FlightSubMode.AUTOPILOT_ALIGN),
         ))
@@ -576,7 +991,51 @@ class ShipPhysicsAndAutopilotTest {
         }
         assertTrue("long cruise leg should arrive", longArrived)
         assertTrue("long cruise max speed $maxLongSpeed should plateau near ${Pilot.CRUISE_MAX_SPEED}",
-            maxLongSpeed in 55.0..(Pilot.CRUISE_MAX_SPEED + 0.25))
+            maxLongSpeed in 75.0..(Pilot.CRUISE_MAX_SPEED + 0.25))
+    }
+
+    @Test fun safeAutopilotTransferSaharaToRoseUnderContinuousSolarGravity() {
+        val sim = FlightSimulation.seated()
+        repeat(300) { sim.advance(dt, lift) }
+        assertEquals(GamePhase.COCKPIT_FLIGHT, sim.state.phase)
+        val locked = sim.advance(dt, FlightInputState(lockBodyId = Solar.rose.id, toggleAutopilot = true))
+        assertEquals(Solar.rose.id, locked.systems.lockedBodyId)
+        assertEquals("System-wide sun.soi must not falsely veto Sahara->Rose",
+            FlightSubMode.AUTOPILOT_ALIGN, locked.systems.mode)
+        val stages = mutableListOf(locked.systems.mode)
+        var minSolarAccel = Double.POSITIVE_INFINITY
+        for (step in 1..3600) {
+            val state = sim.advance(dt, idle)
+            assertTrue("Autopilot must not be falsely vetoed: ${state.systems}", state.systems.mode.automatic)
+            val solarPull = Gravity.acceleration(state.ship.position, Solar.sun.at(state.time)).length
+            minSolarAccel = minOf(minSolarAccel, solarPull)
+            if (stages.last() != state.systems.mode) stages += state.systems.mode
+            if (state.systems.mode == FlightSubMode.AUTOPILOT_COMPLETE && state.systems.velocityMatched) break
+        }
+        assertEquals(listOf(FlightSubMode.AUTOPILOT_ALIGN, FlightSubMode.AUTOPILOT_ACCEL,
+            FlightSubMode.AUTOPILOT_BRAKE, FlightSubMode.AUTOPILOT_COMPLETE), stages)
+        assertTrue("Continuous solar gravity must stay active throughout transfer: $minSolarAccel", minSolarAccel > 0.45)
+        val arrival = requireNotNull(Pilot.locked(sim.state))
+        assertTrue("Arrival standoff ${arrival.surfaceDistance}", arrival.surfaceDistance in 29.0..35.0)
+        near(arrival.orbit.velocity, sim.state.ship.velocity)
+    }
+
+    @Test fun solarSafetyVetoStillBlocksDirectSunCollisionCourse() {
+        val base = Flight.approachingRose()
+        // Ship outside the inner solar well (r=500 > 432) plunging straight at the Sun.
+        val plunge = Ship(Vec.UP * 500.0, Vec.UP * -95.0)
+        val sim = FlightSimulation(base.copy(ship = plunge, systems = ShipSystems(lockedBodyId = Solar.rose.id)))
+        val vetoed = sim.advance(dt, FlightInputState(toggleAutopilot = true))
+        assertEquals(FlightSubMode.MANUAL, vetoed.systems.mode)
+        assertTrue(vetoed.systems.notice.orEmpty().contains("太阳"))
+        assertTrue("Emergency radial braking must arrest direct sun plunge", vetoed.systems.braking)
+        repeat(12 * 120) {
+            val state = sim.advance(dt, idle)
+            assertTrue("Must never enter solar limit: r=${state.ship.position.length}",
+                state.ship.position.length >= Solar.sun.radius + 16.0)
+        }
+        assertFalse(sim.state.systems.braking)
+        assertTrue(sim.state.ship.velocity.y > 0.0)
     }
 
     @Test fun autopilotHandoverIsImmediateAndSecretDestinationsRequireManualFlight() {
@@ -598,26 +1057,26 @@ class ShipPhysicsAndAutopilotTest {
 
     @Test fun everyPrimaryPlanetCanBeApproachedAndMatchedAtSafeAltitude() {
         for (body in Solar.bodies.filter { it.lockable }) {
-            val start = Flight.approachingBody(body, 100.0, seconds = 31.0)
+            val start = Flight.approachingBody(body, 150.0, seconds = 31.0)
             val sim = FlightSimulation(start.copy(systems = ShipSystems(lockedBodyId = body.id)))
             sim.advance(1.0 / 60, FlightInputState(toggleAutopilot = true))
             for (step in 1..1200) {
                 if (sim.advance(1.0 / 60, idle).systems.velocityMatched) break
             }
             val lock = Pilot.locked(sim.state)!!
-            assertTrue("${body.id} ${lock.surfaceDistance}", lock.surfaceDistance in 19.0..25.0)
+            assertTrue("${body.id} ${lock.surfaceDistance}", lock.surfaceDistance in 29.0..35.0)
             near(lock.orbit.velocity, sim.state.ship.velocity)
         }
     }
 
     @Test fun everyAutomaticStageArrestsSolarDriftEvenWithAClearTargetLine() {
         val start = Flight.approachingRose()
-        val ship = Ship(Vec.UP * 320.0, Vec.UP * -65.0)
+        val ship = Ship(Vec.UP * 420.0, Vec.UP * -78.0)
         val line = (Solar.rose.at(0.0).center - ship.position).unit()
         assertTrue((ship.position cross line).length > Solar.sun.radius + 80.0)
         // A straight, gravity-free emergency stop would miss the Sun. Under solar gravity
         // the same approach needs an immediate outward burn.
-        val straightEmergencyStop = 65.0 * 65.0 / (2.0 * 0.75 * Flight.ACCELERATION)
+        val straightEmergencyStop = (ship.velocity dot ship.velocity) / (2.0 * 0.75 * Flight.ACCELERATION)
         assertTrue(ship.position.length - straightEmergencyStop > Solar.sun.radius + 12.0)
         for (stage in listOf(FlightSubMode.MANUAL, FlightSubMode.AUTOPILOT_ALIGN,
             FlightSubMode.AUTOPILOT_ACCEL, FlightSubMode.AUTOPILOT_BRAKE)) {
@@ -633,7 +1092,7 @@ class ShipPhysicsAndAutopilotTest {
             repeat(12 * 120) {
                 val before = sim.state
                 val after = sim.advance(dt, idle)
-                val gravity = Gravity.acceleration(before.ship.position, Gravity.primary(before.ship.position, before.bodies))
+                val gravity = Gravity.totalAcceleration(before.ship.position, before.bodies)
                 val impulse = after.ship.velocity - before.ship.velocity - gravity * dt
                 assertTrue(impulse.length <= Flight.ACCELERATION * dt + 1e-7)
                 assertTrue(after.ship.position.length >= Solar.sun.radius + 12.0)
@@ -655,22 +1114,22 @@ class ShipPhysicsAndAutopilotTest {
             return FlightSimulation(base.copy(ship = ship, systems = locked)).advance(dt, auto).systems
         }
         // Align lateral drift with Rose's orbital motion in the plane normal to
-        // the approach. The miss grows from 145 m to 180 m in the inertial frame.
+        // the approach. The miss grows from 184 m to 267 m in the inertial frame.
         val orbital = Solar.rose.at(0.0).velocity
-        val lateral = orbital.copy(y = 0.0).unit() * 35.0
+        val lateral = orbital.copy(y = 0.0).unit() * 45.0
         val inward = Vec.UP * -140.0
         val relative = inward + lateral
         val inertial = relative + orbital
-        assertTrue((position cross relative.unit()).length < 150.0)
-        assertTrue((position cross inertial.unit()).length > 175.0)
+        assertTrue((position cross relative.unit()).length < 196.0)
+        assertTrue((position cross inertial.unit()).length > 215.0)
         val relativeRisk = engage(inertial)
         assertTrue(relativeRisk.notice.orEmpty().contains("太阳"))
         assertFalse(relativeRisk.braking)
         val towardSun = inward - lateral
-        assertTrue((position cross (towardSun - orbital).unit()).length > 175.0)
+        assertTrue((position cross (towardSun - orbital).unit()).length > 215.0)
         val inertialRisk = engage(towardSun)
         assertTrue(inertialRisk.notice.orEmpty().contains("太阳") && inertialRisk.braking)
-        // Reverse the relative approach so its 145 m closest point lies behind the ship.
+        // Reverse the relative approach so its closest point lies behind the ship.
         assertEquals(FlightSubMode.AUTOPILOT_ALIGN, engage(orbital - relative).mode)
     }
 
@@ -832,13 +1291,24 @@ class ShipPhysicsAndAutopilotTest {
 
     @Test fun velocityMatchBrakeCancelsRelativeSpeed() {
         val sim = FlightSimulation.seated()
-        // Boost into space so we have significant velocity.
+        // Boost above Sahara (still inside its 400 m SOI) so we have significant relative velocity.
         repeat(240) { sim.advance(1.0 / 60, lift) }
         assertTrue(sim.state.ship.velocity.length > 40.0)
-        // Hold brake until velocity converges to 0 in deep space.
+        assertEquals(Solar.home, Gravity.primary(sim.state.ship.position, sim.state.bodies)?.body)
+        // Hold brake until velocity matches the local primary orbital frame.
         repeat(300) { sim.advance(1.0 / 60, FlightInputState(brake = true)) }
         assertTrue(sim.state.systems.velocityMatched)
-        assertEquals(0.0, sim.state.ship.velocity.length, 0.05)
+        near(Solar.home.at(sim.state.time).velocity, sim.state.ship.velocity, 0.05)
+
+        // In open interplanetary space (primary = Sun, velocity = 0), brake brings inertial speed to 0.
+        val open = FlightSimulation(Flight.approachingRose().copy(
+            ship = Ship(Vec.UP * 900.0, Vec.RIGHT * 55.0),
+            systems = ShipSystems(),
+        ))
+        assertEquals(Solar.sun, Gravity.primary(open.state.ship.position, open.state.bodies)?.body)
+        repeat(300) { open.advance(1.0 / 60, FlightInputState(brake = true)) }
+        assertTrue(open.state.systems.velocityMatched)
+        assertEquals(0.0, open.state.ship.velocity.length, 0.05)
     }
 
     @Test fun liftoffAndCoastingAreRefreshRateIndependent() {
@@ -846,10 +1316,10 @@ class ShipPhysicsAndAutopilotTest {
             val sim = FlightSimulation.seated()
             repeat(4 * hz) { sim.advance(1.0 / hz, lift) }
             val before = sim.state.ship
-            assertNull(Gravity.primary(before.position, sim.state.bodies))
+            assertEquals(Solar.home, Gravity.primary(before.position, sim.state.bodies)?.body)
             repeat(hz * 2) { sim.advance(1.0 / hz, idle) }
-            near(before.velocity, sim.state.ship.velocity)
-            near(before.position + before.velocity * 2.0, sim.state.ship.position)
+            // Continuous multi-body gravity curves the unpowered coast identically across refresh rates.
+            assertTrue((sim.state.ship.velocity - before.velocity).length > 1.0)
             return sim.state.ship
         }
         assertEquals(fly(60), fly(90))
@@ -880,7 +1350,7 @@ class ShipPhysicsAndAutopilotTest {
         assertEquals(22.0, v.y, 1e-8)
         assertEquals(22.0, v.copy(y = 0.0).length, 1e-8)
         assertTrue(v.x > 0 && v.z < 0)
-        assertEquals(160.0, Flight.integrate(origin, command, Vec.ZERO, 10.0).velocity.length, 1e-8)
+        assertEquals(200.0, Flight.integrate(origin, command, Vec.ZERO, 10.0).velocity.length, 1e-8)
     }
 
     @Test fun rollChangesUpButPreservesHeadingAndNoInputDampsOnlySpin() {
@@ -953,7 +1423,7 @@ class ShipPhysicsAndAutopilotTest {
         val approach = LandingController.approach(body, atlas)
         val sim = FlightSimulation(approach)
         val down = FlightInputState(lift = -1.0)
-        repeat(480) { sim.advance(dt, down) }
+        repeat(600) { sim.advance(dt, down) }
         val parked = sim.state
         assertEquals(GamePhase.LANDED_IDLE, parked.phase)
         assertEquals(body.id, parked.landedBodyId)
@@ -984,6 +1454,144 @@ class ShipPhysicsAndAutopilotTest {
             ship = Ship(orbit.center + offset, SurfaceGeometry.velocity(orbit, offset), frame),
             systems = ShipSystems(),
         )
+    }
+
+    @Test fun coplanarShipFarFromStationDoesNotLaunchFromAnImaginaryDeck() {
+        val start = overStation(Vec(170.0, Flight.EYE_CLEARANCE, 0.0))
+        assertNull(LandingController.nearby(start))
+        val cruising = Flight.step(start, FlightInputState(cruiseBodyId = Solar.home.id), dt)
+        assertEquals(FlightSubMode.AUTOPILOT_ALIGN, cruising.systems.mode)
+    }
+
+    @Test fun matchingVelocityJustAboveTheStationNeedsOnlySmallTidalCorrections() {
+        val start = overStation(Vec.UP * 7.0)
+        val sim = FlightSimulation(start.copy(systems = ShipSystems(lockedBodyId = Solar.station.id)))
+        val brake = FlightInputState(brake = true)
+        repeat((Solar.station.period / dt).toInt()) {
+            val s = sim.advance(dt, brake)
+            val target = Solar.station.at(s.time)
+            assertTrue(s.systems.velocityMatched)
+            near(target.velocity, s.ship.velocity)
+            // 7 m above the centre, the tidal component is about 0.19 m/s².
+            assertTrue(s.systems.thrust.length * Flight.ACCELERATION < .25)
+            assertEquals(7.0, (s.ship.position - target.center).length, .02)
+        }
+    }
+
+    @Test fun assistedHoverDescentAndParkedDeckKeepHeadingAndOffsetAcrossFullOrbits() {
+        val body = Solar.station
+        for (hz in listOf(60, 90, 120)) {
+            val sim = FlightSimulation(LandingController.approach(body, time = 17.0))
+            val elapsed = 1.0 / hz
+            fun verify(height: Double) {
+                val s = sim.state
+                val contact = requireNotNull(LandingController.nearby(s))
+                assertEquals(height, contact.height, 1e-6)
+                assertEquals(0.0, contact.slide, 1e-6)
+                near(contact.frame.rotate(Vec.FORWARD * -1.0), s.ship.orientation.rotate(Vec.FORWARD))
+            }
+            repeat((body.period * hz).toInt()) {
+                sim.advance(elapsed, idle)
+                verify(16.0)
+            }
+            val descend = FlightInputState(lift = -1.0)
+            repeat(hz * 5) { sim.advance(elapsed, descend) }
+            assertEquals(GamePhase.LANDED_IDLE, sim.state.phase)
+            assertEquals(body.id, sim.state.landedBodyId)
+            repeat((body.period * hz).toInt()) {
+                val s = sim.advance(elapsed, idle)
+                verify(0.0)
+                near(requireNotNull(LandingController.nearby(s)).groundVelocity, s.ship.velocity)
+            }
+            // Auto-departure must use the flat deck normal, even on the aft berth.
+            sim.advance(elapsed, FlightInputState(cruiseBodyId = Solar.home.id))
+            repeat(hz * 2) {
+                val s = sim.advance(elapsed, idle)
+                assertEquals(FlightSubMode.AUTO_DEPART, s.systems.mode)
+                near(SurfaceGeometry.spinAxis(body), s.ship.orientation.rotate(Vec.UP))
+            }
+            assertTrue(requireNotNull(LandingController.nearby(sim.state)).height > 6.0)
+        }
+    }
+
+    @Test fun autoDockNearbySmoothlyDocksOntoMovingSunsetStationFromFiftyMetersAway() {
+        val start = overStation(SurfaceGeometry.berth + Vec(18.0, Flight.EYE_CLEARANCE + 55.0, 0.0))
+        val ship = start.ship.copy(
+            velocity = start.ship.velocity - start.ship.position.unit() * 6.0,
+            orientation = start.ship.orientation * Attitude.axisAngle(Vec.RIGHT, 0.48),
+        )
+        val sim = FlightSimulation(start.copy(ship = ship))
+        val first = sim.advance(dt, FlightInputState(autoDockNearby = true))
+        assertEquals(FlightSubMode.AUTO_LANDING, first.systems.mode)
+        assertEquals(Solar.station.id, first.systems.lockedBodyId)
+        assertTrue(first.systems.autoLand)
+        var sawFinalDescent = false
+        for (step in 1..(45.0 / dt).toInt()) {
+            val before = sim.state.ship
+            val burn = before.orientation.rotate(sim.state.systems.thrust) * Flight.ACCELERATION
+            val state = sim.advance(dt, idle)
+            if (state.phase == GamePhase.LANDED_IDLE) break
+            assertEquals(FlightSubMode.AUTO_LANDING, state.systems.mode)
+            near(before.position + state.ship.velocity * dt, state.ship.position)
+            val turn = state.ship.orientation * before.orientation.inverse()
+            assertTrue(2.0 * atan2(turn.xyz.length, abs(turn.w)) <= .78 * dt + 1e-9)
+            val nextBurn = state.ship.orientation.rotate(state.systems.thrust) * Flight.ACCELERATION
+            assertTrue((nextBurn - burn).length <= Pilot.MAX_JERK * dt + 1e-8)
+            val contact = requireNotNull(LandingController.nearby(state))
+            if (contact.height < 6.0) {
+                assertTrue(contact.slide <= 0.65)
+                assertTrue((state.ship.orientation.rotate(Vec.UP) dot contact.normal) > 0.99)
+                assertTrue(((state.ship.velocity - contact.groundVelocity) dot contact.normal) < 0.0)
+                sawFinalDescent = true
+            }
+        }
+        val landed = sim.state
+        assertTrue(sawFinalDescent)
+        assertEquals(GamePhase.LANDED_IDLE, landed.phase)
+        assertEquals(Solar.station.id, landed.landedBodyId)
+        assertTrue(landed.systems.impactSpeed in 0.0..2.2)
+        assertTrue(requireNotNull(LandingController.nearby(landed)).slide < .01)
+        near(Vec.FORWARD * -1.0, landed.landedRotation.rotate(Vec.FORWARD))
+    }
+
+    @Test fun autoDockUnderAlignedBerthCirclesClearBeforeAscendingAndReturning() {
+        val start = overStation(SurfaceGeometry.berth.copy(y = -5.8))
+        val facing = start.ship.orientation * Attitude.axisAngle(Vec.UP, PI)
+        val sim = FlightSimulation(start.copy(ship = start.ship.copy(orientation = facing)))
+        sim.advance(dt, FlightInputState(autoDockNearby = true))
+        var passedDeck = false
+        for (i in 1..(30.0 / dt).toInt()) {
+            val s = sim.advance(dt, idle)
+            if (s.phase == GamePhase.LANDED_IDLE) break
+            val site = requireNotNull(LandingController.nearby(s))
+            if (!passedDeck && site.height + Flight.EYE_CLEARANCE >= 0.0) {
+                assertTrue(site.slide >= 16.0)
+                passedDeck = true
+            }
+        }
+        assertTrue(passedDeck)
+        assertEquals(Solar.station.id, sim.state.landedBodyId)
+        assertTrue(requireNotNull(LandingController.nearby(sim.state)).slide < .01)
+    }
+
+    @Test fun autoDockNearbyAlsoLandsCleanlyOnHiddenShadowAsteroid() {
+        val start = Flight.approachingBody(Solar.shadow, 45.0).copy(terrain = atlas)
+        assertTrue(start.systems.headlightsOn)
+        val sim = FlightSimulation(start)
+        // A tap between physics ticks must survive until the next step.
+        sim.advance(dt / 2, FlightInputState(autoDockNearby = true))
+        val first = sim.advance(dt / 2, idle)
+        assertEquals(FlightSubMode.AUTO_LANDING, first.systems.mode)
+        assertEquals(Solar.shadow.id, first.systems.lockedBodyId)
+        for (step in 1..(60.0 / dt).toInt()) {
+            val state = sim.advance(dt, idle)
+            if (state.phase == GamePhase.LANDED_IDLE) break
+            assertEquals(FlightSubMode.AUTO_LANDING, state.systems.mode)
+        }
+        val landed = sim.state
+        assertEquals(GamePhase.LANDED_IDLE, landed.phase)
+        assertEquals(Solar.shadow.id, landed.landedBodyId)
+        assertTrue(landed.systems.impactSpeed in 0.0..2.2)
     }
 
     @Test fun assistedDescentOverStationCentreRequiresRealignmentBeforeDocking() {
@@ -1043,5 +1651,53 @@ class ShipPhysicsAndAutopilotTest {
         assertEquals(GamePhase.COCKPIT_FLIGHT, stopped.phase)
         assertTrue(((stopped.ship.position - below.ship.position) dot normal) < 0.0)
         assertTrue(((stopped.ship.velocity - below.ship.velocity) dot normal) <= 1e-7)
+    }
+
+    @Test fun automaticFlightSuppressesGravityCompensationRcsWhilePreservingManualAndTorqueRcs() {
+        val base = Flight.approachingRose()
+        for (mode in FlightSubMode.entries) {
+            val snap = base.copy(systems = base.systems.copy(mode = mode, thrust = Vec(0.65, 0.72, -0.40)))
+            val input = CockpitAudioModel.inputFrom(
+                prev = snap,
+                state = snap,
+                steeringInput = Vec.ZERO,
+                palmMenuVisible = false,
+                dt = 1.0 / 60.0,
+            )
+            val expectAuto = mode.automatic || mode == FlightSubMode.LANDING_ASSIST
+            assertEquals("automaticFlight for $mode", expectAuto, input.automaticFlight)
+
+            val model = CockpitAudioModel()
+            val out = model.step(input)
+            assertTrue("Main thruster remains active for $mode", out.mainThrusterVolume > 0f)
+            if (expectAuto) {
+                assertEquals("Gravity compensation must not trigger RCS hiss in $mode", 0f, out.rcsVolume, 0f)
+                assertEquals(0f, out.rcsLeftVolume, 0f)
+                assertEquals(0f, out.rcsRightVolume, 0f)
+                assertFalse("No RCS valve click from automatic lateral compensation in $mode", out.rcsValveClick)
+            } else {
+                assertTrue("Manual/match lateral thrust should still trigger RCS in $mode", out.rcsVolume > 0f)
+            }
+        }
+
+        // Real angular acceleration during automatic flight still triggers directional RCS.
+        val autoTorque = CockpitAudioModel().step(
+            PropulsionAudioInput(
+                phase = GamePhase.COCKPIT_FLIGHT,
+                thrustVector = Vec(0.65, 0.72, -0.40),
+                prevAngularVelocity = Vec.ZERO,
+                angularVelocity = Vec(0.0, -0.25, 0.0),
+                automaticFlight = true,
+                dt = 1.0 / 60.0,
+            )
+        )
+        assertTrue("Angular acceleration still triggers RCS during automatic flight", autoTorque.rcsVolume > 0f)
+        assertTrue("Right yaw torque fires port RCS even during automatic flight",
+            autoTorque.rcsLeftVolume > autoTorque.rcsRightVolume)
+
+        // Verify 22 Hz write throttle & deadband thresholds on CockpitAudio.
+        assertEquals(45_000_000L, CockpitAudio.LOOP_WRITE_INTERVAL_NANOS)
+        assertEquals(0.018f, CockpitAudio.LOOP_VOLUME_DEADBAND, 0f)
+        assertEquals(0.015f, CockpitAudio.LOOP_RATE_DEADBAND, 0f)
     }
 }

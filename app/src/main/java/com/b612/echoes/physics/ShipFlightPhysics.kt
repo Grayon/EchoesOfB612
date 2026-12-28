@@ -15,11 +15,12 @@ import kotlin.math.PI
 import kotlin.math.pow
 
 object ShipFlightPhysics {
-    const val MAX_SPEED = 160.0
+    const val MAX_SPEED = 200.0
     const val ACCELERATION = 22.0
     /** Seated eye to the common skid and Harbor deck plane in Sahara.glb, in metres. */
     const val EYE_CLEARANCE = 4.20
     private const val TURN_RATE = 0.56 // radians/s
+    private const val VOYAGE_ACCELERATION = 10.5
     private const val BOARDING_DURATION = 1.6
     private const val DISEMBARK_DURATION = 1.55
     private val stepDamping = 0.62.pow(FlightSimulation.STEP * 60.0)
@@ -44,11 +45,11 @@ object ShipFlightPhysics {
     private const val EXIT_ENTRY_TIME = 0.22
     private const val EXIT_RING_TIME = 0.72
 
-    const val STATION_REVEAL_DISTANCE = 195.0
-    const val SHADOW_REVEAL_UNLIT = 95.0
-    const val SHADOW_REVEAL_HEADLIGHTS = 160.0
-    const val SHADOW_RADIO_UNLIT = 65.0
-    const val SHADOW_RADIO_HEADLIGHTS = 115.0
+    const val STATION_REVEAL_DISTANCE = 285.0
+    const val SHADOW_REVEAL_UNLIT = 140.0
+    const val SHADOW_REVEAL_HEADLIGHTS = 235.0
+    const val SHADOW_RADIO_UNLIT = 95.0
+    const val SHADOW_RADIO_HEADLIGHTS = 165.0
 
     /** Eye-to-centre distance in simulation metres, before distant objects are scaled for rendering. */
     fun isEasterEggVisible(body: Body, distanceMeters: Double, headlightsOn: Boolean): Boolean = when (body) {
@@ -80,7 +81,7 @@ object ShipFlightPhysics {
 
     /** Start the Rose showcase on the day side, looking back at the illuminated terrain. */
     fun approachingRose(seconds: Double = 0.0): GameState =
-        approachingBody(SolarSystemConfig.rose, standoffMeters = 78.0, seconds = seconds, sunward = true)
+        approachingBody(SolarSystemConfig.rose, standoffMeters = 115.0, seconds = seconds, sunward = true)
 
     /** Orient towards the body and match its velocity. Long cruise starts stay outside its orbit. */
     fun approachingBody(
@@ -91,8 +92,10 @@ object ShipFlightPhysics {
     ): GameState {
         val bodies = SolarSystemConfig.sample(seconds)
         val target = bodies.first { it.body == body }
-        val sunDir = (Vec.ZERO - target.center).unit()
-        val fromBody = if (sunward) sunDir else sunDir * -1.0
+        // The Sun is at the origin. A zero radial vector here would put the
+        // finale demo directly above a pole with no valid forward × up axis.
+        val radial = if (body == SolarSystemConfig.sun) Vec.FORWARD * -1.0 else target.center.unit()
+        val fromBody = if (sunward) radial * -1.0 else radial
         val approachDir = if (body == SolarSystemConfig.station) {
             (Attitude.axisAngle(Vec.UP, -0.62).rotate(fromBody) + Vec.UP * 0.28).unit()
         } else {
@@ -227,7 +230,7 @@ object ShipFlightPhysics {
                 else LandingController.approach(visit.body, state.terrain, nextTime)
             return arrival.copy(terrain = state.terrain, journal = state.journal, settings = state.settings, demo = true)
         }
-        val systems = if (input.toggleHeadlights) {
+        var systems = if (input.toggleHeadlights) {
             state.systems.copy(headlightsOn = !state.systems.headlightsOn)
         } else {
             state.systems
@@ -236,13 +239,93 @@ object ShipFlightPhysics {
             return onPier(nextTime).copy(systems = systems.idle(), settings = state.settings,
                 terrain = state.terrain, journal = state.journal, demo = state.demo)
         }
-        return when (state.phase) {
-            GamePhase.ON_FOOT_SURFACE -> stepOnFoot(state, input, nextTime, dt, systems)
-            GamePhase.BOARDING_BEAM -> stepBoardingBeam(state, nextTime, dt, systems)
-            GamePhase.LANDED_IDLE -> stepLandedIdle(state, input, nextTime, dt, systems)
-            GamePhase.DISEMBARKING -> stepDisembarking(state, nextTime, dt, systems)
-            GamePhase.COCKPIT_FLIGHT -> stepFlight(state, input, nextTime, dt, systems)
+        var command = if (input.cruiseBodyId == null) input else input.copy(cruiseBodyId = null)
+        if (input.cruiseBodyId != null) {
+            val body = SolarSystemConfig.bodies.firstOrNull { it.id == input.cruiseBodyId && it.lockable }
+            when {
+                body == null -> systems = systems.announce("该目标需手动探索", state.time)
+                state.phase != GamePhase.COCKPIT_FLIGHT && state.landedBodyId == body.id ->
+                    systems = systems.announce("已位于 ${body.displayName}", state.time)
+                state.phase == GamePhase.LANDED_IDLE || state.phase == GamePhase.COCKPIT_FLIGHT -> {
+                    val parked = state.phase == GamePhase.LANDED_IDLE
+                    val depart = parked || (launchSurface(state)?.height ?: Double.POSITIVE_INFINITY) < 16.0
+                    val nav = systems.startCruise(body.id, state.time, depart)
+                    val flying = if (parked) state.unpark(nav, dt) else state.copy(systems = nav)
+                    val cruise = command.copy(toggleAutopilot = false, toggleLock = false, lockBodyId = null)
+                    return stepFlight(flying, cruise, nextTime, dt, flying.systems)
+                }
+                else -> {
+                    val current = if (state.phase == GamePhase.BOARDING_BEAM) systems else systems.idle()
+                    systems = current.copy(
+                        lockedBodyId = body.id, autoLand = true, pendingCruiseBodyId = body.id,
+                        pendingFinaleVoyage = false, notice = null,
+                    )
+                }
+            }
+        } else if (input.finaleVoyage && state.journal.complete) {
+            // The concert alone never takes the controls. A voyage can also recall a walking pilot.
+            when (state.phase) {
+                GamePhase.ON_FOOT_SURFACE -> {
+                    systems = systems.idle().copy(pendingFinaleVoyage = true)
+                    command = command.copy(board = true, finaleVoyage = false)
+                }
+                GamePhase.BOARDING_BEAM -> systems = systems.copy(
+                    autoLand = false, pendingCruiseBodyId = null, pendingFinaleVoyage = true, notice = null,
+                )
+                GamePhase.DISEMBARKING -> systems = systems.idle().copy(pendingFinaleVoyage = true)
+                GamePhase.LANDED_IDLE -> {
+                    val flying = state.unpark(systems.startFinaleVoyage(state.time), dt)
+                    val launch = command.copy(
+                        finaleVoyage = false, toggleAutopilot = false, toggleLock = false, lockBodyId = null,
+                    )
+                    return stepFlight(flying, launch, nextTime, dt, flying.systems)
+                }
+                GamePhase.COCKPIT_FLIGHT -> systems = systems.startFinaleVoyage(state.time)
+            }
         }
+        return when (state.phase) {
+            GamePhase.ON_FOOT_SURFACE -> stepOnFoot(state, command, nextTime, dt, systems)
+            GamePhase.BOARDING_BEAM -> stepBoardingBeam(state, nextTime, dt, systems)
+            GamePhase.LANDED_IDLE -> stepLandedIdle(state, command, nextTime, dt, systems)
+            GamePhase.DISEMBARKING -> stepDisembarking(state, nextTime, dt, systems)
+            GamePhase.COCKPIT_FLIGHT -> stepFlight(state, command, nextTime, dt, systems)
+        }
+    }
+
+    private fun ShipSystems.startCruise(id: String, time: Double, depart: Boolean) = copy(
+        lockedBodyId = id, autoLand = true, pendingCruiseBodyId = null, pendingFinaleVoyage = false, modeSince = time,
+        mode = if (depart) FlightSubMode.AUTO_DEPART else FlightSubMode.AUTOPILOT_ALIGN,
+        braking = false, velocityMatched = false, notice = null,
+    )
+
+    private fun ShipSystems.startFinaleVoyage(time: Double) = copy(
+        mode = FlightSubMode.FINALE_VOYAGE, modeSince = time, pendingFinaleVoyage = false,
+        autoLand = false, pendingCruiseBodyId = null, braking = false, velocityMatched = false, notice = null,
+    )
+
+    private fun GameState.unpark(nav: ShipSystems, dt: Double): GameState {
+        // At beam completion support transfers from the skis to the thrusters. Store
+        // that hover burn now so even the first two automatic frames obey MAX_JERK.
+        val step = if (dt > 0.0) dt else FlightSimulation.STEP
+        val next = parkedShipFor(this, time + step, SolarSystemConfig.sample(time + step))
+        val gravity = SphericalGravityField.totalAcceleration(ship.position, bodies)
+        // Semi-implicit integration moves by end velocity. On an inward-curving pad
+        // use the chord velocity if the instantaneous one would dip into the surface.
+        val chord = (next.position - ship.position) * (1.0 / step)
+        val surface = if (((chord - next.velocity) dot ship.orientation.rotate(Vec.UP)) > 0.0) chord else next.velocity
+        val frameAccel = (surface - ship.velocity) * (1.0 / step)
+        val hover = (frameAccel - gravity).limited(ACCELERATION)
+        return copy(
+            phase = GamePhase.COCKPIT_FLIGHT, player = seatedRig,
+            systems = nav.copy(thrust = ship.orientation.inverse().rotate(hover) * (1.0 / ACCELERATION)),
+            landedBodyId = null, landedOffset = Vec.ZERO, landedRotation = Attitude(),
+        )
+    }
+
+    // A deck height alone describes an infinite plane. Only use local ground
+    // motion inside the landing envelope, and never take off through the slab.
+    private fun launchSurface(state: GameState) = LandingController.nearby(state)?.takeUnless {
+        it.orbit.body == SolarSystemConfig.station && it.height < -.5
     }
 
     private fun parkedShipFor(state: GameState, nextTime: Double, bodies: List<OrbitState>): Ship {
@@ -262,12 +345,14 @@ object ShipFlightPhysics {
     ): GameState {
         val bodies = SolarSystemConfig.sample(nextTime)
         val ship = parkedShipFor(state, nextTime, bodies)
-        val rig = PlayerSurfaceLocomotion.step(state, input, dt)
+        // A recall may have arrived during a jump, a blink, or the exit glide.
+        val pending = systems.pendingCruiseBodyId != null || systems.pendingFinaleVoyage
+        val rig = PlayerSurfaceLocomotion.step(state, if (pending) input.copy(board = true) else input, dt)
         if (PlayerSurfaceLocomotion.isBoarding(state, rig)) {
             return state.copy(
                 time = nextTime, bodies = bodies, ship = ship, phase = GamePhase.BOARDING_BEAM,
                 player = rig.copy(transitionFrom = rig.localPosition, transitionFromYaw = rig.localYaw),
-                systems = systems.idle(),
+                systems = if (pending) systems else systems.idle(),
             )
         }
         return state.copy(time = nextTime, bodies = bodies, ship = ship, player = rig, systems = systems)
@@ -309,6 +394,15 @@ object ShipFlightPhysics {
         val yaw = lerp(state.player.transitionFromYaw, 0.0, approach)
         val hatchOpen = 1.0 - settle
         if (progress >= 1.0) {
+            if (systems.pendingFinaleVoyage) {
+                return state.copy(time = nextTime, bodies = bodies, ship = ship)
+                    .unpark(systems.startFinaleVoyage(nextTime), dt)
+            }
+            val destination = systems.pendingCruiseBodyId
+            if (destination != null) {
+                return state.copy(time = nextTime, bodies = bodies, ship = ship)
+                    .unpark(systems.startCruise(destination, nextTime, depart = true), dt)
+            }
             return state.copy(
                 time = nextTime,
                 bodies = bodies,
@@ -422,29 +516,76 @@ object ShipFlightPhysics {
         systems: ShipSystems,
     ): GameState {
         val primary = SphericalGravityField.primary(state.ship.position, state.bodies)
-        val gravity = SphericalGravityField.acceleration(state.ship.position, primary)
+        val gravity = SphericalGravityField.totalAcceleration(state.ship.position, state.bodies)
         // Guidance uses the old pose and gravity. Velocity tracking and contact
         // response share the same immutable ephemeris at the end of the step.
         val nextBodies = SolarSystemConfig.sample(nextTime)
-        val resolved = AutopilotController.resolveTarget(state, input, systems)
-        var nav = AutopilotController.select(state, input, systems, resolved)
+        // An old lock is not the voyage destination. Its route may even cross the Sun.
+        val voyage = systems.mode == FlightSubMode.FINALE_VOYAGE
+        val keepVoyage = voyage && !input.steering && !input.brake && !input.toggleAutopilot &&
+            input.lockBodyId == null && !input.autoDockNearby
+        val dockNear = if (input.autoDockNearby && !input.steering && !input.brake)
+            LandingController.visibleNearby(state) else null
+        var resolved = if (keepVoyage) null else AutopilotController.resolveTarget(state, input, systems)
+        var nav = if (keepVoyage) {
+            if (systems.notice != null && state.time >= systems.noticeUntil) systems.copy(notice = null) else systems
+        } else {
+            // Even an unavailable direct selection relinquishes voyage control.
+            val current = if (voyage && (input.lockBodyId != null || input.autoDockNearby))
+                systems.copy(mode = FlightSubMode.MANUAL) else systems
+            AutopilotController.select(state, input, current, resolved)
+        }
         val landing = if (nav.mode == FlightSubMode.LANDING_ASSIST || input.toggleLanding)
-            LandingController.nearby(state) else null
+            LandingController.visibleNearby(state) else null
         if (input.toggleLanding) {
             nav = when {
-                nav.mode == FlightSubMode.LANDING_ASSIST -> nav.copy(mode = FlightSubMode.MANUAL, notice = null)
+                nav.mode == FlightSubMode.LANDING_ASSIST -> nav.copy(
+                    mode = FlightSubMode.MANUAL, notice = null, autoLand = false, pendingCruiseBodyId = null,
+                )
                 landing == null -> nav.announce("请靠近地表再开启降落模式", state.time)
-                else -> nav.copy(mode = FlightSubMode.LANDING_ASSIST, notice = null)
+                else -> nav.copy(
+                    mode = FlightSubMode.LANDING_ASSIST, notice = null, autoLand = false, pendingCruiseBodyId = null,
+                )
+            }
+        }
+        if (input.autoDockNearby && !input.steering && !input.brake) {
+            if (dockNear != null) {
+                resolved = TargetLock(dockNear.orbit, state.ship)
+                nav = nav.copy(
+                    lockedBodyId = dockNear.orbit.body.id,
+                    mode = FlightSubMode.AUTO_LANDING,
+                    autoLand = true,
+                    pendingCruiseBodyId = null,
+                    pendingFinaleVoyage = false,
+                    modeSince = state.time,
+                    braking = false,
+                    velocityMatched = false,
+                    notice = null,
+                )
+            } else {
+                nav = nav.announce("请先靠近目标再自动停泊", state.time)
             }
         }
         val target = if (nav.lockedBodyId != null) resolved else null
-        val finished = nav.mode == FlightSubMode.AUTOPILOT_COMPLETE && state.time - nav.modeSince >= 2.0
+        val departure = if (nav.mode == FlightSubMode.AUTO_DEPART) launchSurface(state) else null
+        if (nav.mode == FlightSubMode.AUTO_DEPART &&
+            (departure == null || departure.height >= 22.0 || state.time - nav.modeSince >= 3.4)
+        ) {
+            nav = nav.copy(mode = FlightSubMode.AUTOPILOT_ALIGN, modeSince = state.time)
+        }
+        val finished = nav.mode == FlightSubMode.AUTOPILOT_COMPLETE && !nav.autoLand && state.time - nav.modeSince >= 2.0
         val motion = when {
             input.brake -> {
                 val reference = target?.orbit ?: primary
                 val velocity = if (reference == null) Vec.ZERO else nextBodies.orbitFor(reference).velocity
                 AutopilotController.match(state, input, nav, gravity, dt, velocity)
             }
+            nav.mode == FlightSubMode.FINALE_VOYAGE -> finaleVoyage(state, nav, nextBodies, gravity, dt)
+            nav.mode == FlightSubMode.AUTO_DEPART && departure != null ->
+                depart(state, nav, departure, nextBodies.orbitFor(departure.orbit), gravity, dt)
+            nav.mode == FlightSubMode.AUTO_LANDING && target != null ->
+                LandingController.autoLand(state, nav, target.orbit, nextBodies.orbitFor(target.orbit),
+                    nextBodies, gravity, dt)
             nav.mode == FlightSubMode.LANDING_ASSIST && landing != null ->
                 LandingController.assist(state, input, nav, landing, gravity, dt, nextBodies.orbitFor(landing.orbit))
             nav.mode.automatic && target != null && !finished ->
@@ -462,12 +603,130 @@ object ShipFlightPhysics {
         return LandingController.contacts(state, motion.ship, nextTime, motion.systems, input, nextBodies)
     }
 
+    private fun finaleVoyage(
+        state: GameState, nav: ShipSystems, nextBodies: List<OrbitState>, gravity: Vec, dt: Double,
+    ): AutopilotController.Motion {
+        val ship = state.ship
+        val age = state.time - nav.modeSince
+        val timeLeft = Signals.DURATION + 0.5 - age
+        if (timeLeft <= 0.0) {
+            val manual = nav.copy(mode = FlightSubMode.MANUAL, modeSince = state.time,
+                velocityMatched = true, braking = false)
+            val thrust = AutopilotController.slewThrust(ship, nav, Vec.ZERO, dt)
+            return AutopilotController.propel(ship, manual, ship.orientation, gravity, gravity + thrust, dt)
+        }
+
+        // In open space a passing planet must not supply an arbitrary cruise
+        // velocity just because it happens to be the least distant body.
+        val surface = launchSurface(state)
+        val nearOrbit = surface?.orbit
+        val nextNearOrbit = nearOrbit?.let { nextBodies.orbitFor(it) }
+        val height = surface?.height ?: Double.POSITIVE_INFINITY
+        val lifting = age < 0.70 && height < 12.0
+        var frameAccel = Vec.ZERO
+        val pose = if (lifting && nearOrbit != null && nextNearOrbit != null) {
+            // A runner can still be on the rock several metres above the centre's ground sample.
+            val frameTurn = SurfaceGeometry.rotation(nearOrbit.body, state.time + dt) *
+                SurfaceGeometry.rotation(nearOrbit.body, state.time).inverse()
+            if (height < 6.0) {
+                val offset = ship.position - nearOrbit.center
+                val surfaceVelNow = SurfaceGeometry.velocity(nearOrbit, offset)
+                val surfaceVelNext = SurfaceGeometry.velocity(nextNearOrbit, frameTurn.rotate(offset))
+                frameAccel = (surfaceVelNext - surfaceVelNow) * (1.0 / dt)
+            }
+            frameTurn * ship.orientation
+        } else {
+            val refUp = if (nearOrbit != null && height < 90.0)
+                ((ship.position - nearOrbit.center).unit() * 0.4 + Vec.UP * 0.6).unit() else Vec.UP
+            LandingController.rotateToward(ship.orientation, sunViewPose(ship.position, refUp), 0.85 * dt)
+        }
+
+        var goalVel = if (surface != null && nextNearOrbit != null && height < 62.0) {
+            val offsetNow = surface.offset
+            val outward = surface.normal
+            val climbDir = if (lifting) outward else (outward + Vec.UP * 0.25).unit()
+            val remaining = 62.0 - height
+            // Ease out over the last metre instead of switching the climb on and off at the crest.
+            val climbSpeed = (remaining * 0.22).coerceIn(1.5, 7.2) * smoothStep(0.0, 1.0, remaining)
+            val surfaceVel = SurfaceGeometry.velocity(nextNearOrbit, offsetNow)
+            val baseVel = lerpVec(surfaceVel, nextNearOrbit.velocity, smoothStep(3.0, 18.0, height))
+            baseVel + climbDir * climbSpeed
+        } else nextNearOrbit?.velocity ?: Vec.ZERO
+
+        val sunDist = ship.position.length
+        val sunOut = ship.position.unit()
+        // On an opted-in voyage open enough sky for the corona, inside AST-329's orbit.
+        // The same thrust, jerk and stopping limits apply throughout this retreat.
+        val sunMargin = SolarSystemConfig.sun.radius + 185.0 - sunDist
+        if (sunMargin > 0.0) {
+            // A passing body's reference velocity may itself point into the solar well.
+            val inward = minOf(0.0, goalVel dot sunOut)
+            goalVel += sunOut * ((sunMargin * 0.25).coerceAtMost(14.0) - inward)
+        }
+        val net = frameAccel + AutopilotController.jerkSafeAcceleration(goalVel - ship.velocity, dt, VOYAGE_ACCELERATION)
+        // A voyage can begin in a dive. Allow for the burn ramp before the stopping distance.
+        val closing = maxOf(0.0, -(ship.velocity dot sunOut))
+        val stopping = closing * (ACCELERATION / AutopilotController.MAX_JERK + closing / (2.0 * VOYAGE_ACCELERATION))
+        // Manual coasting commands zero thrust. Reserve enough ticks to slew there before handoff.
+        val releaseTime = nav.thrust.length * ACCELERATION / AutopilotController.MAX_JERK
+        val burn = when {
+            sunDist - SolarSystemConfig.sun.radius - 16.0 < stopping -> sunOut * ACCELERATION
+            timeLeft <= releaseTime + dt -> Vec.ZERO
+            else -> net - gravity
+        }
+        val thrust = AutopilotController.slewThrust(ship, nav, burn, dt)
+        return AutopilotController.propel(ship, nav, pose, gravity, gravity + thrust, dt)
+    }
+
+    private fun sunViewPose(position: Vec, refUp: Vec): Attitude {
+        val toSun = (Vec.ZERO - position).unit()
+        val viewForward = (toSun * 0.96 - Vec.UP * 0.04).let { if (it.length > 1e-4) it.unit() else toSun }
+        val rawUp = refUp - viewForward * (refUp dot viewForward)
+        val up = if (rawUp.length > 1e-4) rawUp.unit() else {
+            val fallback = if (kotlin.math.abs(viewForward.x) < 0.9) Vec.RIGHT else Vec.UP
+            (fallback - viewForward * (fallback dot viewForward)).unit()
+        }
+        return orientationFromBasis((viewForward cross up).unit(), up, viewForward * -1.0)
+    }
+
+    private fun depart(
+        state: GameState, nav: ShipSystems, surface: SurfaceGeometry.Contact, nextOrbit: OrbitState,
+        gravity: Vec, dt: Double,
+    ): AutopilotController.Motion {
+        val ship = state.ship
+        val orbit = surface.orbit
+        val offsetNow = surface.offset
+        val height = surface.height
+        val currFrame = surface.frame
+        val nextFrame = SurfaceGeometry.rotation(orbit.body, state.time + dt)
+        // SUN-44's berth sits aft of the hub. Its radial direction points
+        // through the end of the pad, not along the launch normal.
+        val n = surface.normal
+        val level = Attitude.between(ship.orientation.rotate(Vec.UP), n, dt) * ship.orientation
+        val offsetNext = nextFrame.rotate(currFrame.inverse().rotate(offsetNow))
+        // Follow the deck's rotation until the skis have cleared uneven ground.
+        val pose = if (height < 1.0) nextFrame * currFrame.inverse() * level else level
+        val surfaceVelNow = SurfaceGeometry.velocity(orbit, offsetNow)
+        val surfaceVelNext = SurfaceGeometry.velocity(nextOrbit, offsetNext)
+        val frameAccel = (surfaceVelNext - surfaceVelNow) * (1.0 / dt)
+        val base = if (orbit.body == SolarSystemConfig.station) surfaceVelNow
+            else SurfaceGeometry.velocity(nextOrbit, offsetNow)
+        val goalVel = base + n * 7.8
+        val net = frameAccel + AutopilotController.jerkSafeAcceleration(goalVel - ship.velocity, dt, 10.5)
+        // A cruise request can also arrive in free flight just above the deck.
+        val previous = if (height < 1.0 && nav.thrust == Vec.ZERO) {
+            (frameAccel - gravity).limited(ACCELERATION)
+        } else ship.orientation.rotate(nav.thrust) * ACCELERATION
+        val thrust = AutopilotController.slewThrust(ship, nav, net - gravity, dt, previous)
+        return AutopilotController.propel(ship, nav, pose, gravity, gravity + thrust, dt)
+    }
+
     private fun List<OrbitState>.orbitFor(reference: OrbitState): OrbitState {
         for (i in indices) if (this[i].body == reference.body) return this[i]
         error("Missing orbit for ${reference.body.id}")
     }
 
-    private fun orientationFromBasis(right: Vec, up: Vec, back: Vec): Attitude {
+    internal fun orientationFromBasis(right: Vec, up: Vec, back: Vec): Attitude {
         val m00 = right.x; val m01 = up.x; val m02 = back.x
         val m10 = right.y; val m11 = up.y; val m12 = back.y
         val m20 = right.z; val m21 = up.z; val m22 = back.z

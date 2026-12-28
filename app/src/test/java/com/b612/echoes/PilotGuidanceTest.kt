@@ -1,14 +1,24 @@
 package com.b612.echoes
 
+import android.view.KeyEvent
+import com.b612.echoes.content.DOCK_COLLAPSE_LABEL
+import com.b612.echoes.content.DOCK_EXPAND_LABEL
+import com.b612.echoes.content.DockFoldState
+import com.b612.echoes.content.FinaleAct
 import com.b612.echoes.content.boardingLabel
+import com.b612.echoes.content.collapsedDockPillLabel
 import com.b612.echoes.content.dockActions
+import com.b612.echoes.content.finaleCeremonyState
 import com.b612.echoes.content.flightGuideStages
 import com.b612.echoes.content.gestureGuidePage
 import com.b612.echoes.content.gestureGuideTrack
 import com.b612.echoes.content.guideStagesFor
+import com.b612.echoes.content.landmarkCardState
 import com.b612.echoes.content.oledReadout
+import com.b612.echoes.content.palmMenuActions
 import com.b612.echoes.content.planetPickerChips
 import com.b612.echoes.content.planetShortLabel
+import com.b612.echoes.content.resolvedCruiseTargetId
 import com.b612.echoes.content.surfaceGuideStages
 import com.b612.echoes.input.FlightInputState
 import com.b612.echoes.model.FlightSubMode
@@ -20,8 +30,10 @@ import com.b612.echoes.model.SolarSystemConfig as Solar
 import com.b612.echoes.model.StoryPhase
 import com.b612.echoes.physics.Attitude
 import com.b612.echoes.physics.ShipFlightPhysics
+import com.b612.echoes.physics.SurfaceAtlas
 import com.b612.echoes.physics.Vec
 import com.b612.echoes.platform.SavedProgress
+import com.b612.echoes.platform.resetJourneyState
 import com.b612.echoes.scene.BRAKE_PULSE_SECONDS
 import com.b612.echoes.scene.GestureDemoMode
 import com.b612.echoes.scene.GestureGuideTrack
@@ -30,6 +42,7 @@ import com.b612.echoes.scene.PLANET_TAP_SHELL_METERS
 import com.b612.echoes.scene.SceneCleanup
 import com.b612.echoes.scene.TAKEOFF_ASSIST_LIFT
 import com.b612.echoes.scene.TAKEOFF_ASSIST_SECONDS
+import com.b612.echoes.scene.nextSuggestedBodyId
 import com.b612.echoes.scene.pilotCandidate
 import com.b612.echoes.scene.planetTapEnabled
 import com.b612.echoes.scene.planetTapTriggerName
@@ -48,9 +61,11 @@ import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class PilotGuidanceTest {
     private val flight = HudTelemetry(phase = GamePhase.COCKPIT_FLIGHT)
@@ -119,7 +134,9 @@ class PilotGuidanceTest {
             assertFalse(hud.pilotHint().contains(body.displayName))
             val offAxis = state.ship.orientation * Attitude.axisAngle(Vec.UP, Math.toRadians(5.0))
             assertNull(state.copy(ship = state.ship.copy(orientation = offAxis)).pilotCandidate(true))
-            val distant = ShipFlightPhysics.approachingBody(body, 220.0).copy(bodies = state.bodies)
+            val distant = ShipFlightPhysics.approachingBody(
+                body, ShipFlightPhysics.STATION_REVEAL_DISTANCE + 30.0,
+            ).copy(bodies = state.bodies)
             assertNull(distant.pilotCandidate(true))
         }
         assertFalse(flight.canToggleLock)
@@ -175,7 +192,16 @@ class PilotGuidanceTest {
         assertNull(deck.input.auditionId)
         deck.audition(Solar.rose.id)
         assertNull(deck.input.auditionId)
-        deck.publish(flight.copy(journal = journal.copy(phase = StoryPhase.FREE_ROAM)))
+        val roaming = flight.copy(journal = journal.copy(phase = StoryPhase.FREE_ROAM))
+        deck.publish(roaming)
+        deck.audition(Solar.rose.id)
+        assertEquals(Solar.rose.id, deck.input.auditionId)
+        deck.publish(roaming.copy(finaleElapsedTenths = 0))
+        assertNull(deck.auditionId)
+        assertNull(deck.input.auditionId)
+        deck.audition(Solar.home.id)
+        assertNull(deck.input.auditionId)
+        deck.publish(roaming.copy(finaleEpilogueVisible = true))
         deck.audition(Solar.rose.id)
         assertEquals(Solar.rose.id, deck.input.auditionId)
         deck.selectPage(0)
@@ -198,6 +224,46 @@ class PilotGuidanceTest {
         val concert = complete.copy(phase = StoryPhase.FINALE_SYMPHONY, concertStart = 12.0)
         assertEquals(SavedProgress.from(state.copy(journal = complete)), SavedProgress.from(state.copy(journal = concert)))
         assertTrue(SavedProgress.from(state.copy(journal = complete.copy(phase = StoryPhase.FREE_ROAM))).freeRoam)
+    }
+
+    @Test fun resetJourneyClearsDiscoveriesAndFreeRoamWhilePreservingSettingsAndTerrain() {
+        val settings = ExplorationSettings(smoothMovement = false, snapTurn = true, mixedReality = true)
+        val saved = SavedProgress(
+            discovered = Signals.byId.keys,
+            freeRoam = true,
+            settings = settings,
+            seatHeightStep = 2,
+            surfaceGuideDismissed = true,
+            flightGuideDismissed = true,
+        )
+        val path = "src/main/assets/worlds/surfaces.bin"
+        val terrain = SurfaceAtlas.read(listOf(File(path), File("app", path)).first { it.isFile }.inputStream())
+        val current = saved.restore(ShipFlightPhysics.approachingRose(seconds = 42.0))
+            .copy(terrain = terrain, demo = true)
+        assertEquals(GamePhase.COCKPIT_FLIGHT, current.phase)
+        assertEquals(StoryPhase.FREE_ROAM, current.journal.phase)
+        assertEquals(6, current.journal.count)
+        assertEquals(2, current.journal.discovered.count { Signals.byId.getValue(it).hidden })
+
+        val cleared = saved.resetJourney()
+        assertTrue(cleared.discovered.isEmpty())
+        assertFalse(cleared.freeRoam)
+        assertFalse(cleared.surfaceGuideDismissed)
+        assertFalse(cleared.flightGuideDismissed)
+        assertFalse(cleared.guideDismissed)
+        assertEquals(settings, cleared.settings)
+        assertEquals(2, cleared.seatHeightStep)
+
+        val fresh = resetJourneyState(current)
+        assertEquals(GamePhase.ON_FOOT_SURFACE, fresh.phase)
+        assertTrue(fresh.onHomePad)
+        assertEquals(ShipFlightPhysics.PIER_START, fresh.player.localPosition)
+        assertEquals(0, fresh.journal.count)
+        assertTrue(fresh.journal.discovered.isEmpty())
+        assertEquals(StoryPhase.EXPLORING, fresh.journal.phase)
+        assertFalse(fresh.demo)
+        assertEquals(settings, fresh.settings)
+        assertSame(terrain, fresh.terrain)
     }
 
     @Test fun cleanupDrainsInReverseOrderRethrowsCancellationAndDoesNotReleaseTwice() {
@@ -225,18 +291,20 @@ class PilotGuidanceTest {
     private fun assertHandHud(t: HudTelemetry) {
         assertTrue(t.handsPrimary)
         assertHandText(boardingLabel(t))
+        assertHandText(collapsedDockPillLabel(t))
         assertHandText(t.pilotHint())
         oledReadout(t).fields.forEach { (label, _) -> assertHandText(label) }
         dockActions(t).forEach { assertHandText(it.label) }
+        palmMenuActions(t).forEach { assertHandText(it.label) }
         planetPickerChips(t).forEach { assertHandText(it.label) }
     }
 
     @Test fun bothGestureGuideTracksUseOnlyHandControls() {
         assertEquals(listOf(
-            "地表探索" to "陆地移动与登船",
+            "地表探索" to "陆地移动与信标指引",
         ), surfaceGuideStages.map { it.pill to it.title })
         assertEquals(listOf(
-            "1 飞行" to "垂直起飞与方向控制",
+            "1 飞行" to "双拳万向加速与转向",
             "2 巡航" to "锁定星球与自动巡航",
             "3 降落" to "舒适降落与下船探索",
         ), flightGuideStages.map { it.pill to it.title })
@@ -255,18 +323,30 @@ class PilotGuidanceTest {
         }
     }
 
-    @Test fun guideRowsCoverEveryDemoAndKeepTrackCyclingIsolated() {
+    @Test fun guideRowsCoverActiveDemosAndExcludeRetiredOrb() {
         val surfacePages = surfaceGuideStages.map { stage -> stage.gestures.map { it.demoMode } }
         val flightPages = flightGuideStages.map { stage -> stage.gestures.map { it.demoMode } }
         assertEquals(listOf(
             listOf(GestureDemoMode.SURFACE_TELEPORT, GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.LEFT_PALM_MENU),
         ), surfacePages)
         assertEquals(listOf(
-            listOf(GestureDemoMode.LEFT_THROTTLE, GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.RIGHT_FLOATING_ORB),
+            listOf(GestureDemoMode.LEFT_THROTTLE, GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.LEFT_PALM_MENU),
             listOf(GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.LEFT_THROTTLE, GestureDemoMode.LEFT_PALM_MENU),
-            listOf(GestureDemoMode.LEFT_PALM_MENU, GestureDemoMode.RIGHT_FLOATING_ORB, GestureDemoMode.SURFACE_TELEPORT),
+            listOf(GestureDemoMode.LEFT_PALM_MENU, GestureDemoMode.LEFT_THROTTLE, GestureDemoMode.SURFACE_TELEPORT),
         ), flightPages)
-        assertEquals(GestureDemoMode.entries.toSet(), (surfacePages + flightPages).flatten().toSet())
+        assertEquals(
+            setOf(
+                GestureDemoMode.LEFT_THROTTLE,
+                GestureDemoMode.RIGHT_THUMBS_UP,
+                GestureDemoMode.LEFT_PALM_MENU,
+                GestureDemoMode.SURFACE_TELEPORT,
+            ),
+            (surfacePages + flightPages).flatten().toSet(),
+        )
+        assertEquals(
+            listOf(GestureDemoMode.LEFT_THROTTLE, GestureDemoMode.RIGHT_THUMBS_UP, GestureDemoMode.LEFT_PALM_MENU),
+            GestureDemoMode.modesFor(GestureGuideTrack.FLIGHT),
+        )
         for (track in GestureGuideTrack.entries) {
             val pages = guideStagesFor(track).map { stage -> stage.gestures.map { it.demoMode } }
             pages.forEachIndexed { index, modes ->
@@ -284,9 +364,10 @@ class PilotGuidanceTest {
         }
         assertFalse(GestureDemoMode.LEFT_THROTTLE in GestureDemoMode.modesFor(GestureGuideTrack.SURFACE))
         assertFalse(GestureDemoMode.RIGHT_FLOATING_ORB in GestureDemoMode.modesFor(GestureGuideTrack.SURFACE))
+        assertFalse(GestureDemoMode.RIGHT_FLOATING_ORB in GestureDemoMode.modesFor(GestureGuideTrack.FLIGHT))
     }
 
-    @Test fun handGuideSeparatesSurfaceAndFlightTracksAndTeachesVerticalTakeoff() {
+    @Test fun handGuideSeparatesSurfaceAndFlightTracksAndTeachesDualFistFlight() {
         val pier = HudTelemetry(handsPrimary = true, surfaceName = Solar.home.displayName)
         val seated = pier.copy(phase = GamePhase.LANDED_IDLE, canReceive = true)
         val flying = flight.copy(handsPrimary = true)
@@ -303,35 +384,35 @@ class PilotGuidanceTest {
         assertEquals(listOf(0, 0, 0, 1, 2), sequence.map(::gestureGuidePage))
 
         val walk = surfaceGuideStages.single().gestures.first()
-        assertEquals(surfaceControls, "${walk.gesture}，${walk.result}")
-        val (lift, steer, orb) = flightGuideStages[gestureGuidePage(seated)].gestures
-        assertEquals(takeoffControls, "${lift.gesture}。${lift.result}")
-        assertEquals("右手握拳轻移，左右转向，上下俯仰", steer.gesture)
-        assertEquals("零滚转防晕，张开右手停止操控", steer.result)
-        assertTrue((orb.gesture + orb.result).startsWith(orbControls))
+        assertTrue("左手握拳" in walk.gesture && "右手握拳" in walk.gesture)
+        assertTrue("光柱" in walk.result && "萤火" in walk.result)
+        val (lift, steer, palm) = flightGuideStages[gestureGuidePage(seated)].gestures
+        assertTrue("6 轴" in lift.result && "上提起飞" in lift.result)
+        assertTrue("右手握拳" in steer.gesture && "零滚转防晕" in steer.result)
+        assertTrue("随身菜单" in palm.gesture && DOCK_EXPAND_LABEL in palm.result)
         val (target, speed) = flightGuideStages[gestureGuidePage(cruising)].gestures
-        assertEquals(navigationControls, "${target.gesture}，${target.result}。")
-        assertEquals("左手握拳前推加速，后拉减速", speed.gesture)
-        assertEquals(brakeControls, "${speed.result}。")
+        assertTrue("自动巡航" in target.result)
+        assertTrue("6 轴" in speed.gesture && "刹停稳姿" in speed.result)
         val descend = flightGuideStages[gestureGuidePage(landing)].gestures.first()
-        assertTrue("「降落模式」" in descend.gesture)
-        assertTrue("「退出降落」" in descend.result)
-        assertTrue("左手握拳下压" in flightGuideStages[gestureGuidePage(landing)].gestures[1].gesture)
+        assertTrue("「环星 / 降落」" in descend.gesture)
+        assertTrue("「退出环星」" in descend.result)
+        assertTrue("左手握拳" in flightGuideStages[gestureGuidePage(landing)].gestures[1].gesture)
+        assertTrue("光柱" in flightGuideStages[gestureGuidePage(landing)].gestures[2].result)
     }
 
-    private val takeoffControls = "双手放低休息不误触，抬至胸前握拳。左手轻提起飞，下压缓降"
-    private val steeringControls = "右手握拳轻移，左右转向，上下俯仰，零滚转防晕"
+    private val takeoffControls = "双手放低休息不误触，抬至胸前握拳。左手万向 6 轴拉伸加速，上提起飞、下压缓降"
+    private val steeringControls = "右手握拳万向拉伸，左右转向、上下俯仰，零滚转防晕"
     private val navigationControls = "直点天上星球或点「选星球」锁定目标，再点「自动巡航」平滑飞往目标。"
     private val brakeControls = "随时点「刹停稳姿」立刻停转，稳住速度。"
-    private val orbControls = "右侧悬浮六向球：视线或伸手抓住中心金球向任意 6 轴拖动"
-    private val surfaceControls = "点正前方按钮（左转 / 前进 / 右转 / 登船），或左手握拳前后走、右手握拳左右转"
+    private val surfaceControls = "左手握拳前后走、右手握拳左右转，或展开底部「▾ 快捷栏」操作"
 
-    @Test fun handSettingsCoverBothMovementModesAndTheThrustOrb() {
+    @Test fun handSettingsCoverBothMovementModesAndDualFistFlight() {
         val reference = HAND_GESTURE_QUICK_REFERENCE.lines()
         reference.forEach(::assertHandText)
+        assertFalse("悬浮" in HAND_GESTURE_QUICK_REFERENCE || "推力球" in HAND_GESTURE_QUICK_REFERENCE)
         assertTrue(reference.containsAll(listOf(
-            "$takeoffControls，前推加速，后拉减速。", "$steeringControls。", navigationControls, brakeControls,
-            orbControls, surfaceControls, "翻左手掌打开菜单。",
+            "$takeoffControls，前推后拉、左右平移。", "$steeringControls。", navigationControls, brakeControls,
+            "$surfaceControls。", "翻左手掌打开随身菜单，或展开底部「▾ 快捷栏」。",
         )))
         for (smooth in listOf(false, true)) {
             val hint = settingsMovementHint(smoothMovement = smooth, handsPrimary = true)
@@ -341,7 +422,7 @@ class PilotGuidanceTest {
         }
     }
 
-    @Test fun handBoardingPromptsCoverMovementBeamSignalsAndFinale() {
+    @Test fun handBoardingPromptsPrioritizeUncollectedLandmarksEvenWhenCanBoard() {
         val pier = HudTelemetry(handsPrimary = true, shipDirection = "↗", shipMeters = 6)
         val beacon = pier.copy(signalId = Solar.rose.id, signalHeading = "↑", signalMeters = 12)
         val board = "点光束登船 · 翻左手掌开菜单"
@@ -355,8 +436,10 @@ class PilotGuidanceTest {
             pier.copy(canBoard = true, shipMeters = 0) to board,
             pier.copy(canBoard = true, shipMeters = 7) to board,
             pier.copy(canBoard = true, shipMeters = 1) to "↗ 飞船 1 m · 点光束登船",
-            beacon.copy(canBoard = true) to "↗ 飞船 6 m · 点光束登船",
-            beacon to "↑ 信标 12 m  ·  ↗ 飞船 6 m",
+            beacon.copy(canBoard = true) to "↑ 目标：玻璃罩玫瑰 12 m  ·  ↗ 飞船 6 m",
+            beacon to "↑ 目标：玻璃罩玫瑰 12 m  ·  ↗ 飞船 6 m",
+            beacon.copy(signalId = "unknown_beacon", canBoard = true) to "↑ 目标：信标 12 m  ·  ↗ 飞船 6 m",
+            beacon.copy(journal = Journal(setOf(Solar.rose.id)), canBoard = true) to "↗ 飞船 6 m · 点光束登船",
             pier.copy(settings = ExplorationSettings(smoothMovement = true)) to compass,
             pier.copy(shipDirection = "") to "左手握拳前后走 · 右手握拳左右转",
             pier to compass,
@@ -366,6 +449,10 @@ class PilotGuidanceTest {
             assertHandHud(hud)
             assertEquals(expected, boardingLabel(hud))
         }
+        assertEquals(
+            "↑ 目标：玻璃罩玫瑰 12 m  ·  ↗ 飞船 6 m",
+            boardingLabel(beacon.copy(handsPrimary = false, canBoard = true)),
+        )
     }
 
     @Test fun handOledCoversEveryModeAndBothTakeoffTrackingStates() {
@@ -381,12 +468,12 @@ class PilotGuidanceTest {
             locked.copy(braking = true) to "匹配速度",
             manual.copy(journal = completeJournal) to "翻左手掌 · 星海合鸣",
             manual.copy(canReceive = true, landingAvailable = true) to "面板 · 共鸣采集",
-            locked.copy(landingAvailable = true) to "点「降落模式」辅助着陆",
+            locked.copy(landingAvailable = true) to "点「环星 / 降落」辅助着陆",
             locked to "已锁定 B-612 · 点「自动巡航」",
             manual.copy(lockedName = "SUN-44") to "锁定 SUN-44",
             manual.copy(candidateName = "B-612") to "点「锁定 B-612」",
             manual.copy(candidateName = "RIDGE-06") to "点「锁定 RIDGE-06」",
-            manual to "点「选星球」或直点星球锁定",
+            manual to "选星球 →「✦ 自动巡航」",
             idle to "停泊就绪",
             idle.copy(lockedName = "B-612", canAutopilot = true) to "锁定 B-612",
             manual.copy(phase = GamePhase.BOARDING_BEAM) to "光束登船",
@@ -402,13 +489,22 @@ class PilotGuidanceTest {
             assertHandHud(hud)
             assertEquals(mode.readout, oledReadout(hud).fields.first().first)
         }
+        for ((mode, label) in listOf(
+            FlightSubMode.AUTO_DEPART to "自动升空脱离",
+            FlightSubMode.AUTO_LANDING to "自动对准着陆",
+        )) {
+            val hud = locked.copy(mode = mode, velocityMatched = true)
+            assertEquals(label, oledReadout(hud).fields.first().first)
+            assertEquals(label, hud.consoleTitle())
+        }
+        val prompt = "选星球 →「✦ 自动巡航」直达降落"
         for (tracked in listOf(true, false)) {
             val hud = idle.copy(handsTracked = tracked)
             assertHandHud(hud)
-            assertEquals("左手握拳向上提起飞 · 开舱下船", oledReadout(hud).fields.last().first)
+            assertEquals(prompt, oledReadout(hud).fields.last().first)
         }
         val trackedOnly = idle.copy(handsPrimary = false, handsTracked = true)
-        assertEquals("左手握拳向上提起飞 · 开舱下船", oledReadout(trackedOnly).fields.last().first)
+        assertEquals(prompt, oledReadout(trackedOnly).fields.last().first)
         for (radial in listOf(-125.4, 0.0, 125.4)) {
             val hud = locked.copy(lockedRadialSpeed = radial)
             assertHandHud(hud)
@@ -424,7 +520,7 @@ class PilotGuidanceTest {
         val landing = locked.copy(mode = FlightSubMode.LANDING_ASSIST)
         val receive = "点面板上的「共鸣采集」收录附近的旋律。"
         val takeoff = "$takeoffControls。也可点「垂直起飞」或「开舱下船」。"
-        val descend = "左手握拳下压或抓住中心金球向下拖动缓降，松手悬停。点「退出降落」恢复手动。"
+        val descend = "左手握拳下压缓降，松手悬停。点「退出降落」恢复手动。"
         val approach = "点「降落模式」，待船身扶正后左手握拳下压缓降。"
         val cases = listOf(
             manual.copy(phase = GamePhase.ON_FOOT_SURFACE) to
@@ -458,7 +554,8 @@ class PilotGuidanceTest {
 
     @Test fun keyboardRemainsTheDefaultForEmulatorTelemetry() {
         assertFalse(flight.handsPrimary)
-        assertTrue("按住 T" in boardingLabel(HudTelemetry()))
+        assertTrue("按住 T" in boardingLabel(HudTelemetry(settings = ExplorationSettings(smoothMovement = false))))
+        assertTrue("平滑移动" in boardingLabel(HudTelemetry(settings = ExplorationSettings(smoothMovement = true))))
         assertTrue("F 登船" in boardingLabel(HudTelemetry(canBoard = true)))
         assertEquals("按住 T 选择落点，松开闪现。J 跳跃，V 切换移动方式。",
             settingsMovementHint(smoothMovement = false, handsPrimary = false))
@@ -467,7 +564,7 @@ class PilotGuidanceTest {
         assertEquals("TAB · B-612", oledReadout(flight.copy(candidateName = "B-612")).fields.first().first)
         assertEquals("FLIGHT", oledReadout(flight).fields.first().first)
         assertEquals("LOCK B-612", oledReadout(flight.copy(lockedName = "B-612", canAutopilot = true)).fields.first().first)
-        assertEquals("L · 降落模式", oledReadout(flight.copy(landingAvailable = true)).fields.first().first)
+        assertEquals("L · 环星 / 降落", oledReadout(flight.copy(landingAvailable = true)).fields.first().first)
         assertEquals("E 起飞 · F 下船", oledReadout(flight.copy(phase = GamePhase.LANDED_IDLE)).fields.last().first)
     }
 
@@ -520,118 +617,384 @@ class PilotGuidanceTest {
         assertEquals(strip.em, oledReadout(locked.copy(handsPrimary = true)).em, .001f)
     }
 
-    @Test fun surfaceDockAlwaysDispatchesBoardAndHidesInTransit() {
+    @Test fun surfaceDockAlwaysDispatchesBoardAndCollapseAndHidesInTransit() {
         val deck = FlightDeck()
         for (near in listOf(true, false)) {
-            val actions = dockActions(HudTelemetry(canBoard = near))
+            var collapsed = 0
+            val actions = dockActions(HudTelemetry(canBoard = near), onCollapse = { collapsed++ })
             val label = if (near) "✦ 乘光束登船" else "↩ 回船登船"
-            assertEquals(listOf("⟲ 左转", "▲ 前进", "右转 ⟳", label), actions.map { it.label })
+            assertEquals(listOf("⟲ 左转", "▲ 前进", "右转 ⟳", label, DOCK_COLLAPSE_LABEL), actions.map { it.label })
             assertTrue(actions.all { it.enabled })
-            actions.last().activate(deck)
+            actions[3].activate(deck)
             assertTrue(deck.input.sample(.016, GamePhase.ON_FOOT_SURFACE).board)
             assertFalse(deck.input.sample(.016, GamePhase.ON_FOOT_SURFACE).board)
+            actions.last().activate(deck)
+            assertEquals(1, collapsed)
         }
         for (phase in listOf(GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING)) {
             assertTrue(dockActions(HudTelemetry(phase = phase)).isEmpty())
         }
     }
 
-    @Test fun dockKeepsInstantRecenterCenteredAndDispatchesDistinctDeckCallbacks() {
+    @Test fun dockExcludesFloatingOrbAndDispatchesDistinctDeckCallbacks() {
         val deck = FlightDeck()
         val calls = mutableListOf<String>()
         deck.onRecenter = { calls += "instant" }
         deck.onDelayedRecenter = { calls += "delayed" }
         deck.onAssistTakeoff = { calls += "lift" }
         deck.onBrakePulse = { calls += "brake" }
-        val idle = flight.copy(phase = GamePhase.LANDED_IDLE)
-        assertEquals(listOf("▲ 垂直起飞", "悬浮六向球", "校准坐姿", "教学", "开舱下船"),
-            dockActions(idle).map { it.label })
+        val idle = flight.copy(phase = GamePhase.LANDED_IDLE, landedBodyId = Solar.home.id,
+            nextSuggestedBodyId = Solar.rose.id)
         val idleActions = dockActions(idle)
+        assertEquals(listOf("✦ 自动巡航", "开舱下船", "▲ 起飞", "校准坐姿", "面板", DOCK_COLLAPSE_LABEL),
+            idleActions.map { it.label })
         assertTrue(idleActions.all { it.enabled })
-        assertEquals(listOf(1.8f, 1.8f, 1.5f, 1.4f, 2.2f), idleActions.map { it.weight })
-        assertEquals(listOf(Gold, Paper, Cyan, Paper, Paper), idleActions.map { it.tint })
-        assertEquals("收推力球", dockActions(idle.copy(thrustOrbFloating = true))[1].label)
-        val idleCenter = idleActions.indexOfFirst { it.label == "校准坐姿" }
-        assertEquals(idleActions.take(idleCenter).sumOf { it.weight.toDouble() },
-            idleActions.drop(idleCenter + 1).sumOf { it.weight.toDouble() }, .0001)
+        assertEquals(listOf(1.95f, 1.65f, 1.2f, 1.35f, 1f, .95f), idleActions.map { it.weight })
+        assertEquals(listOf(Gold, Gold, Cyan, Cyan, Paper, Paper), idleActions.map { it.tint })
+        assertEquals(Paper, dockActions(idle.copy(journal = Journal(setOf(Solar.home.id))))[1].tint)
+        assertTrue(idleActions.none { "球" in it.label })
         deck.onDelayedRecenter()
         for (hud in listOf(idle, flight)) {
-            val actions = dockActions(hud)
+            val actions = dockActions(hud, onCollapse = { calls += "collapse" })
             actions.single { it.label == "校准坐姿" }.activate(deck)
-            val command = if (hud == idle) "▲ 垂直起飞" else "刹停稳姿"
+            val command = if (hud == idle) "▲ 起飞" else "刹停稳姿"
             actions.single { it.label == command }.activate(deck)
+            actions.single { it.label == DOCK_COLLAPSE_LABEL }.activate(deck)
         }
-        assertEquals(listOf("delayed", "instant", "lift", "instant", "brake"), calls)
+        assertEquals(listOf("delayed", "instant", "lift", "collapse", "instant", "brake", "collapse"), calls)
     }
 
-    @Test fun flightDockAlwaysOffersSixActiveActionsAndPrioritizesLanding() {
-        val locked = flight.copy(lockedName = "B-612", canAutopilot = true)
+    @Test fun flightDockAlwaysOffersSixActiveActionsWithoutOrbAndPrioritizesLanding() {
+        val manual = flight.copy(nextSuggestedBodyId = Solar.rose.id, handsPrimary = true)
+        val locked = manual.copy(lockedName = "B-612", canAutopilot = true)
         val cruise = locked.copy(mode = FlightSubMode.AUTOPILOT_ACCEL)
         val cases = listOf(
-            Triple(flight, "选星球", "选目标"),
-            Triple(flight.copy(candidateName = "B-612"), "锁定 B-612", "选目标"),
-            Triple(flight.copy(candidateName = "RIDGE-06"), "锁定 RIDGE-06", "选目标"),
-            Triple(locked, "换星球", "自动巡航"),
-            Triple(cruise, "换星球", "停巡航"),
-            Triple(cruise.copy(landingAvailable = true), "换星球", "降落模式"),
-            Triple(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "换星球", "退出降落"),
-            Triple(flight.copy(lockedName = "B-613"), "换星球", "选目标"),
-            Triple(flight.copy(manualLockAvailable = true), "选星球", "选目标"),
+            Triple(manual, "开大灯", 1.25f),
+            Triple(manual.copy(headlightsOn = true), "关大灯", 1.25f),
+            Triple(manual.copy(candidateName = "B-612"), "锁定 B-612", 1.65f),
+            Triple(manual.copy(candidateName = "RIDGE-06", landingAvailable = true), "环星 / 降落", 1.55f),
+            Triple(locked.copy(candidateName = "RIDGE-06"), "开大灯", 1.25f),
+            Triple(cruise, "开大灯", 1.25f),
+            Triple(cruise.copy(landingAvailable = true), "环星 / 降落", 1.55f),
+            Triple(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "退出环星", 1.55f),
+            Triple(manual.copy(lockedName = "B-613"), "开大灯", 1.25f),
+            Triple(manual.copy(manualLockAvailable = true), "开大灯", 1.25f),
         )
-        for ((state, target, nav) in cases) for (floating in listOf(false, true)) {
-            val hud = state.copy(handsPrimary = true, thrustOrbFloating = floating)
+        for ((hud, secondary, secondaryWeight) in cases) {
             assertHandHud(hud)
             val actions = dockActions(hud)
-            val orb = if (floating) "收球" else "悬浮球"
-            assertEquals(listOf(target, nav, "刹停稳姿", orb, "校准坐姿", "面板"), actions.map { it.label })
+            val primary = if (hud.mode.automatic) "■ 停巡航" else "✦ 自动巡航"
+            assertEquals(listOf(primary, secondary, "刹停稳姿", "校准坐姿", "面板", DOCK_COLLAPSE_LABEL),
+                actions.map { it.label })
             assertTrue(actions.all { it.enabled })
-            val targetWeight = if (hud.candidateName == null) 1.45f else 2.3f
-            assertEquals(listOf(targetWeight, 1.65f, 1.65f, 1.25f, 1.55f, .95f), actions.map { it.weight })
-            assertEquals(listOf(Cyan, Gold, Coral, Paper, Cyan, Paper), actions.map { it.tint })
+            assertTrue(actions.none { "悬浮" in it.label || "推力球" in it.label || "收球" in it.label })
+            val weight = if (hud.mode.automatic) 1.75f else 1.85f
+            val tint = if (hud.mode.automatic) Coral else Gold
+            assertEquals(listOf(weight, secondaryWeight, 1.45f, 1.35f, 1f, .95f), actions.map { it.weight })
+            assertEquals(listOf(tint, Cyan, Coral, Cyan, Paper, Paper), actions.map { it.tint })
         }
     }
 
-    @Test fun flightDockDispatchesPickerCallbacksAndOneShotFlightCommands() {
+    @Test fun nearbyHiddenLandmarksOfferOneShotDockingAlongsideManualLanding() {
+        val deck = FlightDeck()
+        val dock = FlightInputState(autoDockNearby = true)
+        val near = flight.copy(handsPrimary = true, landingAvailable = true, nextSuggestedBodyId = Solar.rose.id)
+        for (body in listOf(Solar.station, Solar.shadow)) {
+            val hud = near.copy(nearbyBodyId = body.id)
+            val actions = dockActions(hud)
+            assertEquals("✦ 自动停泊", actions[0].label)
+            assertTrue(actions[0].enabled)
+            assertEquals(Gold, actions[0].tint)
+            assertEquals(1.85f, actions[0].weight, .001f)
+            assertEquals("环星 / 降落", actions[1].label)
+            assertEquals("靠近隐秘地标 · 点「✦ 自动停泊」或「环星 / 降落」", oledReadout(hud).fields.first().first)
+            deck.input.actuate(FlightInputState(lift = 1.0), 1.0)
+            actions[0].activate(deck)
+            assertEquals(dock, deck.input.sample(.016, hud.phase))
+            assertEquals(FlightInputState.IDLE, deck.input.sample(.016, hud.phase))
+            assertEquals("■ 停巡航", dockActions(hud.copy(mode = FlightSubMode.AUTO_LANDING)).first().label)
+            assertEquals("✦ 自动巡航", dockActions(hud.copy(landingAvailable = false)).first().label)
+        }
+        assertEquals("✦ 自动巡航", dockActions(near.copy(nearbyBodyId = Solar.rose.id)).first().label)
+    }
+
+    @Test fun cockpitDockDispatchesCruiseCollapseAndOneShotFlightCommands() {
         val deck = FlightDeck()
         val calls = mutableListOf<String>()
         deck.onBrakePulse = { calls += "brake" }
-        deck.onToggleThrustOrb = { calls += "orb" }
         deck.onRecenter = { calls += "recenter" }
         deck.input.onPanel = { calls += "panel" }
-        fun verify(hud: HudTelemetry, label: String, expected: List<String>, command: FlightInputState = FlightInputState.IDLE) {
+        fun verify(
+            hud: HudTelemetry,
+            label: String,
+            command: FlightInputState = FlightInputState.IDLE,
+            callback: String? = null,
+        ) {
             calls.clear()
-            val actions = dockActions(hud,
-                onTogglePicker = { calls += "toggle" },
-                onOpenPicker = { calls += "open" },
-                onClosePicker = { calls += "close" },
-            )
-            actions.single { it.label == label }.activate(deck)
-            assertEquals(label, expected, calls)
-            assertEquals(label, command, deck.input.sample(.016))
-            assertEquals(label, FlightInputState.IDLE, deck.input.sample(.016))
+            val action = dockActions(hud, onCollapse = { calls += "collapse" }).single { it.label == label }
+            assertTrue(label, action.enabled)
+            action.activate(deck)
+            assertEquals(label, listOfNotNull(callback), calls)
+            assertEquals(label, command, deck.input.sample(.016, hud.phase))
+            assertEquals(label, FlightInputState.IDLE, deck.input.sample(.016, hud.phase))
         }
-        val candidate = flight.copy(candidateName = "B-612")
+        val idle = flight.copy(phase = GamePhase.LANDED_IDLE, landedBodyId = Solar.home.id)
+        val playing = completeJournal.copy(phase = StoryPhase.FINALE_SYMPHONY)
+        for (hud in listOf(idle, flight)) {
+            for (noTarget in listOf(hud, hud.copy(journal = playing))) {
+                val primary = dockActions(noTarget).first()
+                assertEquals("✦ 自动巡航", primary.label)
+                assertFalse(primary.enabled)
+            }
+            verify(hud.copy(nextSuggestedBodyId = Solar.well.id), "✦ 自动巡航",
+                FlightInputState(cruiseBodyId = Solar.well.id))
+            verify(hud.copy(journal = completeJournal), "✦ 星海合鸣",
+                FlightInputState(finale = true, finaleVoyage = true))
+            verify(hud, "校准坐姿", callback = "recenter")
+            verify(hud, "面板", callback = "panel")
+            verify(hud, DOCK_COLLAPSE_LABEL, callback = "collapse")
+        }
+        verify(idle, "开舱下船", FlightInputState(disembark = true))
+        verify(idle.copy(journal = completeJournal, lockedBodyId = Solar.rose.id), "✦ 星海合鸣",
+            FlightInputState(finale = true, finaleVoyage = true))
+        deck.onTriggerFinale = { calls += "finale" }
+        verify(flight.copy(journal = completeJournal), "✦ 星海合鸣", callback = "finale")
+        val voyage = flight.copy(journal = playing, mode = FlightSubMode.FINALE_VOYAGE, handsPrimary = true)
+        assertHandHud(voyage)
+        assertEquals("星海合鸣 · 终章巡礼", oledReadout(voyage).fields.first().first)
+        assertEquals("请平视正前方 · 即将校准", oledReadout(voyage.copy(recentering = true)).fields.first().first)
+        verify(flight.copy(candidateName = "B-612"), "锁定 B-612", FlightInputState(toggleLock = true))
         val locked = flight.copy(lockedName = "B-612", canAutopilot = true)
-        val cruise = locked.copy(mode = FlightSubMode.AUTOPILOT_BRAKE)
-        verify(flight, "选星球", listOf("toggle"))
-        verify(flight, "选目标", listOf("open"))
-        verify(candidate, "锁定 B-612", listOf("close"), FlightInputState(toggleLock = true))
-        verify(candidate, "选目标", listOf("open"))
-        verify(locked, "换星球", listOf("toggle"))
-        verify(locked, "自动巡航", listOf("close"), FlightInputState(toggleAutopilot = true))
-        verify(cruise, "停巡航", listOf("close"), FlightInputState(toggleAutopilot = true))
-        verify(cruise.copy(landingAvailable = true), "降落模式", listOf("close"), FlightInputState(toggleLanding = true))
-        verify(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "退出降落", listOf("close"),
-            FlightInputState(toggleLanding = true))
-        verify(flight, "刹停稳姿", listOf("brake"))
-        verify(flight, "悬浮球", listOf("orb"))
-        verify(flight.copy(thrustOrbFloating = true), "收球", listOf("orb"))
-        verify(flight, "校准坐姿", listOf("recenter"))
-        verify(flight, "面板", listOf("close", "panel"))
+        verify(locked.copy(journal = completeJournal), "✦ 自动巡航", FlightInputState(cruiseBodyId = Solar.rose.id))
+        for (mode in FlightSubMode.entries.filter { it.automatic }) {
+            verify(locked.copy(mode = mode), "■ 停巡航", FlightInputState(toggleAutopilot = true))
+        }
+        verify(locked.copy(landingAvailable = true), "环星 / 降落", FlightInputState(toggleLanding = true))
+        verify(locked.copy(mode = FlightSubMode.LANDING_ASSIST), "退出环星", FlightInputState(toggleLanding = true))
+        verify(flight, "开大灯", FlightInputState(toggleHeadlights = true))
+        verify(flight.copy(headlightsOn = true), "关大灯", FlightInputState(toggleHeadlights = true))
+        verify(flight, "刹停稳姿", callback = "brake")
+    }
+
+    @Test fun finaleVoyageCancelsThrustPulsesWhileKeyboardFinaleStaysManual() {
+        val input = FlightDeck().input
+        val voyage = FlightInputState(finale = true, finaleVoyage = true)
+        input.actuate(FlightInputState(lift = 1.0), 1.0)
+        input.triggerFinaleVoyage()
+        assertEquals(voyage, input.sample(.016))
+        assertEquals(FlightInputState.IDLE, input.sample(.016))
+        input.actuate(voyage.copy(forward = 1.0), 1.0)
+        assertEquals(voyage, input.sample(.016))
+        assertEquals(FlightInputState.IDLE, input.sample(.016))
+        assertTrue(input.handleKey(KeyEvent.KEYCODE_N, KeyEvent.ACTION_DOWN))
+        assertEquals(FlightInputState(finale = true), input.sample(.016))
+        assertTrue(input.handleKey(KeyEvent.KEYCODE_N, KeyEvent.ACTION_UP))
+        assertEquals(FlightInputState.IDLE, input.sample(.016))
+    }
+
+    @Test fun finaleCeremonyProgressesThroughThreeActsWithSecretCluesAndEpilogueDismissal() {
+        val exploring = flight.copy(journal = completeJournal)
+        val playing = exploring.copy(journal = completeJournal.copy(phase = StoryPhase.FINALE_SYMPHONY))
+        val roaming = exploring.copy(journal = completeJournal.copy(phase = StoryPhase.FREE_ROAM))
+        assertNull(finaleCeremonyState(exploring))
+        assertNull(finaleCeremonyState(roaming))
+
+        fun at(tenths: Int) = requireNotNull(finaleCeremonyState(playing.copy(finaleElapsedTenths = tenths)))
+        for ((tenths, lit) in listOf(0 to 1, 13 to 1, 14 to 2, 28 to 3, 60 to 5, 67 to 6, 79 to 6)) {
+            val overture = at(tenths)
+            assertEquals(FinaleAct.OVERTURE, overture.act)
+            assertEquals(List(6) { it < lit }, overture.badges.map { it.lit })
+            assertFalse(overture.showDismiss)
+            assertFalse(overture.showReplay)
+        }
+        assertEquals(at(0), finaleCeremonyState(roaming.copy(finaleElapsedTenths = 0)))
+        for (tenths in listOf(80, 120, 179)) {
+            assertNull(finaleCeremonyState(playing.copy(finaleElapsedTenths = tenths)))
+            assertNull(finaleCeremonyState(roaming.copy(finaleElapsedTenths = tenths)))
+        }
+        val poem = at(210)
+        assertEquals(FinaleAct.POEM, at(180).act)
+        assertEquals(FinaleAct.POEM, poem.act)
+        assertEquals(FinaleAct.POEM, at(249).act)
+        assertEquals(Signals.CLOSING_LINE, poem.body)
+        assertFalse(poem.showDismiss)
+        assertFalse(poem.showReplay)
+        assertEquals(poem, finaleCeremonyState(playing.copy(concertSeconds = 21)))
+        assertEquals(poem, finaleCeremonyState(roaming.copy(finaleElapsedTenths = 210)))
+
+        val epilogue = roaming.copy(finaleEpilogueVisible = true)
+        fun clue(vararg secrets: String): String {
+            val journal = epilogue.journal.copy(discovered = completeJournal.discovered + secrets)
+            val card = requireNotNull(finaleCeremonyState(epilogue.copy(journal = journal)))
+            assertEquals(FinaleAct.EPILOGUE, card.act)
+            assertTrue(card.showDismiss)
+            assertTrue(card.showReplay)
+            return requireNotNull(card.secretHint)
+        }
+        val neither = clue()
+        assertTrue("0/2" in neither && "第 44 次日落站" in neither && "B-613" in neither)
+        val stationOnly = clue(Solar.station.id)
+        assertTrue("1/2" in stationOnly && "B-613" in stationOnly)
+        val shadowOnly = clue(Solar.shadow.id)
+        assertTrue("1/2" in shadowOnly && "四十四次日落" in shadowOnly)
+        val both = clue(Solar.station.id, Solar.shadow.id)
+        assertTrue("2/2" in both && "100%" in both)
+        assertNull(finaleCeremonyState(epilogue.copy(finaleEpilogueVisible = false)))
+    }
+
+    @Test fun collapsibleDockDefaultsCollapsedAndFormatsMinimalPill() {
+        val cockpit = DockFoldState(initialExpanded = true)
+        assertTrue(cockpit.expanded)
+        cockpit.collapse()
+        assertFalse(cockpit.expanded)
+        val fold = DockFoldState()
+        assertFalse(fold.expanded)
+        fold.expand()
+        assertTrue(fold.expanded)
+        fold.collapse()
+        assertFalse(fold.expanded)
+        fold.toggle()
+        assertTrue(fold.expanded)
+        fold.toggle()
+        assertFalse(fold.expanded)
+
+        assertEquals(DOCK_EXPAND_LABEL, collapsedDockPillLabel(flight))
+        assertEquals(DOCK_EXPAND_LABEL, collapsedDockPillLabel(flight.copy(phase = GamePhase.LANDED_IDLE)))
+        assertEquals(DOCK_EXPAND_LABEL, collapsedDockPillLabel(HudTelemetry(phase = GamePhase.ON_FOOT_SURFACE)))
+        val uncollected = HudTelemetry(
+            phase = GamePhase.ON_FOOT_SURFACE,
+            canBoard = true,
+            signalId = Solar.rose.id,
+            signalHeading = "↗",
+            signalMeters = 18,
+        )
+        assertEquals("↗ 玻璃罩玫瑰 18m  |  $DOCK_EXPAND_LABEL", collapsedDockPillLabel(uncollected))
+        assertEquals(
+            "✦ 倾听共鸣  |  $DOCK_EXPAND_LABEL",
+            collapsedDockPillLabel(uncollected.copy(canReceive = true, signalMeters = 3)),
+        )
+        assertEquals(
+            DOCK_EXPAND_LABEL,
+            collapsedDockPillLabel(uncollected.copy(journal = Journal(setOf(Solar.rose.id)))),
+        )
+        assertEquals(
+            "请平视正前方 · 即将校准",
+            collapsedDockPillLabel(uncollected.copy(recentering = true)),
+        )
+    }
+
+    @Test fun palmMicroMenuOffersEnrichedPhaseActionsWithoutFloatingOrb() {
+        val deck = FlightDeck()
+        val calls = mutableListOf<String>()
+        deck.onAssistTakeoff = { calls += "takeoff" }
+        deck.onBrakePulse = { calls += "brake" }
+        deck.onToggleGuide = { calls += "guide" }
+        deck.onDelayedRecenter = { calls += "recenter" }
+        deck.input.onPanel = { calls += "panel" }
+
+        val surfaceNear = palmMenuActions(HudTelemetry(phase = GamePhase.ON_FOOT_SURFACE, canBoard = true))
+        assertEquals(listOf("登船", "教学", "校准", "面板"), surfaceNear.map { it.label })
+        assertTrue(surfaceNear.all { it.enabled })
+
+        val surfaceCollect = palmMenuActions(
+            HudTelemetry(phase = GamePhase.ON_FOOT_SURFACE, handsPrimary = true, canBoard = false, canReceive = true),
+        )
+        assertEquals(listOf("✦ 倾听共鸣", "回船", "教学", "校准", "面板"), surfaceCollect.map { it.label })
+        assertTrue(surfaceCollect.all { it.enabled })
+        surfaceCollect.first().activate(deck)
+        assertTrue(deck.input.sample(.016, GamePhase.ON_FOOT_SURFACE).collect)
+        assertHandHud(HudTelemetry(phase = GamePhase.ON_FOOT_SURFACE, handsPrimary = true, canReceive = true))
+
+        val surfaceFar = palmMenuActions(HudTelemetry(phase = GamePhase.ON_FOOT_SURFACE, canBoard = false))
+        assertEquals(listOf("回船", "教学", "校准", "面板"), surfaceFar.map { it.label })
+        assertTrue(surfaceFar.all { it.enabled })
+        surfaceFar[0].activate(deck)
+        assertTrue(deck.input.sample(.016, GamePhase.ON_FOOT_SURFACE).board)
+        surfaceFar[1].activate(deck)
+        surfaceFar[2].activate(deck)
+        surfaceFar[3].activate(deck)
+        assertEquals(listOf("guide", "recenter", "panel"), calls)
 
         calls.clear()
-        dockActions(flight, onTogglePicker = { calls += "toggle" })[1].activate(deck)
-        assertEquals(listOf("toggle"), calls)
+        val landed = palmMenuActions(HudTelemetry(phase = GamePhase.LANDED_IDLE))
+        assertEquals(listOf("起飞", "下船", "校准", "面板"), landed.map { it.label })
+        assertTrue(landed.all { it.enabled })
+        landed[0].activate(deck)
+        landed[1].activate(deck)
+        assertEquals(listOf("takeoff"), calls)
+        assertTrue(deck.input.sample(.016, GamePhase.LANDED_IDLE).disembark)
+
+        calls.clear()
+        val flying = palmMenuActions(flight)
+        assertEquals(listOf("环星 / 降落", "大灯", "刹停稳姿", "校准", "面板"), flying.map { it.label })
+        assertFalse(flying[0].enabled)
+        assertTrue(flying.drop(1).all { it.enabled })
+        flying[2].activate(deck)
+        assertEquals(listOf("brake"), calls)
+        assertEquals("关灯", palmMenuActions(flight.copy(headlightsOn = true))[1].label)
+        assertEquals("锁定", palmMenuActions(flight.copy(candidateName = "B-612"))[1].label)
+        assertEquals("巡航", palmMenuActions(flight.copy(lockedName = "B-612", canAutopilot = true))[1].label)
+        assertEquals("停巡航", palmMenuActions(flight.copy(
+            lockedName = "B-612", canAutopilot = true, mode = FlightSubMode.AUTOPILOT_ACCEL,
+        ))[1].label)
+        val landingAssist = palmMenuActions(flight.copy(mode = FlightSubMode.LANDING_ASSIST))
+        assertEquals("退出环星", landingAssist[0].label)
+        assertTrue(landingAssist[0].enabled)
+
+        for (phase in listOf(GamePhase.BOARDING_BEAM, GamePhase.DISEMBARKING)) {
+            assertTrue(palmMenuActions(HudTelemetry(phase = phase)).isEmpty())
+        }
+        for (phase in GamePhase.entries) {
+            assertTrue(palmMenuActions(HudTelemetry(phase = phase)).none { "球" in it.label })
+        }
+    }
+
+    @Test fun cruisePrioritizesLockableDestinationsAndSkipsTheLandedBody() {
+        val suggested = flight.copy(nextSuggestedBodyId = Solar.well.id)
+        assertEquals(Solar.well.id, resolvedCruiseTargetId(suggested))
+        assertEquals(Solar.ring.id, resolvedCruiseTargetId(suggested.copy(lockedBodyId = Solar.ring.id)))
+        assertEquals(Solar.rose.id, resolvedCruiseTargetId(suggested.copy(lockedName = Solar.rose.displayName)))
+        for (hidden in listOf(Solar.station, Solar.shadow)) {
+            val locked = suggested.copy(lockedBodyId = hidden.id, lockedName = Solar.rose.displayName)
+            assertEquals(Solar.well.id, resolvedCruiseTargetId(locked))
+            assertNull(resolvedCruiseTargetId(locked.copy(nextSuggestedBodyId = hidden.id)))
+        }
+        val landed = suggested.copy(phase = GamePhase.LANDED_IDLE, landedBodyId = Solar.home.id,
+            lockedBodyId = Solar.home.id)
+        assertEquals(Solar.well.id, resolvedCruiseTargetId(landed))
+        assertNull(resolvedCruiseTargetId(landed.copy(nextSuggestedBodyId = Solar.home.id)))
+        assertNull(resolvedCruiseTargetId(flight))
+        assertNull(resolvedCruiseTargetId(flight.copy(journal = completeJournal)))
+    }
+
+    @Test fun suggestionsFollowQuestOrderAndLeaveTheFinalLocalSignalToExplore() {
+        val order = listOf(Solar.rose, Solar.twilight, Solar.well, Solar.ring, Solar.ridge, Solar.home).map { it.id }
+        for ((index, id) in order.withIndex()) {
+            val journal = Journal(order.take(index).toSet())
+            assertEquals(id, nextSuggestedBodyId(journal, null))
+            assertEquals(order.getOrNull(index + 1), nextSuggestedBodyId(journal, id))
+        }
+        assertNull(nextSuggestedBodyId(completeJournal, null))
+        assertNull(nextSuggestedBodyId(completeJournal, Solar.home.id))
+    }
+
+    @Test fun pickerMarksCurrentAndRecommendedWorldsAndHidesTheLandingMarkerInFlight() {
+        for (phase in listOf(GamePhase.LANDED_IDLE, GamePhase.ON_FOOT_SURFACE)) {
+            val here = HudTelemetry(phase = phase, landedBodyId = Solar.home.id, lockedBodyId = Solar.well.id,
+                nextSuggestedBodyId = Solar.rose.id)
+            val chips = planetPickerChips(here)
+            val current = chips.single { it.currentLanded }
+            assertEquals(Solar.home.id, current.bodyId)
+            assertEquals("·撒哈拉", current.label)
+            assertEquals(Solar.well.id, chips.single { it.selected }.bodyId)
+            assertEquals(Solar.rose.id, chips.single { it.recommended }.bodyId)
+            val collected = planetPickerChips(here.copy(journal = Journal(setOf(Solar.home.id, Solar.rose.id))))
+            assertEquals("✓撒哈拉", collected.single { it.currentLanded }.label)
+            assertTrue(collected.none { it.recommended })
+        }
+        val airborne = planetPickerChips(flight.copy(landedBodyId = Solar.home.id))
+        assertTrue(airborne.none { it.currentLanded })
+        assertEquals("撒哈拉", airborne.single { it.bodyId == Solar.home.id }.label)
     }
 
     @Test fun pickerListsOnlyLockableWorldsAndTracksDiscoveryIndependentlyOfSelection() {
@@ -680,10 +1043,10 @@ class PilotGuidanceTest {
             assertFalse(planetTapEnabled(phase, body, body.radius * 1.64, null))
             assertEquals(expected, planetTapEnabled(phase, body, body.radius * 1.66, null))
         }
-        // Well's 40 m radius gives an exactly representable 26 m exclusion boundary.
+        val boundary = Solar.well.radius + Solar.well.radius * 0.65
         for (phase in seated) {
-            assertFalse(planetTapEnabled(phase, Solar.well, 66.0, Solar.home.id))
-            assertTrue(planetTapEnabled(phase, Solar.well, 66.001, Solar.home.id))
+            assertFalse(planetTapEnabled(phase, Solar.well, boundary - 1e-9, Solar.home.id))
+            assertTrue(planetTapEnabled(phase, Solar.well, boundary + 0.001, Solar.home.id))
         }
     }
 
@@ -705,8 +1068,60 @@ class PilotGuidanceTest {
     }
 
     @Test fun dockPulsesUseGentleTakeoffAndBoundedBraking() {
-        assertEquals(0.62, TAKEOFF_ASSIST_LIFT, 0.0)
+        assertEquals(0.54, TAKEOFF_ASSIST_LIFT, 0.0)
         assertEquals(1.4, TAKEOFF_ASSIST_SECONDS, 0.0)
         assertEquals(2.2, BRAKE_PULSE_SECONDS, 0.0)
+    }
+
+    @Test fun landmarkStoryCardFormatsUncollectedAndCollectedStatesWithQuestHints() {
+        assertNull(landmarkCardState(HudTelemetry()))
+
+        val far = landmarkCardState(HudTelemetry(
+            phase = GamePhase.ON_FOOT_SURFACE,
+            signalId = Solar.rose.id,
+            signalMeters = 8,
+            canReceive = false,
+        ))!!
+        assertFalse(far.collected)
+        assertFalse(far.canCollectNow)
+        assertNull(far.collectCtaLabel)
+        assertEquals("再走近 3 m 即可触碰共鸣", far.approachHint)
+        assertEquals(Signals.byId.getValue(Solar.rose.id).prelude, far.body)
+
+        val near = landmarkCardState(HudTelemetry(
+            phase = GamePhase.ON_FOOT_SURFACE,
+            signalId = Solar.rose.id,
+            signalMeters = 4,
+            canReceive = true,
+        ))!!
+        assertFalse(near.collected)
+        assertTrue(near.canCollectNow)
+        assertEquals("✦ 触碰共鸣 · 倾听《玫瑰星露》", near.collectCtaLabel)
+        assertNull(near.approachHint)
+
+        val collected = landmarkCardState(HudTelemetry(
+            phase = GamePhase.ON_FOOT_SURFACE,
+            signalId = Solar.rose.id,
+            signalMeters = 3,
+            journal = Journal(discovered = setOf(Solar.home.id, Solar.rose.id)),
+            soloSignalId = Solar.rose.id,
+        ))!!
+        assertTrue(collected.collected)
+        assertEquals("✦ 星辰记忆已唤醒 (2/6) · 《玫瑰星露》", collected.header)
+        assertTrue(collected.instrument.contains("八音盒"))
+        assertEquals(Signals.byId.getValue(Solar.rose.id).story, collected.body)
+        assertTrue(collected.quote.orEmpty().contains(Signals.byId.getValue(Solar.rose.id).note))
+        assertTrue(collected.nextQuestHint.orEmpty().startsWith("✦ 下一站航向："))
+        assertTrue(collected.nextQuestHint.orEmpty().contains("AST-329"))
+        assertTrue(collected.canReplaySolo)
+        assertTrue(collected.soloActive)
+
+        val hiddenCard = landmarkCardState(HudTelemetry(
+            phase = GamePhase.ON_FOOT_SURFACE,
+            signalId = Solar.station.id,
+            journal = Journal(discovered = setOf(Solar.station.id)),
+        ))!!
+        assertTrue(hiddenCard.collected)
+        assertFalse(hiddenCard.canReplaySolo)
     }
 }

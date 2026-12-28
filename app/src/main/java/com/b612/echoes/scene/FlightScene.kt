@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import com.b612.echoes.BuildConfig
 import com.b612.echoes.audio.CockpitAudio
+import com.b612.echoes.audio.CockpitAudioModel
+import com.b612.echoes.audio.SignalMix
 import com.b612.echoes.audio.SpatialSymphonyEngine
 import com.b612.echoes.content.gestureGuidePage
 import com.b612.echoes.content.gestureGuideTrack
@@ -14,8 +16,10 @@ import com.b612.echoes.model.Signals
 import com.b612.echoes.model.StoryPhase
 import com.b612.echoes.platform.ProgressStore
 import com.b612.echoes.platform.SavedProgress
+import com.b612.echoes.platform.resetJourneyState
 import com.b612.echoes.input.FlightInputState
 import com.b612.echoes.input.FlightDemonstration
+import com.b612.echoes.input.LandmarkDemonstration
 import com.b612.echoes.input.HandGestureOutput
 import com.b612.echoes.input.HandPoseSample
 import com.b612.echoes.input.HandTrackingFrame
@@ -23,6 +27,7 @@ import com.b612.echoes.input.UnifiedFlightInput
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.FlightSubMode
 import com.b612.echoes.physics.AutopilotController
+import com.b612.echoes.model.ShipSystems
 import com.b612.echoes.model.GameState
 import com.b612.echoes.model.SolarSystemConfig as Solar
 import com.b612.echoes.model.ExplorationSettings
@@ -66,7 +71,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val HAND_TIMEOUT_NS = 200_000_000L
-internal const val TAKEOFF_ASSIST_LIFT = 0.62
+internal const val TAKEOFF_ASSIST_LIFT = 0.54
 internal const val TAKEOFF_ASSIST_SECONDS = 1.4
 internal const val BRAKE_PULSE_SECONDS = 2.2
 private val IDENTITY = Attitude()
@@ -85,6 +90,16 @@ internal fun GameState.pilotCandidate(panelVisible: Boolean): TargetLock? =
     if (phase == GamePhase.COCKPIT_FLIGHT) AutopilotController.candidate(this, manual = panelVisible) else null
 
 internal val TargetLock.previewName: String? get() = orbit.body.takeIf { it.lockable }?.displayName
+
+private val cruiseQuestOrder = listOf(
+    Solar.rose.id, Solar.twilight.id, Solar.well.id, Solar.ring.id, Solar.ridge.id, Solar.home.id,
+)
+
+internal fun nextSuggestedBodyId(journal: Journal, landedBodyId: String?): String? {
+    if (journal.complete) return null
+    // If the only missing signal is here, leave the pilot to explore it.
+    return cruiseQuestOrder.firstOrNull { it !in journal.discovered && it != landedBodyId }
+}
 
 /** Lightweight UI telemetry pushed at ~8 Hz to the slim angled OLED binnacle & contextual prompts. */
 data class HudTelemetry(
@@ -110,6 +125,7 @@ data class HudTelemetry(
     val manualLockAvailable: Boolean = false,
     val settings: ExplorationSettings = ExplorationSettings(),
     val landingAvailable: Boolean = false,
+    val nearbyBodyId: String? = null,
     val surfaceName: String? = null,
     val shipMeters: Int = 0,
     val shipDirection: String = "",
@@ -130,10 +146,18 @@ data class HudTelemetry(
     val thrustOrbFloating: Boolean = false,
     val activeGestureDemo: GestureDemoMode = GestureDemoMode.SURFACE_TELEPORT,
     val recentering: Boolean = false,
+    val soloSignalId: String? = null,
+    val lockedBodyId: String? = null,
+    val landedBodyId: String? = null,
+    val nextSuggestedBodyId: String? = null,
+    val finaleElapsedTenths: Int = -1,
+    val finaleEpilogueVisible: Boolean = false,
 ) {
     val canToggleLock get() = phase == GamePhase.COCKPIT_FLIGHT &&
         (lockedName != null || candidateName != null || manualLockAvailable)
     val canToggleAutopilot get() = phase == GamePhase.COCKPIT_FLIGHT && (canAutopilot || mode.automatic)
+    val hiddenDockAvailable get() = phase == GamePhase.COCKPIT_FLIGHT && landingAvailable &&
+        (nearbyBodyId == Solar.station.id || nearbyBodyId == Solar.shadow.id)
     /** The same command is exposed by the palm and the left instrument window. */
     val primaryAvailable get() = when (phase) {
         GamePhase.ON_FOOT_SURFACE -> canBoard
@@ -194,10 +218,11 @@ internal class FlightScene(
     private val onTelemetry: (HudTelemetry) -> Unit = {},
 ) {
     private var holdBoardingPreview = demoMode == "boarding"
-    private val demonstration = when (demoMode) {
+    private var demonstration = when (demoMode) {
         "journey", "reel" -> FlightDemonstration(waitForPilot = demoMode == "reel")
         else -> null
     }
+    private var demonstrationCue = false
     private var simulation = FlightSimulation()
     private val calibration = SeatedOriginCalibrator()
     private var explorationHeightStep = 0
@@ -209,25 +234,55 @@ internal class FlightScene(
     private var lastGuideTrack: GestureGuideTrack? = null
     private var lastGuidePage = -1
     private var demoStartedAt = 0.0
+    private var resetTimersPending = false
     private var releaseHandAnchors = false
+    private var landmarkSoloId: String? = null
+    private var landmarkSoloUntil = -1.0
+    private var finaleReplayStart = -1.0
+    private var finaleReplayCompleted = false
+    private var finaleEpilogueDismissed = false
 
     private fun createSimulation(atlas: SurfaceAtlas, progress: SavedProgress): FlightSimulation {
         val saved = progress.restore(ShipFlightPhysics.onPier().copy(terrain = atlas))
         val initial = when (demoMode) {
             "journey", "reel" -> ShipFlightPhysics.onPier()
+            "awaken", "sunset", "shortwave" -> LandmarkDemonstration.start(demoMode, atlas).also {
+                demonstrationCue = true
+            }
+            "sahara_noon" -> ShipFlightPhysics.onPier(seconds = 98.0)
+            "sahara_sunset" -> ShipFlightPhysics.onPier(seconds = 188.0)
+            "sahara_night" -> ShipFlightPhysics.onPier(seconds = 340.0)
+            "rose_surface", "rose_surface_night" -> {
+                val startSec = if (demoMode == "rose_surface") 125.0 else 0.0
+                val sim = FlightSimulation(LandingController.approach(Solar.rose, atlas, time = startSec))
+                repeat(360) {
+                    if (sim.state.phase == GamePhase.COCKPIT_FLIGHT) {
+                        sim.advance(1.0 / 60.0, FlightInputState(lift = -1.0))
+                    }
+                }
+                if (sim.state.phase == GamePhase.LANDED_IDLE) {
+                    sim.advance(FlightSimulation.STEP, FlightInputState(disembark = true))
+                    repeat(120) { sim.advance(1.0 / 60.0, FlightInputState.IDLE) }
+                }
+                sim.state
+            }
             "landing" -> LandingController.approach(Solar.rose, atlas)
             "berth", "sun_station" -> LandingController.approach(Solar.station, atlas)
             "boarding" -> ShipFlightPhysics.boardingMidway()
             "cockpit", "tour" -> ShipFlightPhysics.onPad()
             "autopilot" -> ShipFlightPhysics.autopilotDemo()
             "rose" -> ShipFlightPhysics.approachingRose()
-            "twilight" -> ShipFlightPhysics.approachingBody(Solar.twilight, 38.0)
-            "ring" -> ShipFlightPhysics.approachingBody(Solar.ring, 88.0)
-            "well" -> ShipFlightPhysics.approachingBody(Solar.well, 92.0)
-            "ridge" -> ShipFlightPhysics.approachingBody(Solar.ridge, 112.0)
-            "station" -> ShipFlightPhysics.approachingBody(Solar.station, 28.0)
-            "shadow" -> ShipFlightPhysics.approachingBody(Solar.shadow, 36.0)
-            "finale" -> ShipFlightPhysics.approachingBody(Solar.sun, 56.0).copy(
+            "twilight" -> ShipFlightPhysics.approachingBody(Solar.twilight, 68.0)
+            "ring" -> ShipFlightPhysics.approachingBody(Solar.ring, 145.0)
+            "well" -> ShipFlightPhysics.approachingBody(Solar.well, 155.0)
+            "ridge" -> ShipFlightPhysics.approachingBody(Solar.ridge, 185.0)
+            "station" -> ShipFlightPhysics.approachingBody(Solar.station, 34.0)
+            "shadow" -> ShipFlightPhysics.approachingBody(Solar.shadow, 62.0)
+            "finale_wide" -> ShipFlightPhysics.approachingBody(Solar.sun, 436.0).copy(
+                journal = Journal(Signals.primary.map { it.id }.toSet()),
+            ).also { demonstrationCue = true }
+            "finale" -> ShipFlightPhysics.approachingBody(Solar.sun, 86.0).copy(
+                systems = ShipSystems(mode = FlightSubMode.FINALE_VOYAGE),
                 journal = Journal(Signals.primary.map { it.id }.toSet()))
             else -> null
         }
@@ -241,6 +296,7 @@ internal class FlightScene(
         val ship: CockpitBuilder, val exterior: SolarSystemScene,
         val audio: CockpitAudio, val music: SpatialSymphonyEngine,
         val rig: SeatedRig, val cleanup: SceneCleanup,
+        val landmarkTrigger: Entity?,
     )
     private data class Hands(val data: HandTrackingData, val receivedNanos: Long)
 
@@ -258,6 +314,63 @@ internal class FlightScene(
     val beamTrigger: Entity? get() = live?.ship?.beamTrigger
     val orbTrigger: Entity? get() = live?.ship?.orbTrigger
     val orbKnobTrigger: Entity? get() = live?.ship?.orbKnobTrigger
+    val landmarkTrigger: Entity? get() = live?.landmarkTrigger
+
+    fun triggerFinaleCeremony() {
+        input.triggerFinaleVoyage()
+        finaleEpilogueDismissed = false
+        finaleReplayCompleted = false
+        if (simulation.state.journal.phase == StoryPhase.FREE_ROAM) {
+            finaleReplayStart = simulation.state.time
+        }
+        refreshHud()
+    }
+
+    fun dismissFinaleEpilogue() {
+        finaleEpilogueDismissed = true
+        // Dismissing the card must not interrupt an active replay or de-sync its mixer.
+        finaleReplayCompleted = false
+        refreshHud()
+    }
+
+    /** Replays follow simulation time without changing the journal or its saved free-roam phase. */
+    private fun evaluateFinaleState(state: GameState): Pair<Double?, Boolean> {
+        val finaleElapsed = when {
+            state.journal.phase == StoryPhase.FINALE_SYMPHONY -> {
+                finaleReplayStart = -1.0
+                finaleReplayCompleted = false
+                (state.time - state.journal.concertStart).coerceAtLeast(0.0)
+            }
+            finaleReplayStart >= 0.0 -> {
+                val elapsed = state.time - finaleReplayStart
+                if (elapsed <= Signals.DURATION) {
+                    elapsed.coerceAtLeast(0.0)
+                } else {
+                    finaleReplayStart = -1.0
+                    finaleReplayCompleted = true
+                    null
+                }
+            }
+            else -> null
+        }
+        val showFinaleEpilogue = state.journal.phase == StoryPhase.FREE_ROAM && finaleElapsed == null &&
+            !finaleEpilogueDismissed && !state.demo && (state.journal.concertStart >= 0.0 || finaleReplayCompleted)
+        return finaleElapsed to showFinaleEpilogue
+    }
+
+    // Act 3 can be dismissed before the first concert finishes. Keep the effects on their full clock.
+    private fun finaleCardVisible(elapsed: Double?, epilogue: Boolean) =
+        !finaleEpilogueDismissed && (elapsed != null || epilogue)
+
+    fun triggerSoloAudition(signalId: String) {
+        val state = simulation.state
+        if (state.journal.phase == StoryPhase.FINALE_SYMPHONY || finaleReplayStart >= 0.0) return
+        if (signalId !in state.journal.discovered) return
+        if (Signals.byId[signalId]?.hidden != false) return
+        landmarkSoloId = signalId
+        landmarkSoloUntil = state.time + SignalMix.LANDMARK_SOLO_SECONDS
+        refreshHud()
+    }
 
     fun planetBodyFor(entity: Entity?): Body? = live?.exterior?.planetBodyFor(entity)
 
@@ -355,6 +468,39 @@ internal class FlightScene(
         refreshHud()
     }
 
+    fun resetJourneyProgress() {
+        input.reset()
+        input.auditionId = null
+        input.demoShortcuts = false
+        lastControl = FlightInputState.IDLE
+        demonstration = null
+        holdBoardingPreview = false
+
+        val fresh = resetJourneyState(simulation.state)
+        simulation = FlightSimulation(fresh)
+        explorationHeightStep = calibration.seatHeightStep
+        surfaceGuideDismissed = false
+        flightGuideDismissed = false
+        guideVisible = true
+        manualGestureDemo = false
+        lastGuideTrack = null
+        lastGuidePage = -1
+        activeGestureDemo = GestureDemoMode.SURFACE_TELEPORT
+        demoStartedAt = 0.0
+        landmarkSoloId = null
+        landmarkSoloUntil = -1.0
+        finaleReplayStart = -1.0
+        finaleReplayCompleted = false
+        finaleEpilogueDismissed = false
+        releaseHandAnchors = true
+        // The next frame samples both timestamps from the new simulation.
+        resetTimersPending = true
+
+        if (::progressStore.isInitialized) progressStore.reset(fresh.settings, calibration.seatHeightStep)
+        if (verbose) Log.i("B612", "Journey progress reset to 0/6 on Sahara pier")
+        refreshHud()
+    }
+
     private fun saveProgress() {
         progressStore.save(
             simulation.state, calibration.seatHeightStep, surfaceGuideDismissed, flightGuideDismissed,
@@ -401,6 +547,7 @@ internal class FlightScene(
         guidePanel: Entity?,
         targetLabel: Entity?,
         closingLine: Entity?,
+        landmarkStoryPanel: Entity? = null,
         progress: (StartupStage) -> Unit,
     ): Boolean = withContext(Dispatchers.Main.immediate) {
         val token = ++generation
@@ -434,7 +581,9 @@ internal class FlightScene(
                 val pending = anchor.node("PendingPanels", Vec(0.0, 0.0, 2.0))
                 pending.pose.scaleVector = Vector3(.0001f)
                 indicator.onClose(pendingPanels::close)
-                for (panel in listOfNotNull(oledPanel, promptPanel, guidePanel, palmPanel, targetLabel, closingLine)) {
+                for (panel in listOfNotNull(
+                    oledPanel, promptPanel, guidePanel, palmPanel, targetLabel, closingLine, landmarkStoryPanel,
+                )) {
                     pending.attachPanel(panel, pendingPanels)
                 }
                 content.addEntity(anchor)
@@ -481,6 +630,8 @@ internal class FlightScene(
             pendingPanels.close()
             val exterior = SolarSystemScene(seatedOrigin, targetLabel, closingLine, envLighting)
             cleanup.onClose(exterior::close)
+            val resonance = exterior.resonance
+            resonance.setLandmarkStoryPanel(landmarkStoryPanel)
             val ship = CockpitBuilder(seatedOrigin)
             cleanup.onClose(ship::close)
             val shipStatus = seatedOrigin.node("ShipConsole")
@@ -515,10 +666,12 @@ internal class FlightScene(
             symphony.open(appContext, seatedOrigin)
             ensureCurrent(token)
             val prepared = System.nanoTime()
+            val landmarkCrystal = resonance.landmarkTrigger
             cleanup.onClose { content.clearAccessibilityActions(ship.beamTrigger) }
             cleanup.onClose { content.clearAccessibilityActions(ship.orbTrigger) }
             cleanup.onClose { content.clearAccessibilityActions(shipStatus) }
-            configureAccessibility(content, ship, shipStatus)
+            cleanup.onClose { content.clearAccessibilityActions(landmarkCrystal) }
+            configureAccessibility(content, ship, shipStatus, landmarkCrystal)
             val state = simulation.state
             val initialLock = AutopilotController.locked(state)
             val reading = Signals.reading(state)
@@ -527,14 +680,16 @@ internal class FlightScene(
             val head = latestRawHmd?.hmdPose
             if (head != null) calibration.onHmdSample(head.position.vec(), head.rotation.attitude())
             rig.sync(force = true, head = head)
-            exterior.draw(state, initialLock, reading)
+            val (initFinaleElapsed, initShowEpilogue) = evaluateFinaleState(state)
+            exterior.draw(state, initialLock, reading, finaleElapsed = initFinaleElapsed,
+                showFinaleCard = finaleCardVisible(initFinaleElapsed, initShowEpilogue))
             ship.draw(state, lastControl, emptyHands, lighting = exterior.lighting,
                 activeGestureDemo = activeGestureDemo, demoElapsedSeconds = (state.time - demoStartedAt).coerceAtLeast(0.0))
             publishTelemetry(ship, state, lastControl, emptyHands, initialLock, reading, force = true)
             if (verbose && holdBoardingPreview) {
                 Log.i("B612", "BOARDING_BEAM preview held at ${state.player.localPosition}")
             }
-            val session = LiveScene(ship, exterior, audio, symphony, rig, cleanup)
+            val session = LiveScene(ship, exterior, audio, symphony, rig, cleanup, landmarkCrystal)
             val updates = startUpdates(token, session, content, shipStatus)
             cleanup.onClose { updates.cancel() }
             ensureCurrent(token)
@@ -588,6 +743,7 @@ internal class FlightScene(
         val music = session.music
         val seatedOrigin = session.rig.seatedOrigin
         var lastAccessible: HudTelemetry? = null
+        var accessibleAt = 0.0
         var reportAt = 0.0
         var hudAt = 0.0
         var frames = 0
@@ -623,8 +779,27 @@ internal class FlightScene(
             })
             val manual = input.sample(dt, prev.phase, prev.player.localPosition, prev.player.localYaw,
                 prev.player.surfaceBasis, prev.settings.smoothMovement,
-                landingAssist = prev.systems.mode == FlightSubMode.LANDING_ASSIST)
-            val control = demonstration?.next(prev, manual) ?: manual
+                landingAssist = prev.systems.mode == FlightSubMode.LANDING_ASSIST,
+                automaticFlight = prev.systems.mode.automatic)
+            // Debug previews send one normal game command. A tour change cancels it.
+            if (manual.visit != null || manual.returnToPad || !prev.demo || prev.journal.latest != null) {
+                demonstrationCue = false
+            }
+            val control = when {
+                !demonstrationCue -> demonstration?.next(prev, manual) ?: manual
+                demoMode == "finale_wide" -> {
+                    // Let a cold launch align its six stems before the first two-beat entrance.
+                    if (prev.time < 4.0) manual else {
+                        demonstrationCue = false
+                        manual.copy(finale = true, finaleVoyage = true)
+                    }
+                }
+                prev.time >= LandmarkDemonstration.LEAD_IN -> {
+                    demonstrationCue = false
+                    manual.copy(collect = true)
+                }
+                else -> manual
+            }
             if (holdBoardingPreview) {
                 if (!control.interact && !control.returnToPad && control.visit == null) return@subscribe
                 holdBoardingPreview = false
@@ -632,9 +807,27 @@ internal class FlightScene(
             lastControl = control
             val handOut = input.lastHandOutput
             val state = simulation.advance(dt, control)
-            if (state.time < prev.time) demoStartedAt = state.time
-            if (prev.demo != state.demo || (state.demo && control.visit != null)) {
+            val demoChanged = prev.demo != state.demo || (state.demo && control.visit != null)
+            val concertStarted = state.journal.phase == StoryPhase.FINALE_SYMPHONY &&
+                prev.journal.phase != StoryPhase.FINALE_SYMPHONY
+            if (state.time < prev.time || demoChanged || concertStarted) {
+                finaleReplayStart = -1.0
+                finaleReplayCompleted = false
+                finaleEpilogueDismissed = false
+            }
+            if (state.time < prev.time || resetTimersPending) {
+                resetTimersPending = false
+                demoStartedAt = state.time
+                landmarkSoloId = null
+                landmarkSoloUntil = -1.0
+                accessibleAt = 0.0
+                hudAt = 0.0
+                reportAt = 0.0
+            }
+            if (demoChanged) {
                 guideVisible = false
+                landmarkSoloId = null
+                landmarkSoloUntil = -1.0
                 if (!state.demo) {
                     calibration.setHeightStep(explorationHeightStep)
                     session.rig.sync(force = true)
@@ -663,7 +856,9 @@ internal class FlightScene(
             }
             val lock = AutopilotController.locked(state)
             val reading = Signals.reading(state)
-            exterior.draw(state, lock, reading, dt)
+            val (finaleElapsed, showFinaleEpilogue) = evaluateFinaleState(state)
+            val showFinaleCard = finaleCardVisible(finaleElapsed, showFinaleEpilogue)
+            exterior.draw(state, lock, reading, dt, finaleElapsed, showFinaleCard)
             val blinking = state.time - state.player.blinkStart <= PlayerSurfaceLocomotion.BLINK_SECONDS
             val walking = state.phase == GamePhase.ON_FOOT_SURFACE
             val headRotation = handRotation ?: if (head != null && (walking || blinking)) {
@@ -676,24 +871,55 @@ internal class FlightScene(
                 activeGestureDemo = activeGestureDemo, demoElapsedSeconds = (state.time - demoStartedAt).coerceAtLeast(0.0))
             if (state.systems.impactTime > prev.systems.impactTime) audio.touchdown(state.systems.impactSpeed)
             if (prev.journal !== state.journal || prev.settings != state.settings || prev.demo != state.demo) {
-                if (state.journal.discovered.size > prev.journal.discovered.size && prev.demo == state.demo) audio.chime()
+                if (state.journal.discovered.size > prev.journal.discovered.size && prev.demo == state.demo) {
+                    val latest = state.journal.latest
+                    if (latest != null && Signals.byId[latest]?.hidden == false &&
+                        state.journal.phase != StoryPhase.FINALE_SYMPHONY
+                    ) {
+                        landmarkSoloId = latest
+                        landmarkSoloUntil = state.time + SignalMix.LANDMARK_SOLO_SECONDS
+                    }
+                }
                 saveProgress()
                 input.demoShortcuts = state.demo
                 if (verbose) Log.i("B612", "Journal count=${state.journal.count}/6 ids=${state.journal.discovered} " +
                     "phase=${state.journal.phase} MR=${state.settings.mixedReality} demo=${state.demo} t=${state.time}")
             }
-            if (state.journal.phase == StoryPhase.FINALE_SYMPHONY) input.auditionId = null
+            if (finaleElapsed != null) {
+                input.auditionId = null
+                landmarkSoloId = null
+                landmarkSoloUntil = -1.0
+            }
+            if (landmarkSoloId != null && state.time >= landmarkSoloUntil) {
+                landmarkSoloId = null
+            }
             val listening = if (walking) handForward ?: headRotation.rotate(Vec.FORWARD) else Vec.FORWARD
-            music.update(state, listening, dt, if (input.panelVisible) input.auditionId else null)
-            audio.gesture(handOut.leftTether.active || handOut.joystick.active ||
-                handOut.thrustOrb.grabbed || handOut.palmMenu.visible)
-            audio.update(state.phase, state.player.hatchOpen, state.systems.thrust.length,
-                state.systems.braking, state.systems.velocityMatched)
+            val activeAudition = landmarkSoloId ?: if (input.panelVisible) input.auditionId else null
+            music.update(state, listening, dt, activeAudition, finaleElapsed, reading)
+            val audioSteering = Vec(
+                control.pitch,
+                if (control.rollMode) 0.0 else control.yaw,
+                if (control.rollMode) control.yaw else control.roll,
+            )
+            audio.updatePhysics(
+                CockpitAudioModel.inputFrom(
+                    prev = prev,
+                    state = state,
+                    steeringInput = audioSteering,
+                    palmMenuVisible = handOut.palmMenu.visible,
+                    dt = dt,
+                )
+            )
 
+            val finaleTenths = finaleElapsed?.let { (it * 10.0).toInt() } ?: -1
             val changed = prev.demo != state.demo || state.time < prev.time ||
+                (finaleTenths >= 0) != (lastTelemetry.finaleElapsedTenths >= 0) ||
+                showFinaleEpilogue != lastTelemetry.finaleEpilogueVisible ||
                 (calibration.recenterCountdownSeconds > 0.0) != lastTelemetry.recentering ||
                 handOut.thrustOrb.floating != lastTelemetry.thrustOrbFloating ||
+                landmarkSoloId != lastTelemetry.soloSignalId ||
                 prev.phase != state.phase || prev.systems.mode != state.systems.mode ||
+                prev.landedBodyId != state.landedBodyId || prev.systems.headlightsOn != state.systems.headlightsOn ||
                 prev.systems.lockedBodyId != state.systems.lockedBodyId || prev.settings != state.settings ||
                 state.journal !== prev.journal ||
                 prev.player.blinkStart != state.player.blinkStart || prev.systems.impactTime != state.systems.impactTime
@@ -706,15 +932,16 @@ internal class FlightScene(
                     ship.orbTrigger.components.get<AccessibilityComponent>()?.value =
                         if (hud.thrustOrbFloating) "已浮出" else "已收回"
                 }
-                if (last == null || last.phase != hud.phase || last.mode != hud.mode ||
-                    last.thrustOrbFloating != hud.thrustOrbFloating ||
-                    last.lockedName != hud.lockedName || last.speedMetersPerSec != hud.speedMetersPerSec ||
-                    last.altitudeMeters != hud.altitudeMeters
-                ) {
+                val majorChange = last == null || last.phase != hud.phase || last.mode != hud.mode ||
+                    last.thrustOrbFloating != hud.thrustOrbFloating || last.lockedName != hud.lockedName
+                val metricChange = last != null && (last.speedMetersPerSec != hud.speedMetersPerSec ||
+                    last.altitudeMeters != hud.altitudeMeters)
+                if (majorChange || (metricChange && state.time >= accessibleAt)) {
                     shipStatus.components.get<AccessibilityComponent>()?.value =
                         "${phaseLabel(hud.phase)} ${hud.mode.readout} ${hud.lockedName.orEmpty()} " +
                             "速率 ${hud.speedMetersPerSec} m/s 高度 ${hud.altitudeMeters} m"
                     lastAccessible = hud
+                    accessibleAt = state.time + 1.0
                 }
             }
             if (!verbose) return@subscribe
@@ -777,14 +1004,14 @@ internal class FlightScene(
         val currentDismissed = if (currentTrack == GestureGuideTrack.FLIGHT) {
             flightGuideDismissed
         } else surfaceGuideDismissed
-        // Keep the user's choice for the Settings toggle, never layer text behind the window or hatch glide.
-        ship.setStageHints(
-            showPrompt = !panel && !transitioning,
-            showGuide = guideVisible && !panel && !transitioning,
-        )
+        val (finaleElapsed, showFinaleEpilogue) = evaluateFinaleState(state)
+        // Temporarily clear the tutorial from the seat while the ceremony occupies the same space.
+        val clearView = finaleElapsed != null || showFinaleEpilogue || CelebrationTimeline.active(state.journal, state.time)
+        val hints = !panel && !transitioning && !clearView
+        ship.setStageHints(showPrompt = hints, showGuide = guideVisible && hints)
         val flying = state.phase == GamePhase.COCKPIT_FLIGHT
         val candidate = if (lock == null) state.pilotCandidate(panel) else null
-        val site = if (flying) LandingController.nearby(state) else null
+        val site = if (flying) LandingController.visibleNearby(state) else null
         val relative = if (walking) state.player.localOrientation.inverse()
             .rotate(ShipFlightPhysics.BOARDING_RING - state.player.localPosition) else null
         val signalDirection = if (walking && signal != null) {
@@ -807,12 +1034,15 @@ internal class FlightScene(
             demo = state.demo,
             concertSeconds = if (state.journal.phase == StoryPhase.FINALE_SYMPHONY)
                 (state.time - state.journal.concertStart).toInt() else 0,
+            finaleElapsedTenths = finaleElapsed?.let { (it * 10.0).toInt() } ?: -1,
+            finaleEpilogueVisible = showFinaleEpilogue,
             settings = state.settings,
             surfaceName = state.landedBody?.displayName,
             shipMeters = relative?.length?.roundToInt() ?: 0,
             shipDirection = heading(relative),
             canBoard = walking && PlayerSurfaceLocomotion.canBoard(state),
             landingAvailable = site != null,
+            nearbyBodyId = site?.orbit?.body?.id,
             descentRate = if (site != null && state.systems.mode == FlightSubMode.LANDING_ASSIST)
                 (site.groundVelocity - state.ship.velocity) dot site.normal else 0.0,
             phase = state.phase,
@@ -829,6 +1059,9 @@ internal class FlightScene(
             velocityMatched = state.systems.velocityMatched,
             handsTracked = handOut.trackingActive,
             lockedName = lock?.orbit?.body?.displayName,
+            lockedBodyId = lock?.orbit?.body?.id ?: state.systems.lockedBodyId,
+            landedBodyId = state.landedBodyId,
+            nextSuggestedBodyId = nextSuggestedBodyId(state.journal, state.landedBodyId),
             lockedDistanceMeters = lock?.surfaceDistance?.roundToInt() ?: 0,
             lockedRadialSpeed = ((lock?.radialSpeed ?: 0.0) * 10.0).roundToInt() / 10.0,
             drift = if (panel && lock != null) lock.drift else Vec.ZERO,
@@ -844,6 +1077,7 @@ internal class FlightScene(
             brakeMeters = if (panel && lock != null && lock.orbit.body.lockable)
                 AutopilotController.brakeDistance(0.0, lock.radialSpeed).roundToInt() else 0,
             relativeSpeed = if (panel && lock != null) lock.relativeVelocity.length else 0.0,
+            soloSignalId = landmarkSoloId,
         )
         val track = gestureGuideTrack(next)
         val page = gestureGuidePage(next)
@@ -947,7 +1181,9 @@ internal class FlightScene(
         )
     }
 
-    private fun configureAccessibility(content: SpatialViewContent, ship: CockpitBuilder, shipStatus: Entity) {
+    private fun configureAccessibility(
+        content: SpatialViewContent, ship: CockpitBuilder, shipStatus: Entity, landmarkTrigger: Entity?,
+    ) {
         ship.beamTrigger.components.set(
             AccessibilityComponent("船底牵引光束", "登船直入驾驶座").apply { isAccessibilityElement = true }
         )
@@ -959,6 +1195,16 @@ internal class FlightScene(
                 isAccessibilityElement = true
             }
         )
+        landmarkTrigger?.let { trigger ->
+            trigger.components.set(
+                AccessibilityComponent("星辰共鸣晶体", "触碰共鸣并倾听星球旋律").apply {
+                    isAccessibilityElement = true
+                }
+            )
+            content.setAccessibilityActions(trigger, "surface.landmarkResonance") {
+                onClick { input.collect(); true }
+            }
+        }
 
         content.setAccessibilityActions(ship.beamTrigger, "boarding.beam") {
             onClick { input.triggerBoard(); true }
@@ -978,6 +1224,7 @@ internal class FlightScene(
                 CustomAccessibilityAction("速度匹配刹车") { input.actuate(FlightInputState(brake = true), BRAKE_PULSE_SECONDS) },
                 CustomAccessibilityAction("锁定或取消目标") { input.triggerLock(); true },
                 CustomAccessibilityAction("锁定玫瑰星") { input.selectTarget(Solar.rose.id); true },
+                CustomAccessibilityAction("自动巡航前往玫瑰星") { input.triggerCruise(Solar.rose.id); true },
                 CustomAccessibilityAction("切换自动驾驶") { input.triggerAutopilot(); true },
                 CustomAccessibilityAction("系统面板") { input.onPanel(); true },
                 CustomAccessibilityAction("校准坐姿视角") { recenterSeatedOrigin(); true },
@@ -990,6 +1237,8 @@ internal class FlightScene(
                 },
                 CustomAccessibilityAction("采集星辰信号") { input.collect(); true },
                 CustomAccessibilityAction("星海合鸣") { input.finale(); true },
+                CustomAccessibilityAction("触发终章星海合鸣") { triggerFinaleCeremony(); true },
+                CustomAccessibilityAction("关闭终章结语") { dismissFinaleEpilogue(); true },
                 CustomAccessibilityAction("切换透视") { input.toggleMR(); true },
                 CustomAccessibilityAction("切换降落模式") { input.triggerLanding(); true },
                 CustomAccessibilityAction("切换移动方式") { input.toggleMovement(); true },
@@ -997,6 +1246,7 @@ internal class FlightScene(
                 CustomAccessibilityAction("直接开舱下船") { input.triggerDisembark(); true },
                 CustomAccessibilityAction("切换大灯") { input.triggerToggleHeadlights(); true },
                 CustomAccessibilityAction("返回木栈桥") { input.triggerReturnToPad(); true },
+                CustomAccessibilityAction("重置存档重新开始") { resetJourneyProgress(); true },
             )
         }
     }

@@ -47,6 +47,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
             if (value) {
                 cancelAim()
                 endSpatialOrbDrag()
+                handGesture.reset()
             }
         }
     // The active album page owns this selection across pause/resume. Its DisposableEffect
@@ -116,22 +117,23 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
 
     fun handsChanged(frame: HandTrackingFrame?) { latestHands = frame }
 
-    fun key(event: KeyEvent): Boolean {
-        val code = event.keyCode
+    fun key(event: KeyEvent): Boolean = handleKey(event.keyCode, event.action, event.repeatCount)
+
+    internal fun handleKey(code: Int, action: Int, repeatCount: Int = 0): Boolean {
         if (demoShortcuts && code == KeyEvent.KEYCODE_0) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
                 visit(FlightSimulation.RETURN_FROM_TOUR)
             }
             return true
         }
         if (demoShortcuts && code in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_8) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
                 visit(Signals.all[code - KeyEvent.KEYCODE_1].id)
             }
             return true
         }
         if (code !in mappedKeys) return false
-        when (event.action) {
+        when (action) {
             KeyEvent.ACTION_DOWN -> {
                 val firstPress = held.add(code)
                 if (firstPress) {
@@ -172,20 +174,31 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     }
     fun triggerStepForward() { pending = pending.copy(stepForward = true) }
     fun triggerInteract() { pending = pending.copy(interact = true) }
-    fun triggerBoard() { pending = pending.copy(board = true) }
-    fun triggerDisembark() { pending = pending.copy(disembark = true) }
+    fun triggerBoard() { handGesture.reset(); pending = pending.copy(board = true) }
+    fun triggerDisembark() { handGesture.reset(); pending = pending.copy(disembark = true) }
     fun triggerToggleHeadlights() { pending = pending.copy(toggleHeadlights = true) }
-    fun triggerReturnToPad() { pending = pending.copy(returnToPad = true) }
+    fun triggerReturnToPad() { handGesture.reset(); pending = pending.copy(returnToPad = true) }
     fun triggerLock() { pending = pending.copy(toggleLock = true) }
     fun selectTarget(bodyId: String) { pending = pending.copy(lockBodyId = bodyId) }
-    fun triggerAutopilot() { pending = pending.copy(toggleAutopilot = true) }
-    fun triggerLanding() { pending = pending.copy(toggleLanding = true) }
+    fun triggerCruise(bodyId: String) { handGesture.reset(); pending = pending.copy(cruiseBodyId = bodyId) }
+    fun triggerAutopilot() { handGesture.reset(); pending = pending.copy(toggleAutopilot = true) }
+    fun triggerLanding() { handGesture.reset(); pending = pending.copy(toggleLanding = true) }
+    fun triggerAutoDockNearby() {
+        handGesture.reset()
+        pulseSeconds = 0.0
+        pending = pending.copy(autoDockNearby = true)
+    }
     fun triggerJump() { pending = pending.copy(jump = true) }
     fun toggleMovement() { pending = pending.copy(toggleMovement = true) }
     fun toggleTurning() { pending = pending.copy(toggleTurning = true) }
     fun toggleMR() { pending = pending.copy(toggleMR = true) }
     fun collect() { pending = pending.copy(collect = true) }
     fun finale() { pending = pending.copy(finale = true) }
+    fun triggerFinaleVoyage() {
+        handGesture.reset()
+        pulseSeconds = 0.0
+        pending = pending.copy(finale = true, finaleVoyage = true)
+    }
     fun visit(id: String) { pending = pending.copy(visit = id) }
 
     /** Bounded command pulse for accessibility actions and automated verification. */
@@ -273,6 +286,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         surfaceBasis: Attitude = IDENTITY,
         smoothMovement: Boolean = false,
         landingAssist: Boolean = false,
+        automaticFlight: Boolean = false,
     ): FlightInputState {
         val pad = currentController()
         val leftPad = pad?.left
@@ -290,6 +304,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         if (panelKey) onPanel()
         val blocked = panelVisible || panelKey
         if (blocked) {
+            handGesture.reset()
             endSpatialOrbDrag()
             gripDuration = 0.0
             gripUsedAsModifier = grip
@@ -313,7 +328,7 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
 
         val frame = if (blocked) null else latestHands
         val handOut = handGesture.update(frame, phase, playerLocalPos, playerLocalYaw, dt,
-            smoothMovement, surfaceBasis, landingAssist = landingAssist)
+            smoothMovement, surfaceBasis, landingAssist = landingAssist, automaticFlight = automaticFlight)
         lastHandOutput = handOut
         val hand = handOut.input
         val foot = phase == GamePhase.ON_FOOT_SURFACE
@@ -329,14 +344,20 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         pending = FlightInputState.IDLE
 
         val translate = !blocked && !teleport
-        val right = axis(KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_A) + hand.right + (if (translate) stickX else 0.0)
-        val forward = axis(KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S) + hand.forward + (if (translate) stickY else 0.0)
+        val freeFlight = phase == GamePhase.COCKPIT_FLIGHT && !landingAssist
+        val thrustScale = if (freeFlight) CONTROLLER_FLIGHT_THRUST_SCALE else 1.0
+        val liftScale = if (freeFlight) CONTROLLER_FLIGHT_LIFT_SCALE else 1.0
+        val steerScale = if (freeFlight) CONTROLLER_FLIGHT_STEER_SCALE else 1.0
+        val right = axis(KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_A) + hand.right +
+            (if (translate) stickX * thrustScale else 0.0)
+        val forward = axis(KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S) + hand.forward +
+            (if (translate) stickY * thrustScale else 0.0)
         val lift = axis(KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_Q) + hand.lift +
-            (if (blocked) 0.0 else trigger(rightPad?.triggerValue ?: 0f) - trigger(leftPad?.triggerValue ?: 0f))
+            (if (blocked) 0.0 else trigger(rightPad?.triggerValue ?: 0f) - trigger(leftPad?.triggerValue ?: 0f)) * liftScale
         val pitch = axis(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN) + hand.pitch +
-            (if (blocked) 0.0 else deadZone(rightPad?.thumbstickValue?.y ?: 0f))
+            (if (blocked) 0.0 else deadZone(rightPad?.thumbstickValue?.y ?: 0f)) * steerScale
         val yaw = axis(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT) + hand.yaw +
-            (if (blocked) 0.0 else deadZone(rightPad?.thumbstickValue?.x ?: 0f))
+            (if (blocked) 0.0 else deadZone(rightPad?.thumbstickValue?.x ?: 0f)) * steerScale
         val rollMode = (roll xor (!blocked && gripRoll)) || (grip && !gripUsedAsModifier && gripDuration >= .35)
         val brake = down(KeyEvent.KEYCODE_SPACE) || rightPad?.aButtonPressed == true || holdMatch
         val manual = if (right == 0.0 && lift == 0.0 && forward == 0.0 && pitch == 0.0 && yaw == 0.0 &&
@@ -348,7 +369,8 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
         )
         unsampled.clear()
         if (manual.steering || manual.brake || commands.returnToPad || commands.toggleAutopilot ||
-            commands.visit != null) pulseSeconds = 0.0
+            commands.cruiseBodyId != null || commands.autoDockNearby || commands.finaleVoyage || commands.visit != null
+        ) pulseSeconds = 0.0
         if (pulseSeconds <= 0.0) return manual
         pulseSeconds -= dt
         val heldPulse = if (pulse.rollMode == manual.rollMode) pulse else pulse.copy(rollMode = manual.rollMode)
@@ -356,6 +378,9 @@ class UnifiedFlightInput(private val clockNanos: () -> Long = { System.nanoTime(
     }
 
     companion object {
+        const val CONTROLLER_FLIGHT_THRUST_SCALE = 0.52
+        const val CONTROLLER_FLIGHT_LIFT_SCALE = 0.58
+        const val CONTROLLER_FLIGHT_STEER_SCALE = 0.55
         private const val CONTROLLER_TIMEOUT_NS = 200_000_000L
         private const val TRIGGER_DEAD_ZONE = .08f
         private const val STICK_DEAD_ZONE = .2f

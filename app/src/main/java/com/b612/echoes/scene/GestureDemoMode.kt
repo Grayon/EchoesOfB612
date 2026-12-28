@@ -17,11 +17,11 @@ enum class GestureGuideTrack(val header: String) {
 
 /** Interactive 3D translucent wireframe hand demonstrations synced with the Gesture Guide Card. */
 enum class GestureDemoMode(val shortLabel: String) {
-    LEFT_THROTTLE("左手握拳 · 上提起飞升降 / 前推加速"),
-    RIGHT_THUMBS_UP("右手握拳平移 · 左右转向 / 上下俯仰"),
+    LEFT_THROTTLE("左手握拳 · 万向 6 轴拉伸加速"),
+    RIGHT_THUMBS_UP("右手握拳 · 万向拉伸转向"),
     RIGHT_FLOATING_ORB("右侧悬浮六向球 · 视线或伸手抓住 6 轴拖动"),
     LEFT_PALM_MENU("翻起左手掌心 · 呼出随身菜单"),
-    SURFACE_TELEPORT("左手握拳前后行走 · 右手握拳左右转向");
+    SURFACE_TELEPORT("左手握拳行走 · 右手握拳转向");
 
     fun next(): GestureDemoMode = entries[(ordinal + 1) % entries.size]
 
@@ -33,7 +33,7 @@ enum class GestureDemoMode(val shortLabel: String) {
 
     companion object {
         private val surfaceModes = listOf(SURFACE_TELEPORT, RIGHT_THUMBS_UP, LEFT_PALM_MENU)
-        private val flightModes = listOf(LEFT_THROTTLE, RIGHT_THUMBS_UP, RIGHT_FLOATING_ORB, LEFT_PALM_MENU)
+        private val flightModes = listOf(LEFT_THROTTLE, RIGHT_THUMBS_UP, LEFT_PALM_MENU)
 
         fun modesFor(track: GestureGuideTrack): List<GestureDemoMode> = when (track) {
             GestureGuideTrack.SURFACE -> surfaceModes
@@ -45,7 +45,7 @@ enum class GestureDemoMode(val shortLabel: String) {
             GestureGuideTrack.FLIGHT -> when (page) {
                 0 -> LEFT_THROTTLE
                 1 -> RIGHT_THUMBS_UP
-                else -> RIGHT_FLOATING_ORB
+                else -> LEFT_PALM_MENU
             }
         }
     }

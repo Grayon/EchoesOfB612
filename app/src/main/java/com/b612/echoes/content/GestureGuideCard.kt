@@ -79,41 +79,41 @@ internal data class GestureGuideStageSpec(
 
 /** Keep the two-line instructions short enough to leave a separate target for the demo. */
 internal val surfaceGuideStages = listOf(
-    GestureGuideStageSpec("地表探索", "陆地移动与登船", listOf(
-        GestureGuideItem("点正前方按钮（左转 / 前进 / 右转 / 登船）",
-            "或左手握拳前后走、右手握拳左右转", GestureDemoMode.SURFACE_TELEPORT),
-        GestureGuideItem("右手握拳左右移动，转向飞船",
-            "点「乘光束登船」，离船较远时点「回船登船」", GestureDemoMode.RIGHT_THUMBS_UP),
-        GestureGuideItem("翻起左手掌心面向自己",
-            "呼出掌心微菜单，打开系统面板", GestureDemoMode.LEFT_PALM_MENU),
+    GestureGuideStageSpec("地表探索", "陆地移动与信标指引", listOf(
+        GestureGuideItem("左手握拳前后行走，右手握拳左右转向",
+            "跟随冲天光柱与萤火路径走向地标，触碰共鸣晶体收录", GestureDemoMode.SURFACE_TELEPORT),
+        GestureGuideItem("右手握拳左右拉伸转向，面向飞船方向",
+            "展开底部「▾ 快捷栏」可一键前进、转向或回船登船", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("翻起左手掌心面向自己，呼出随身菜单",
+            "也可点击底部「▾ 快捷栏」随时展开或收起操作栏", GestureDemoMode.LEFT_PALM_MENU),
     )),
 )
 
 /** Tutorial 2: shown automatically only after boarding into the cockpit. */
 internal val flightGuideStages = listOf(
-    GestureGuideStageSpec("1 飞行", "垂直起飞与方向控制", listOf(
-        GestureGuideItem("双手放低休息不误触，抬至胸前握拳",
-            "左手轻提起飞，下压缓降", GestureDemoMode.LEFT_THROTTLE),
-        GestureGuideItem("右手握拳轻移，左右转向，上下俯仰",
-            "零滚转防晕，张开右手停止操控", GestureDemoMode.RIGHT_THUMBS_UP),
-        GestureGuideItem("右侧悬浮六向球：视线或伸手抓住中心金球",
-            "向任意 6 轴拖动，松手回中", GestureDemoMode.RIGHT_FLOATING_ORB),
+    GestureGuideStageSpec("1 飞行", "双拳万向加速与转向", listOf(
+        GestureGuideItem("双手放低休息不误触，抬至胸前握拳锁定原点",
+            "左手万向 6 轴拉伸加速：上提起飞、前推后拉、左右平移", GestureDemoMode.LEFT_THROTTLE),
+        GestureGuideItem("右手握拳万向拉伸，左右转向、上下俯仰",
+            "零滚转防晕，张开手掌即刻停转，松手无漂移", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("翻起左手掌心面向自己，呼出随身菜单",
+            "无需遮挡视野，也可点底部「▾ 快捷栏」展开操作栏", GestureDemoMode.LEFT_PALM_MENU),
     )),
     GestureGuideStageSpec("2 巡航", "锁定星球与自动巡航", listOf(
-        GestureGuideItem("直点天上星球或点「选星球」锁定目标",
-            "再点「自动巡航」平滑飞往目标", GestureDemoMode.RIGHT_THUMBS_UP),
-        GestureGuideItem("左手握拳前推加速，后拉减速",
-            "随时点「刹停稳姿」立刻停转，稳住速度", GestureDemoMode.LEFT_THROTTLE),
-        GestureGuideItem("翻起左手掌心面向自己",
-            "打开菜单，切换悬浮球或校准坐姿", GestureDemoMode.LEFT_PALM_MENU),
+        GestureGuideItem("直点天上星球或展开底部「▾ 快捷栏」选星球",
+            "锁定后点「自动巡航」平滑飞往目标星球", GestureDemoMode.RIGHT_THUMBS_UP),
+        GestureGuideItem("左手握拳向任意 6 轴微调速度与方向",
+            "翻左掌或点「刹停稳姿」立刻停转，稳住速度", GestureDemoMode.LEFT_THROTTLE),
+        GestureGuideItem("翻起左手掌心随时切换巡航、大灯与面板",
+            "底部「▾ 快捷栏」默认折叠，保持全景穹顶无遮挡", GestureDemoMode.LEFT_PALM_MENU),
     )),
     GestureGuideStageSpec("3 降落", "舒适降落与下船探索", listOf(
-        GestureGuideItem("近地时点「降落模式」或翻左掌选择",
-            "船身自动扶正，点「退出降落」恢复手动", GestureDemoMode.LEFT_PALM_MENU),
-        GestureGuideItem("抓住中心金球向下拖动，或左手握拳下压",
-            "透过脚下圆窗观察地面，缓降着陆", GestureDemoMode.RIGHT_FLOATING_ORB),
-        GestureGuideItem("停稳后点「开舱下船」",
-            "左手握拳前后走，靠近地标自动收录旋律", GestureDemoMode.SURFACE_TELEPORT),
+        GestureGuideItem("近地时翻左掌或展开快捷栏点「环星 / 降落」",
+            "船身自动扶正，点「退出环星」恢复手动控制", GestureDemoMode.LEFT_PALM_MENU),
+        GestureGuideItem("左手握拳垂直下压缓降，松手即悬停",
+            "透过脚下透明观察窗俯视地面，平稳着陆", GestureDemoMode.LEFT_THROTTLE),
+        GestureGuideItem("停稳后翻左掌点「下船」探索星球",
+            "左手握拳行走、右手握拳转向，循光柱与萤火寻找地标", GestureDemoMode.SURFACE_TELEPORT),
     )),
 )
 

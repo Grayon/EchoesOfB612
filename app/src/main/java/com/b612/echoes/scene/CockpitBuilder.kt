@@ -4,9 +4,7 @@ import android.util.Log
 import com.b612.echoes.input.FlightInputState
 import com.b612.echoes.input.HandGestureFlight
 import com.b612.echoes.input.HandGestureOutput
-import com.b612.echoes.input.JoystickVisual
 import com.b612.echoes.input.PinchTetherVisual
-import com.b612.echoes.input.ThrustOrbVisual
 import com.b612.echoes.model.GamePhase
 import com.b612.echoes.model.GameState
 import com.b612.echoes.physics.Attitude
@@ -18,7 +16,6 @@ import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.HoverEffectComponent
 import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.ModelEntity
-import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.PointLightComponent
 import com.pico.spatial.core.ecs.SpotLightComponent
 import com.pico.spatial.core.ecs.light.ShadowClippingPlaneType
@@ -88,20 +85,20 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     lateinit var beamTrigger: Entity
         private set
 
+    // Kept disabled for interface compatibility with FlightScene; ThrustCross is a console indicator.
     lateinit var orbTrigger: Entity
         private set
     lateinit var orbKnobTrigger: Entity
         private set
     private lateinit var cross: Entity
     private lateinit var crossHub: Entity
-    private lateinit var orbHoverRing: Entity
-    private lateinit var orbCage: Entity
     private lateinit var orbBeam: Entity
-    private var lastOrb: ThrustOrbVisual? = null
+    private var lastHubOffset = Vec.ZERO
+    private var lastHubActive = false
 
-    // The two hand guides live directly in SeatedOrigin space.
+    // Both dual-fist air-anchor guides live directly in SeatedOrigin space.
     private lateinit var leftTether: TetherNodes
-    private lateinit var rightJoystick: JoystickNodes
+    private lateinit var rightTether: TetherNodes
     private lateinit var landingGear: LandingGearAndHatch
     private lateinit var guidance: SurfaceGuidance
 
@@ -192,7 +189,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         placeStageHints(showGuide = false)
     }
 
-    // Both tutorials share the seat's forward axis. Only the action dock moves to clear the card.
+    // Both tutorials share the seat's forward axis; the collapsible dock stays low above the console rim.
     private fun placeStageHints(showGuide: Boolean) {
         guidePanel?.pose?.apply {
             position = Vec(0.0, -0.09, -1.18).vector()
@@ -203,8 +200,8 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             quaternion = Quat.identity()
         }
         promptPanel?.pose?.apply {
-            position = Vec(0.0, if (showGuide) -0.35 else -0.26, -1.08).vector()
-            quaternion = Attitude.axisAngle(Vec.RIGHT, if (showGuide) -0.22 else -0.18).quat()
+            position = Vec(0.0, -0.36, -1.08).vector()
+            quaternion = Attitude.axisAngle(Vec.RIGHT, -0.22).quat()
         }
     }
 
@@ -351,7 +348,7 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     }
 
     private fun setupThrustOrb() {
-        // Separate tap and drag targets in ship space so neither inherits the cross scale.
+        // Keep triggers disabled; ThrustCross stays mounted on the console as a live 6-axis telemetry indicator.
         val dock = HandGestureFlight.CONSOLE_ORB_POS
         orbTrigger = shipNode.node("OrbTrigger", dock).apply { enabled = false }
         attachInteractable(orbTrigger, 0.11f)
@@ -361,22 +358,9 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         cross.pose.quaternion = DOCK_ROTATION.quat()
         crossHub = cross.model("CrossHub", MeshResource.createSphere(0.013f), AMBER)
         crossHub.fxModel("OrbHalo", MeshResource.createSphere(0.016f), AMBER,
-            intensity = 0.22f, doubleSided = false)
-        orbHoverRing = crossHub.fxModel(
-            "OrbHoverRing", Facets().apply { arc(Vec.ZERO, 0.021, 0.0022, 0.001) }.mesh("OrbHoverRing"),
-            ICE, intensity = 1.6f, doubleSided = false,
-        ).apply { enabled = false }
-        orbBeam = cross.fxModel("OrbBeam", MeshResource.createCylinder(1f, 0.0016f), AMBER,
-            intensity = 0.9f, doubleSided = false).apply { enabled = false }
-        orbCage = cross.node("OrbCage").apply { enabled = false }
-        fun ring(name: String, color: Int, rotation: Attitude) {
-            val mesh = Facets().apply { arc(Vec.ZERO, 0.056, 0.0018, 0.0014, segments = 64) }.mesh(name)
-            orbCage.fxModel(name, mesh, color, intensity = 1.15f, alpha = 0.72f,
-                blend = BlendingMode.TRANSPARENT, doubleSided = false).pose.quaternion = rotation.quat()
-        }
-        ring("OrbXY", 0xffd27a, Attitude())
-        ring("OrbXZ", ICE, Attitude.axisAngle(Vec.RIGHT, PI / 2))
-        ring("OrbYZ", ICE, Attitude.axisAngle(Vec.UP, PI / 2))
+            intensity = 0.26f, doubleSided = false)
+        orbBeam = cross.fxModel("OrbBeam", MeshResource.createCylinder(1f, 0.0018f), AMBER,
+            intensity = 0.95f, doubleSided = false).apply { enabled = false }
 
         val rails = mutableListOf<Pair<Vec, Attitude>>()
         val tips = mutableListOf<Pair<Vec, Attitude>>()
@@ -402,42 +386,25 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         cross.staticCopies("AxisTips", MeshResource.createSphere(0.004f), AMBER, tips)
     }
 
-    private fun drawThrustOrb(orb: ThrustOrbVisual, inCockpit: Boolean) {
-        val canSummon = inCockpit && !orb.floating
-        val canDrag = inCockpit && orb.floating && orb.deployProgress > 0.5
-        if (orbTrigger.selfEnabled != canSummon) orbTrigger.enabled = canSummon
-        if (orbKnobTrigger.selfEnabled != canDrag) orbKnobTrigger.enabled = canDrag
-        val previous = lastOrb
-        if (orb == previous) return
-        lastOrb = orb
-        val p = orb.deployProgress
-        val t = p * p * (3.0 - 2.0 * p)
-        val crossScale = 1.0 + 0.75 * t
-        val crossPos = HandGestureFlight.CONSOLE_ORB_POS * (1.0 - t) + orb.center * t
-        orbKnobTrigger.pose.position = (crossPos + orb.knobOffset).vector()
-        val highlight = orb.hovered || orb.grabbed
-        if (orbHoverRing.selfEnabled != highlight) orbHoverRing.enabled = highlight
-        if (previous == null || previous.deployProgress != p || previous.center != orb.center) {
-            cross.pose.apply {
-                position = crossPos.vector()
-                quaternion = Quat.slerp(DOCK_ROTATION.quat(), Quat.identity(), t.toFloat())
-                scaleVector = Vector3(crossScale.toFloat())
-            }
-            if (orbCage.selfEnabled != (p > 0.05)) orbCage.enabled = p > 0.05
+    private fun drawThrustIndicator(thrust: Vec) {
+        if (orbTrigger.selfEnabled) orbTrigger.enabled = false
+        if (orbKnobTrigger.selfEnabled) orbKnobTrigger.enabled = false
+        val hubOffset = thrust * 0.018
+        val active = thrust.length > 0.04
+        if (active != lastHubActive) {
+            crossHub.pose.scaleVector = Vector3(if (active) 1.14f else 1f)
+            lastHubActive = active
         }
-        if (previous?.grabbed != orb.grabbed) {
-            crossHub.pose.scaleVector = Vector3(if (orb.grabbed) 1.18f else 1f)
-        }
-        // Hand travel is in metres, whereas hub and beam are children of the scaled cross.
-        val offset = orb.knobOffset * (1.0 / crossScale)
-        crossHub.pose.position = offset.vector()
-        val showBeam = orb.knobOffset.length > 0.003
+        if (hubOffset == lastHubOffset) return
+        lastHubOffset = hubOffset
+        crossHub.pose.position = hubOffset.vector()
+        val showBeam = hubOffset.length > 0.002
         if (orbBeam.selfEnabled != showBeam) orbBeam.enabled = showBeam
         if (showBeam) {
             orbBeam.pose.apply {
-                position = (offset * 0.5).vector()
-                quaternion = alignYTo(offset.unit()).quat()
-                scaleVector = Vector3(1f, offset.length.toFloat(), 1f)
+                position = (hubOffset * 0.5).vector()
+                quaternion = alignYTo(hubOffset.unit()).quat()
+                scaleVector = Vector3(1f, hubOffset.length.toFloat(), 1f)
             }
         }
     }
@@ -504,57 +471,47 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
     }
 
     private fun setupHandFeedback() {
-        leftTether = createTether("LeftTether", AMBER)
-        rightJoystick = createJoystick()
+        leftTether = createTether("LeftTether", AMBER, 0xffe8a6)
+        rightTether = createTether("RightTether", ICE, 0xb8ffff)
         guidance = SurfaceGuidance(seatRoot)
     }
 
-    private fun createJoystick(): JoystickNodes {
-        val root = seatRoot.node("RightJoystick").apply { enabled = false }
-        val fade = OpacityControllerComponent()
-        root.components.set(fade)
-        val neutral = root.node("JoystickNeutral")
-        val ring = Facets().apply { arc(Vec.ZERO, 0.019, 0.0016, 0.001, segments = 40) }
-        neutral.fxModel("JoystickBase", ring.mesh("JoystickBase"), ICE, alpha = 0.62f,
-            blend = BlendingMode.TRANSPARENT, doubleSided = false)
-            .pose.quaternion = Attitude.axisAngle(Vec.RIGHT, PI / 2).quat()
-        neutral.fxModel("JoystickReference", MeshResource.createCylinder(0.082f, 0.0009f), ICE,
-            alpha = 0.32f, blend = BlendingMode.TRANSPARENT, doubleSided = false, at = Vec.UP * 0.041)
-        val stick = root.node("JoystickTilt")
-        stick.fxModel("JoystickStick", MeshResource.createCylinder(0.082f, 0.0022f), ICE,
-            intensity = 0.9f, doubleSided = false, at = Vec.UP * 0.041)
-        stick.fxModel("JoystickTip", MeshResource.createSphere(0.006f), 0x96ffff,
-            doubleSided = false, at = Vec.UP * 0.082)
-        return JoystickNodes(root, fade, neutral, stick)
-    }
-
-    private fun createTether(name: String, color: Int): TetherNodes {
+    private fun createTether(name: String, color: Int, tipColor: Int): TetherNodes {
         val root = seatRoot.node(name)
-        val fade = OpacityControllerComponent()
-        root.components.set(fade)
-        val anchorRing = root.fxModel(
-            name = "${name}Anchor",
-            mesh = Facets().apply { arc(Vec.ZERO, 0.012, 0.003, 0.003, segments = 24) }.mesh("${name}Ring"),
+        val anchorSphere = root.node("${name}Anchor")
+        anchorSphere.fxModel(
+            name = "${name}AnchorCore",
+            mesh = MeshResource.createSphere(0.010f),
             color = color,
-            intensity = 0.9f,
+            intensity = 0.95f,
+            blend = BlendingMode.ADD,
+            doubleSided = false,
+        )
+        anchorSphere.fxModel(
+            name = "${name}AnchorHalo",
+            mesh = Facets().apply { arc(Vec.ZERO, 0.016, 0.0020, 0.0014, segments = 28) }.mesh("${name}Ring"),
+            color = color,
+            intensity = 0.72f,
             blend = BlendingMode.ADD,
         )
         val tipBead = root.fxModel(
             name = "${name}Tip",
-            mesh = MeshResource.createSphere(0.006f),
-            color = color,
-            intensity = 1.0f,
+            mesh = MeshResource.createSphere(0.007f),
+            color = tipColor,
+            intensity = 1.05f,
             blend = BlendingMode.ADD,
+            doubleSided = false,
         )
         val rod = root.fxModel(
             name = "${name}Rod",
-            mesh = MeshResource.createCylinder(1.0f, 0.0022f),
+            mesh = MeshResource.createCylinder(1.0f, 0.0024f),
             color = color,
-            intensity = 0.85f,
+            intensity = 0.9f,
             blend = BlendingMode.ADD,
+            doubleSided = false,
         )
         root.enabled = false
-        return TetherNodes(root, fade, anchorRing, tipBead, rod)
+        return TetherNodes(root, anchorSphere, tipBead, rod)
     }
 
     private fun attachInteractable(entity: Entity, radius: Float) {
@@ -667,8 +624,8 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         drawNeedle(1, altitude / 135.0)
 
         val inCockpit = state.phase == GamePhase.COCKPIT_FLIGHT || state.phase == GamePhase.LANDED_IDLE
-        drawThrustOrb(handOut.thrustOrb, inCockpit)
         val thrust = if (inCockpit) state.systems.thrust else Vec.ZERO
+        drawThrustIndicator(thrust)
         for (i in thrustBars.indices) {
             val axis = when (i / 2) {
                 0 -> thrust.x
@@ -725,9 +682,9 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             liftActive = lift
         }
 
-        // 8. Temporary hand guides retain their last poses through the release fade.
+        // 8. Temporary dual-fist air-anchor guides retain their last poses through the release fade.
         updateTether(leftTether, handOut.leftTether)
-        updateJoystick(rightJoystick, handOut.joystick)
+        updateTether(rightTether, handOut.rightTether)
         drawGestureDemo(activeGestureDemo, demoElapsedSeconds)
 
         // 9. On-foot ground teleport aim reticle.
@@ -759,7 +716,6 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
         if (!visible) return
         // Shrink additive geometry in place while keeping the tether's endpoints fixed.
         val scale = state.alpha.toFloat()
-        nodes.fade.opacity = scale
         nodes.anchorRing.pose.position = state.anchor.vector()
         nodes.anchorRing.pose.scaleVector = Vector3(scale)
         nodes.tipBead.pose.position = state.tip.vector()
@@ -774,18 +730,6 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
             nodes.rod.pose.quaternion = alignYTo(diff.unit()).quat()
             nodes.rod.pose.scaleVector = Vector3(scale, len.toFloat(), scale)
         }
-    }
-
-    private fun updateJoystick(nodes: JoystickNodes, state: JoystickVisual) {
-        val visible = state.active && state.alpha > 0.02
-        if (nodes.root.selfEnabled != visible) nodes.root.enabled = visible
-        if (!visible) return
-        val scale = state.alpha.toFloat()
-        nodes.fade.opacity = scale
-        nodes.root.pose.position = state.origin.vector()
-        nodes.root.pose.scaleVector = Vector3(scale)
-        nodes.neutral.pose.quaternion = alignYTo(state.neutralAxis).quat()
-        nodes.stick.pose.quaternion = alignYTo(state.currentAxis).quat()
     }
 
     private fun alignYTo(dir: Vec): Attitude {
@@ -812,16 +756,8 @@ internal class CockpitBuilder(private val seatRoot: Entity) {
 
     private data class TetherNodes(
         val root: Entity,
-        val fade: OpacityControllerComponent,
         val anchorRing: Entity,
         val tipBead: Entity,
         val rod: Entity,
-    )
-
-    private data class JoystickNodes(
-        val root: Entity,
-        val fade: OpacityControllerComponent,
-        val neutral: Entity,
-        val stick: Entity,
     )
 }

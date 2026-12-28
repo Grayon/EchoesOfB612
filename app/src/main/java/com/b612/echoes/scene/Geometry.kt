@@ -133,20 +133,25 @@ private fun PhysicallyBasedMaterial.tuneSpecularHighlights(isTerrain: Boolean) {
 /** Tune once at load time and collect the root and all mesh nodes for explicit local IBL binding. */
 internal fun Entity.tunePbrMaterials(isTerrain: Boolean): List<Entity> {
     val receivers = mutableListOf<Entity>()
-    fun visit(current: Entity) {
+    fun visit(current: Entity, disableDepthWrite: Boolean) {
+        val noDepth = disableDepthWrite || current.getName() == "VentWisps"
         val model = current.components.get<ModelComponent>()
         if (current === this || model != null) receivers += current
         if (model != null) current.withMaterialAccess {
             val materials = model.materials
             for (i in 0 until materials.size) {
                 current.withMaterialAccess {
-                    (materials[i] as? PhysicallyBasedMaterial)?.tuneSpecularHighlights(isTerrain)
+                    val pbr = materials[i] as? PhysicallyBasedMaterial
+                    if (pbr != null) {
+                        pbr.tuneSpecularHighlights(isTerrain)
+                        if (noDepth) pbr.setDepthWrite(false)
+                    }
                 }
             }
         }
-        for (child in current.getChildren()) visit(child)
+        for (child in current.getChildren()) visit(child, noDepth)
     }
-    visit(this)
+    visit(this, false)
     return receivers
 }
 
@@ -621,17 +626,8 @@ internal fun Entity.deepSpace() {
     UnlitMaterial.create().use { material ->
         material.setCullingMode(MaterialCullingMode.FRONT)
         material.setApplyToneMapping(false)
-        runCatching {
-            TextureResource.load("sahara/skybox.jpg").use { texture ->
-                material.setBaseColor(Color4.WHITE)
-                material.setBaseColorTexture(texture)
-            }
-        }.onFailure { error ->
-            if (error is CancellationException) throw error
-            Log.w("B612", "Skybox unavailable, using midnight blue: ${error.message}")
-            material.setBaseColor(rgb(0x070d1f))
-        }
-        MeshResource.createSphere(425f).use { mesh ->
+        material.setBaseColor(rgb(0x010206))
+        MeshResource.createSphere(440f).use { mesh ->
             adopt(ModelEntity(mesh, material)).apply {
                 setName("Midnight")
                 disableShadows()

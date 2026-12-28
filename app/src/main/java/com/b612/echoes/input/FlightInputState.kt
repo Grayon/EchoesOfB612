@@ -32,6 +32,7 @@ data class FlightInputState(
     val toggleMR: Boolean = false,
     val collect: Boolean = false,
     val finale: Boolean = false,
+    val finaleVoyage: Boolean = false,
     val visit: String? = null,
     val jump: Boolean = false,
     val aim: Vec = Vec.FORWARD,
@@ -41,6 +42,8 @@ data class FlightInputState(
     val teleportOrigin: Vec? = null,
     val snapTurnStep: Int = 0,
     val stepForward: Boolean = false,
+    val cruiseBodyId: String? = null,
+    val autoDockNearby: Boolean = false,
 ) {
     // Horizontal thrust is limited independently of lift. Physics and the instruments
     // read the same immutable vector several times per frame.
@@ -68,10 +71,13 @@ data class FlightInputState(
         toggleMR = toggleMR || previous.toggleMR,
         collect = collect || previous.collect,
         finale = finale || previous.finale,
+        finaleVoyage = finaleVoyage || previous.finaleVoyage,
         visit = visit ?: previous.visit,
         jump = jump || previous.jump,
         snapTurnStep = if (snapTurnStep != 0) snapTurnStep else previous.snapTurnStep,
         stepForward = stepForward || previous.stepForward,
+        cruiseBodyId = cruiseBodyId ?: previous.cruiseBodyId,
+        autoDockNearby = autoDockNearby || previous.autoDockNearby,
         aim = if (previous.toggleLock || previous.toggleAutopilot) previous.aim else aim,
         returnToPad = returnToPad || previous.returnToPad,
         // A release can be queued for less than one physics step when the mode changes.
@@ -82,8 +88,8 @@ data class FlightInputState(
         thrust === Vec.ZERO && pitch == 0.0 && yaw == 0.0 && roll == 0.0 && !rollMode && !brake -> IDLE
         !interact && !board && !disembark && !toggleHeadlights && !toggleLock && lockBodyId == null &&
             !toggleAutopilot && !requireTargetGaze && !toggleLanding && !toggleMovement && !toggleTurning && !toggleMR &&
-            !collect && !finale && visit == null && !jump && aim == Vec.FORWARD && !returnToPad &&
-            snapTurnStep == 0 && !stepForward &&
+            !collect && !finale && !finaleVoyage && visit == null && !jump && aim == Vec.FORWARD && !returnToPad &&
+            snapTurnStep == 0 && !stepForward && cruiseBodyId == null && !autoDockNearby &&
             teleportTarget == null && teleportAim == null && teleportOrigin == null -> this
         else -> FlightInputState(right, lift, forward, pitch, yaw, roll, rollMode, brake)
     }
